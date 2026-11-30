@@ -45,6 +45,10 @@ qual dos dois está errado e ele decide.
 - `notas/CORRECAO-BASE.md`: a lista (os portões e a sonda escrevem, o conserto risca).
 - `notas/PORTOES.md`: os portões mecânicos, o que cada um confere e o que achou na entrada.
 - `notas/SONDA-METODO.md`: como a sonda com agentes roda (quem olha o quê, como confirma).
+- `notas/PLANO-TOKENS-SIMBOLOS.md` e `notas/ESTADO-TOKENS-SIMBOLOS.md`: o plano
+  e o checkpoint do ramo `obra/tokens-tipados` (tokens com `PSSym`). Em
+  2026-11-29: fases 1–2 concluídas, fase 3 quase fechada; sem link/teste no
+  sandbox.
 - `JINGA-TUDO.md` 6.2: o estado medido e o histórico de versões.
 - As regras de trabalho dele (português, sem emoji, Jinga tipada, só Edit/Write,
   commit só com os arquivos do lote, bump a cada alteração, doc no mesmo

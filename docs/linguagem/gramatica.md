@@ -88,7 +88,7 @@ NULL := Null
 # a cor: 3 ou 6 dígitos hexadecimais, ou um dos nomes
 COLOR := <([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|red|green|blue|yellow|cyan|magenta|white|black|purple|orange|pink|gray|grey|lime|teal)>
 
-# as 64 palavras reservadas (vm/ps_lexer.c, KEYWORDS)
+# as 64 palavras reservadas (vm/ps_simbolos.def)
 KW := if|else|elif|while|for|each|in|is|and|or|not|Not|funct|return|continue|break|pass|model|enum|async|await|try|catch|as|of|using|import|from|PUSH|GET|str|int|long|flo|bool|post|input|addEnd|char|list|Class|class|type|Entity|self|private|public|match|case|yield|raise|finally|to|count|global|POST|PUT|DELETE|JSON|json|dict|tup|Object|object
 
 # os operadores, do mais longo pro mais curto (a ordem decide `<=` contra `<`)
