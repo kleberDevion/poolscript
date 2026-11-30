@@ -1211,6 +1211,8 @@ O `import` de um módulo `.pr` passa pelo mesmo `ps_compila_fonte`, que aparece 
 
 Depende só da libc. As regras que não são óbvias, tiradas do cabeçalho do arquivo:
 
+- **Tabela única**: `vm/ps_simbolos.def` é a fonte das 64 palavras-chave, dos operadores, da pontuação, das cores e dos literais. O lexer preenche `PSToken.sym` (`PSSym`) a partir dela; não há mais lista de texto no `.c`.
+
 - A indentação é estética (espaço ou TAB, quanto quiser, dentro e fora de `{ }`). O lexer só mede o recuo depois de um `:` no fim da linha (o guard `main`): a linha mais recuada abre o bloco (INDENT) e a que volta pra antes o fecha (DEDENT). Até o 17.0.0 era estrita fora das chaves (só espaços, múltiplo de 4, um nível por vez).
 - O fonte é UTF-8: byte que não forma caractere é erro na posição dele (`o fonte nao e UTF-8 valido: byte 0xE7`), o BOM do começo é pulado, e espaço ou caractere invisível fora de texto tem frase com o código (`espaco invisivel U+00A0`, `caractere invisivel U+200B`). O leitor estrito de UTF-8 é `ps_utf8_le_estrito`, o mesmo da VM e dos escritores de JSON do `main.c` (byte inválido sai como `�`).
 - O `\r` não entra em string (nem na de várias linhas): o arquivo com CRLF dá a mesma string que o com LF.
@@ -1249,6 +1251,7 @@ SyntaxError: parentese '(' aberto nao foi fechado
 
 ### 3.3 Parser e AST (`vm/ps_parser.c`, `vm/ps_parser.h`, `vm/ps_ast.c`, `vm/ps_ast.h`)
 
+- **Tokens por símbolo**: o parser compara `PSSym` (`checa_sim`/`aceita_sim`), não `strcmp` de palavra-chave/operador. A migração está em andamento no ramo `obra/tokens-tipados`; ver `notas/ESTADO-TOKENS-SIMBOLOS.md`.
 - **Descida recursiva**. A cadeia de precedência, da mais fraca para a mais forte: `or -> and -> not -> comparação -> | -> ^ -> & -> << >> -> + - -> * / % -> unário -> pós-fixo (chamada, .membro, [índice]) -> primário`.
 - **Regras fixas**:
   - palavra reservada não vira nome;
@@ -3312,6 +3315,10 @@ A métrica de cobertura da doc passou a medir "documentado em algum lugar" em ve
 - `vm/poolscript_vm.c` agora é `vm/jinga_vm.c`. Os binds pro Python (`ps_*_bind.c`) não existem mais.
 - `rebuild_vm.sh` segue no repo como rebuild limpo (`make -s limpa` + `make`). Não há mais extensão Python.
 - A senha do sudo `kl3ber` (nota `vm-c-port-status`, 2026-08-22) não vale mais: a atual é a da seção 7.1.
+
+### 6.9 Em andamento: tokens com símbolos (ramo `obra/tokens-tipados`)
+
+Desde 2026-11-27, o ramo `obra/tokens-tipados` tira a palavra-chave e o operador do texto solto comparado com literal de C. O token passa a carregar `PSSym`, gerado por `vm/ps_simbolos.def`; o parser compara símbolo com símbolo. Fases 1 e 2 concluídas (tabela e lexer); Fase 3 quase fechada (o parser compila, faltam os `strcmp` de KW/OP e as listas `NAO_VALOR`/`CLAUSULAS`/`TIPOS`). A Fase 4 (builtins em `.def`) e a Fase 6 (migração `flo`→`float`, remoção dos 12 apelidos, `POST`/`PUT`/`DELETE` fora) ainda não começaram. O contrato externo (`--tokens`, `--ast`, `--bytecode`, `--metadata`) não muda. Estado detalhado, decisões e como seguir: `notas/ESTADO-TOKENS-SIMBOLOS.md` e `notas/PLANO-TOKENS-SIMBOLOS.md`.
 
 ## 7. Máquina, contas e credenciais
 

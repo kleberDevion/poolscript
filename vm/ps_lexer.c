@@ -18,74 +18,101 @@
  * Sem dependência de fora: só a libc.
  */
 #include "ps_lexer.h"
+#include "ps_simbolos.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* ── tabelas da linguagem ───────────────────────────────────────────────── */
+/* ── tabela única de símbolos fixos ─────────────────────────────────────── */
 
-static const char *KEYWORDS[] = {
-    "if", "else", "elif", "while", "for", "each", "in", "is",
-    "and", "or", "not", "Not",
-    "funct", "return", "continue", "break", "pass", "model", "enum", "async", "await",
-    "try", "catch", "as", "of", "using",
-    "import", "from", "PUSH", "GET",
-    /* `long`: inteiro de qualquer tamanho. `int` promete caber em 64 bits e
-     * por isso recusa bignum; `long` nao promete, e aceita os dois. */
-    "str", "int", "long", "flo", "bool",
-    /* `post`, `input` e `addEnd` sao BUILTINS (estao na tabela BUILTINS[] da
-     * VM). `listen`, `route`, `create`, `clear` e `space` SAIRAM daqui: nao
-     * eram construcao da linguagem nem builtin — `route` e `listen` sao METODOS
-     * (`app.route(...)`, `sock.listen()`), e acesso a membro nao precisa que o
-     * nome seja reservado. Enquanto estavam nesta tabela, `route = 1` era
-     * "palavra reservada da linguagem e nao pode ser usada como nome de
-     * variavel", e o editor pintava `route` de palavra-chave em qualquer
-     * lugar — inclusive como nome de variavel de quem escreve. */
-    "post", "input", "addEnd", "char", "list",
-    "Class", "class", "type",
-    "Entity", "self",
-    "private", "public",
-    "match", "case",
-    "yield",
-    "raise", "finally",
-    "to",
-    "count",
-    "global",
-    "POST", "PUT", "DELETE", "JSON", "json",
-    /* `dict` é apelido de `json`; `tup` nomeia a tupla */
-    "dict", "tup",
-    /* `Object`/`object`: o tipo de qualquer objeto que nao e str/list/dict/
-     * tup/bytes — instancia de classe, servidor, conexao, arquivo. E o que
-     * se declara pra receber o que uma lib devolve: `Object app = Jinker()`. */
-    "Object", "object",
-    NULL
+static const PSSimbolo SIMBOLOS[] = {
+#define PS_SIMBOLO(suf, grafia, cat, flags) { grafia, cat, flags },
+#include "ps_simbolos.def"
+#undef PS_SIMBOLO
 };
+
+enum { N_SIMBOLOS = (int)(sizeof(SIMBOLOS) / sizeof(SIMBOLOS[0])) };
+
+PSSym ps_simbolo_por_texto(const char *s, int n)
+{
+    if (!s || n <= 0) return PS_SYM_NONE;
+    for (int i = 0; i < N_SIMBOLOS; i++) {
+        const char *g = SIMBOLOS[i].grafia;
+        if ((int)strlen(g) == n && memcmp(g, s, (size_t)n) == 0)
+            return (PSSym)(i + 1);
+    }
+    return PS_SYM_NONE;
+}
+
+const PSSimbolo *ps_simbolo_info(PSSym s)
+{
+    if (s <= PS_SYM_NONE || s >= PS_SYM__N) return NULL;
+    return &SIMBOLOS[(int)s - 1];
+}
+
+const char *ps_simbolo_grafia(PSSym s)
+{
+    const PSSimbolo *i = ps_simbolo_info(s);
+    return i ? i->grafia : NULL;
+}
+
+int ps_simbolo_tem(PSSym s, unsigned flag)
+{
+    const PSSimbolo *i = ps_simbolo_info(s);
+    return i && (i->flags & flag);
+}
+
+int ps_simbolo_cat(PSSym s)
+{
+    const PSSimbolo *i = ps_simbolo_info(s);
+    return i ? i->cat : 0;
+}
+
+int ps_simbolo_eh_keyword(PSSym s)
+{
+    return ps_simbolo_cat(s) == PS_CAT_KW;
+}
+
+PSSym ps_simbolo_por_flag(unsigned flag, int idx)
+{
+    int j = 0;
+    for (int i = 0; i < N_SIMBOLOS; i++) {
+        if (SIMBOLOS[i].flags & flag) {
+            if (j == idx) return (PSSym)(i + 1);
+            j++;
+        }
+    }
+    return PS_SYM_NONE;
+}
 
 /* A lista de palavras-chave, pra quem precisa dela FORA do lexer — o
  * `--metadata` a publica e o editor sugere `funct`, `if`, `for each`… a
- * partir daí, em vez de manter uma cópia digitada que envelhece. */
+ * partir daí, em vez de manter uma cópia digitada que envelhece. Vem da
+ * tabela de símbolos: categoria PS_CAT_KW, na ordem dela. */
 const char *const *ps_lexer_keywords(void)
 {
-    return KEYWORDS;
+    static const char *lista[N_SIMBOLOS];
+    static int pronta = 0;
+    if (!pronta) {
+        int j = 0;
+        for (int i = 0; i < N_SIMBOLOS; i++)
+            if (SIMBOLOS[i].cat == PS_CAT_KW) lista[j++] = SIMBOLOS[i].grafia;
+        pronta = 1;
+    }
+    return lista;
 }
-/*as cores devem funcionar no hexadecimal tbm*/
-static const char *CORES[] = {
-    "red", "green", "blue", "yellow", "cyan", "magenta", "white", "black",
-    "purple", "orange", "pink", "gray", "grey", "lime", "teal", NULL
-};
-
-/* mais longos primeiro — a ordem decide `<=` vs `<` */
-static const char *MULTI_OPS[] = {
-    "===", "!==", "==", "!=", "<=", ">=", "&&", "||", "<<", ">>",
-    /* `**` ANTES de `*=` e de `*`: mais longo primeiro, senao `2 ** 3` seria
-     * lido como `2 * (*3)`. Potencia — I11. E `//` (divisao inteira), que
-     * ate hoje era comentario de linha. */
-    "**", "//",
-    "+=", "-=", "*=", "/=", "%=", "++", "--", NULL
-};
-
-static const char SINGLE_OPS[] = "+-*/%=<>!.,@|^&~";
+/* Operadores de mais de um caractere, na ordem da tabela (mais longos
+ * primeiro): a ordem decide `<=` vs `<`. Montada uma vez, da tabela. */
+static int ops_multiplos(PSSym *out, int cap)
+{
+    int j = 0;
+    for (int i = 0; i < N_SIMBOLOS && j < cap; i++) {
+        const PSSimbolo *s = &SIMBOLOS[i];
+        if (s->cat == PS_CAT_OP && s->grafia[1] != '\0') out[j++] = (PSSym)(i + 1);
+    }
+    return j;
+}
 
 int ps_utf8_le_estrito(const unsigned char *b, size_t len, size_t i, uint32_t *cp)
 {
@@ -250,15 +277,6 @@ static void bloco_solta(struct PSTokBloco *b)
 
 enum { G_PAREN = 1, G_BRACK, G_DICT, G_BLOCO };
 
-static int esta_na_lista(const char *s, int n, const char **lista)
-{
-    for (int i = 0; lista[i]; i++) {
-        if ((int)strlen(lista[i]) == n && strncmp(lista[i], s, (size_t)n) == 0)
-            return 1;
-    }
-    return 0;
-}
-
 static int eh_digito(char c) { return c >= '0' && c <= '9'; }
 static int eh_alpha(char c)  { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
 static int eh_hex(char c)    { return eh_digito(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
@@ -402,6 +420,7 @@ static PSToken *novo_token(Lexer *lx, PSTokType t, int32_t linha, int32_t col)
 static int guarda_texto(Lexer *lx, PSToken *tk, const char *s, int n)
 {
     PSTokenList *o = lx->out;
+    char *dest;
     if (o->fluxo) {
         struct PSTokBloco *b = o->blocos[(o->n - 1) / PS_TOK_BLOCO];
         size_t precisa = (size_t)n + 1;
@@ -413,14 +432,15 @@ static int guarda_texto(Lexer *lx, PSToken *tk, const char *s, int n)
             nt->prox = t; nt->cap = cap; nt->usado = 0;
             b->textos = t = nt;
         }
-        tk->texto = t->dados + t->usado;
+        dest = t->dados + t->usado;
         t->usado += precisa;
     } else {
-        tk->texto = malloc((size_t)n + 1);
-        if (!tk->texto) { o->n--; erro(lx, "sem memoria"); return -1; }
+        dest = malloc((size_t)n + 1);
+        if (!dest) { o->n--; erro(lx, "sem memoria"); return -1; }
     }
-    memcpy(tk->texto, s, (size_t)n);
-    tk->texto[n] = '\0';
+    memcpy(dest, s, (size_t)n);
+    dest[n] = '\0';
+    tk->texto = dest;
     tk->texto_len = n;
     return 0;
 }
@@ -1312,19 +1332,25 @@ static void le_ident(Lexer *lx)
         }
     }
 
+    PSSym sym = ps_simbolo_por_texto(txt, n);
+    int cat = ps_simbolo_cat(sym);
+    /* Cor e operador só valem na posição deles; como nome, são identificador
+     * comum (`red = 1` continua valendo). */
+    if (cat != PS_CAT_KW && cat != PS_CAT_BOOL && cat != PS_CAT_NULL && cat != PS_CAT_CTX)
+        sym = PS_SYM_NONE;
+    cat = ps_simbolo_cat(sym);
+
     PSTokType tipo;
     int64_t valor_bool = 0;
 
     /* Uma grafia só, com a inicial maiúscula: a mesma que o motor imprime.
      * `true`, `false`, `null`, `None` e `none` são nomes comuns (sem
      * definição, o NameError sugere a grafia certa pelo "Did you mean"). */
-    if (n == 4 && strncmp(txt, "True", 4) == 0) {
-        tipo = T_BOOL; valor_bool = 1;
-    } else if (n == 5 && strncmp(txt, "False", 5) == 0) {
-        tipo = T_BOOL; valor_bool = 0;
-    } else if (n == 4 && strncmp(txt, "Null", 4) == 0) {
+    if (cat == PS_CAT_BOOL) {
+        tipo = T_BOOL; valor_bool = (sym == PS_SYM_TRUE);
+    } else if (cat == PS_CAT_NULL) {
         tipo = T_NULL;
-    } else if (esta_na_lista(txt, n, KEYWORDS)) {
+    } else if (cat == PS_CAT_KW) {
         tipo = T_KW;
     } else {
         tipo = (txt[0] >= 'A' && txt[0] <= 'Z') ? T_IDENT_UPPER : T_IDENT;
@@ -1332,8 +1358,14 @@ static void le_ident(Lexer *lx)
 
     PSToken *tk = novo_token(lx, tipo, lx->linha, c0);
     if (!tk) return;
+    tk->sym = sym;
     if (tipo == T_BOOL) tk->i = valor_bool;
-    guarda_texto(lx, tk, txt, n);
+    if (sym != PS_SYM_NONE) {
+        tk->texto = ps_simbolo_grafia(sym);
+        tk->texto_len = n;
+    } else {
+        guarda_texto(lx, tk, txt, n);
+    }
 }
 
 /* ── cor: <hex> ou <nome> ───────────────────────────────────────────────── */
@@ -1352,13 +1384,23 @@ static int le_cor(Lexer *lx)
     if (hex_ok) {
         for (int i = 0; i < n; i++) if (!eh_hex(val[i])) { hex_ok = 0; break; }
     }
-    if (!hex_ok && !esta_na_lista(val, n, CORES)) return 0;
+    PSSym sym = PS_SYM_NONE;
+    if (!hex_ok) {
+        sym = ps_simbolo_por_texto(val, n);
+        if (ps_simbolo_cat(sym) != PS_CAT_COR) return 0;
+    }
 
     int32_t c0 = lx->col;
     int total = (int)(p + 1 - lx->pos);
     PSToken *tk = novo_token(lx, T_COLOR, lx->linha, c0);
     if (!tk) return 1;
-    guarda_texto(lx, tk, val, n);
+    tk->sym = sym;
+    if (sym != PS_SYM_NONE) {
+        tk->texto = ps_simbolo_grafia(sym);
+        tk->texto_len = n;
+    } else {
+        guarda_texto(lx, tk, val, n);
+    }
     lx->pos += (size_t)total;
     lx->col += total;
     return 1;
@@ -1386,7 +1428,12 @@ static int le_punct(Lexer *lx)
     int32_t l0 = lx->linha, c0 = lx->col;
     if (c == ')' || c == ']' || c == '}') grupo_fecha(lx, c);
     PSToken *tk = novo_token(lx, t, l0, c0);
-    if (tk) guarda_texto(lx, tk, &c, 1);
+    if (tk) {
+        PSSym sym = ps_simbolo_por_texto(&c, 1);
+        tk->sym = sym;
+        tk->texto = ps_simbolo_grafia(sym);
+        tk->texto_len = 1;
+    }
     /* Fechador sem abridor (`post(x))`, `[1, 2]]`, `}` a mais): marcado no
      * token (`i = 1`), e o parser diz que ele sobrou, em vez da frase do que
      * esperava ali ("expressao invalida", "esperado inicio de bloco"). */
@@ -1416,9 +1463,9 @@ static int le_punct(Lexer *lx)
             if (a->type == T_OP || a->type == T_COMMA || a->type == T_COLON
                     || a->type == T_LPAREN || a->type == T_LBRACK
                     || a->type == T_LBRACE) dict = 1;
-            else if (a->type == T_KW && a->texto
-                     && (!strcmp(a->texto, "return") || !strcmp(a->texto, "yield")
-                      || !strcmp(a->texto, "case"))) dict = 1;
+            else if (a->type == T_KW
+                     && (a->sym == PS_SYM_RETURN || a->sym == PS_SYM_YIELD
+                      || a->sym == PS_SYM_CASE)) dict = 1;
             else dict = 0;
         }
         if (lx->chave_depth < 64) lx->chave_dict[lx->chave_depth] = (unsigned char)dict;
@@ -1432,21 +1479,35 @@ static int le_punct(Lexer *lx)
 
 static int le_operador(Lexer *lx)
 {
-    for (int i = 0; MULTI_OPS[i]; i++) {
-        size_t n = strlen(MULTI_OPS[i]);
-        if (lx->pos + n <= lx->len && strncmp(lx->src + lx->pos, MULTI_OPS[i], n) == 0) {
+    static PSSym multi[32];
+    static int nmulti = -1;
+    if (nmulti < 0) nmulti = ops_multiplos(multi, 32);
+    for (int i = 0; i < nmulti; i++) {
+        const char *g = ps_simbolo_grafia(multi[i]);
+        size_t n = strlen(g);
+        if (lx->pos + n <= lx->len && memcmp(lx->src + lx->pos, g, n) == 0) {
             PSToken *tk = novo_token(lx, T_OP, lx->linha, lx->col);
-            if (tk) guarda_texto(lx, tk, MULTI_OPS[i], (int)n);
+            if (tk) {
+                tk->sym = multi[i];
+                tk->texto = g;
+                tk->texto_len = (int32_t)n;
+            }
             lx->pos += n; lx->col += (int32_t)n;
             return 1;
         }
     }
-    char c = lx->src[lx->pos];
-    if (c && strchr(SINGLE_OPS, c)) {
-        PSToken *tk = novo_token(lx, T_OP, lx->linha, lx->col);
-        if (tk) guarda_texto(lx, tk, &c, 1);
-        lx->pos++; lx->col++;
-        return 1;
+    if (lx->pos < lx->len) {
+        PSSym sym = ps_simbolo_por_texto(lx->src + lx->pos, 1);
+        if (sym != PS_SYM_NONE && ps_simbolo_cat(sym) == PS_CAT_OP) {
+            PSToken *tk = novo_token(lx, T_OP, lx->linha, lx->col);
+            if (tk) {
+                tk->sym = sym;
+                tk->texto = ps_simbolo_grafia(sym);
+                tk->texto_len = 1;
+            }
+            lx->pos++; lx->col++;
+            return 1;
+        }
     }
     return 0;
 }
@@ -1785,7 +1846,8 @@ void ps_lexer_free(PSTokenList *lista)
         free(lista->blocos);
         free(lista->lexer);
     } else {
-        for (int32_t i = 0; i < lista->n; i++) free(lista->tokens[i].texto);
+        for (int32_t i = 0; i < lista->n; i++)
+            if (lista->tokens[i].sym == PS_SYM_NONE) free((void *)lista->tokens[i].texto);
         free(lista->tokens);
     }
     free(lista->avisos);
