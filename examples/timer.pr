@@ -1,0 +1,12 @@
+import sys
+
+funct main()
+{
+    int time_set = int(sys.argv[1]);
+    for each i in range(0, time_set)
+    {
+       sleep(1); post(i)
+       continue
+    }
+    return 0;
+};main()
