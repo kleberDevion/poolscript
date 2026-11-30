@@ -7,7 +7,7 @@
  *   CATEGORIA  — PS_CAT_KW | PS_CAT_OP | PS_CAT_PUNCT | PS_CAT_BOOL |
  *                PS_CAT_NULL | PS_CAT_COR | PS_CAT_CTX
  *   FLAGS      — PS_F_ABRE_EXPR | PS_F_NAO_VALOR | PS_F_CLAUSULA | PS_F_MOD |
- *                PS_F_ATRIBUICAO | PS_F_CTX_RES | PS_F_GRAFIA_MORTA |
+ *                PS_F_ATRIBUICAO | PS_F_CTX_RES |
  *                PS_F_TIPO_TO (a soma vazia é 0)
  *
  * A ORDEM importa em dois pontos:
@@ -180,6 +180,4 @@ PS_SIMBOLO(CTX_STATIC,      "static",  PS_CAT_CTX, PS_F_MOD)
 PS_SIMBOLO(CTX_NONNULL,     "nonnull", PS_CAT_CTX, PS_F_MOD)
 PS_SIMBOLO(CTX_NONNULL_CAPS,"NonNull", PS_CAT_CTX, PS_F_MOD)
 PS_SIMBOLO(CTX_BASE,        "base",    PS_CAT_CTX, PS_F_CTX_RES)
-PS_SIMBOLO(CTX_ACTION,      "action",  PS_CAT_CTX, PS_F_GRAFIA_MORTA)
-PS_SIMBOLO(CTX_REACTION,    "reaction",PS_CAT_CTX, PS_F_GRAFIA_MORTA)
 PS_SIMBOLO(CTX_FLOAT,       "float",   PS_CAT_CTX, PS_F_TIPO_TO)

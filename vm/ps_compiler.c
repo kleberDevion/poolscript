@@ -3059,6 +3059,28 @@ static int tp_aceita_um(C *c, const char *d, const char *v, PSNode *no, int decl
     /* `Object` é qualquer valor (o Null saiu acima): aceita todo tipo, e um
      * valor que só se sabe ser `Object` pode ser de qualquer tipo — quem
      * decide é a VM rodando (`aceita_obj`, a mesma regra) */
+    /* `T[]` declarado: o valor é uma lista, e cada ITEM é conferido contra
+     * `T` — é o que a doc promete (`item de notas esperava int, recebeu str`).
+     * O nó só vem quando o valor é de um lado só. */
+    {
+        size_t nd = strlen(d);
+        if (nd > 2 && d[nd - 1] == ']' && d[nd - 2] == '[') {
+            char elem[128];
+            if (nd - 2 >= sizeof elem) return T_TALVEZ;
+            memcpy(elem, d, nd - 2); elem[nd - 2] = '\0';
+            const char *te = tp_canon_guarda(c, elem);
+            if (strcmp(v, "list") != 0)
+                return strcmp(v, "Null") == 0 ? T_SIM : T_NAO;
+            if (no && (no->kind == N_LIST_LITERAL || no->kind == N_TUPLE_LITERAL)) {
+                for (int32_t i = 0; i < no->lista.n; i++) {
+                    const char *ti = tp_de(c, NULL, no->lista.itens[i]);
+                    if (ti && tp_aceita(c, te, ti, no->lista.itens[i], 0) == T_NAO)
+                        return T_NAO;
+                }
+            }
+            return T_SIM;
+        }
+    }
     if (strcmp(d, "Object") == 0) return T_SIM;
     if (strcmp(v, "Object") == 0) return T_TALVEZ;
     if (strcmp(d, v) == 0) {
@@ -3135,9 +3157,38 @@ static int tp_aceita(C *c, const char *d, const char *v, PSNode *no, int declara
  * módulo não é tipo: `bytes d = b"x"` é "tipo bytes não existe" (o tipo é
  * `byte`). */
 static SimInfo *tp_sim_de(C *c, Unidade *u, const char *nome);
+/* `t` é um tipo de lista com item tipado (`int[]`)? */
+static int tp_eh_array(const char *t)
+{
+    if (!t) return 0;
+    size_t n = strlen(t);
+    return n > 2 && t[n - 1] == ']' && t[n - 2] == '[';
+}
+
+/* O tipo do ITEM de `T[]` (`int[]` -> `int`). Só chame com `tp_eh_array`. */
+static const char *tp_item_de(const char *t)
+{
+    static char buf[128];
+    size_t n = strlen(t) - 2;
+    if (n >= sizeof buf) n = sizeof buf - 1;
+    memcpy(buf, t, n); buf[n] = '\0';
+    return buf;
+}
+
 static int tp_tipo_existe(C *c, Unidade *u, const char *t)
 {
     if (!t) return 1;
+    /* `T[]` é a lista da linguagem com o item tipado: existe se `T` existe.
+     * O valor é `list`; a conferência por item é feita na escrita. */
+    size_t n = strlen(t);
+    if (n > 2 && t[n - 1] == ']' && t[n - 2] == '[') {
+        char base[128];
+        if (n - 2 < sizeof base) {
+            memcpy(base, t, n - 2);
+            base[n - 2] = '\0';
+            return tp_tipo_existe(c, u, base);
+        }
+    }
     if (ps_tipo_info(t) || tp_tipo_decl_arq(c, t)) return 1;
     if (ps_retorno_tipo_existe(t) || ps_nativo_eh_tipo(t)) return 1;
     SimInfo *s = tp_sim_de(c, u, t);
@@ -4760,6 +4811,23 @@ static int tp_escreve(C *c, SimInfo *s, const char *nome)
             /* a frase do OP_COERCE_DECL: quantos caracteres vieram */
             terro(c, onde, "AttributedValueError", "variável %s esperava char (um caractere), recebeu %d", nome,
                   tp_conta_utf8(lit->texto, lit->texto_len > 0 ? lit->texto_len : (int32_t)strlen(lit->texto)));
+        /* `T[]`: a frase nomeia o ITEM, que é o que está errado, e o tipo dele.
+         * `variável v esperava int[], recebeu list` mandava procurar um list,
+         * e o problema era um item. */
+        else if (s->estado == 2 && tp_eh_array(s->tipo) && lit
+                 && (lit->kind == N_LIST_LITERAL || lit->kind == N_TUPLE_LITERAL)) {
+            const char *base = tp_item_de(s->tipo);
+            int32_t k_ruim = -1;
+            const char *truim = NULL;
+            for (int32_t k = 0; k < lit->lista.n; k++) {
+                const char *ti = tp_de(c, NULL, lit->lista.itens[k]);
+                if (ti && tp_aceita(c, base, ti, lit->lista.itens[k], 0) == T_NAO) {
+                    k_ruim = k; truim = ti; break;
+                }
+            }
+            terro(c, k_ruim >= 0 ? lit->lista.itens[k_ruim] : onde, "AttributedValueError",
+                  "item de %s esperava %s, recebeu %s", nome, base, truim ? truim : vt);
+        }
         else if (s->estado == 2)
             terro(c, onde, "AttributedValueError", "variável %s esperava %s, recebeu %s", nome, s->tipo, vt);
         else

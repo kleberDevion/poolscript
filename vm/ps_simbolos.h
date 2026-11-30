@@ -30,7 +30,6 @@ enum {
  *   PS_F_MOD          — modificador de `funct` (era `MODS_DE_POSICAO`)
  *   PS_F_ATRIBUICAO   — operador de atribuição (era `eh_op_atribuicao`)
  *   PS_F_CTX_RES      — contextual que não pode ser nome (`base`)
- *   PS_F_GRAFIA_MORTA — grafia histórica com mensagem própria
  *   PS_F_TIPO_TO      — tipo aceito só à direita de `to`
  */
 enum {
@@ -40,7 +39,6 @@ enum {
     PS_F_MOD          = 1u << 3,
     PS_F_ATRIBUICAO   = 1u << 4,
     PS_F_CTX_RES      = 1u << 5,
-    PS_F_GRAFIA_MORTA = 1u << 6,
     PS_F_TIPO_TO      = 1u << 7
 };
 

@@ -1,0 +1,55 @@
+/*
+ * Os tipos de erro de runtime — a TABELA ÚNICA.
+ *
+ * Cada linha é um tipo: a grafia (o que o `catch` escreve e o que o traceback
+ * mostra) e o PAI. O enum `PSExc` sai daqui na mesma ordem; o pai é o próprio
+ * enum, e não um texto — a hierarquia do `catch (OSError e)` pegar
+ * `FileNotFoundError` é uma caminhada de índices, não de `strcmp`.
+ *
+ * A grafia só aparece em dois lugares: a mensagem de erro e a ligação dos
+ * nomes globais (`ValueError`, `TypeError`...). Em todo o resto circula o ID.
+ *
+ * EXC(grafia, pai)   — `pai` é o sufixo do enum, ou EXC_RAIZ.
+ */
+EXC(Exception,            RAIZ)
+
+/* erro de sistema — os nomes que `tipo_do_errno` já emitia */
+EXC(OSError,              Exception)
+EXC(FileExistsError,      OSError)
+EXC(FileNotFoundError,    OSError)
+EXC(IsADirectoryError,    OSError)
+EXC(NotADirectoryError,   OSError)
+EXC(PermissionError,      OSError)
+EXC(NetworkError,         OSError)
+/* `IOError` fica IRMÃO de OSError, não pai nem filho: a doc do `open()`
+ * promete, com teste, que `catch (IOError e)` NÃO pega FileNotFoundError. */
+EXC(IOError,              Exception)
+
+EXC(LookupError,          Exception)
+EXC(IndexError,           LookupError)
+EXC(KeyError,             LookupError)
+
+EXC(ArithmeticError,      Exception)
+EXC(ZeroDivisionError,    ArithmeticError)
+EXC(OverflowError,        ArithmeticError)
+
+EXC(ValueError,           Exception)
+EXC(UnicodeError,         ValueError)
+EXC(UnicodeDecodeError,   UnicodeError)
+EXC(UnicodeEncodeError,   UnicodeError)
+EXC(AttributedValueError, ValueError)
+EXC(ConversionError,      ValueError)
+
+EXC(RuntimeError,         Exception)
+EXC(RecursionError,       RuntimeError)
+
+EXC(TypeError,            Exception)
+EXC(AttributeError,       Exception)
+EXC(NameError,            Exception)
+EXC(ImportError,          Exception)
+EXC(MemoryError,          Exception)
+EXC(AssertionError,       Exception)
+EXC(SyntaxError,          Exception)
+EXC(NotImplementedError,  RuntimeError)
+EXC(TimeoutError,         OSError)
+EXC(DatabaseError,        Exception)
