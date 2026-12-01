@@ -435,18 +435,21 @@ static int recusa_palavra_de_cabeca(P *p, PSToken *x)
 {
     if ((x->type != T_IDENT && x->type != T_IDENT_UPPER) || !x->texto || ps_tipo_info(x->texto)
             || eh_mod_de_cabeca(x)) return 0;
-    /* Os candidatos saem da TABELA: o que pode abrir uma cabeça de funct é
-     * o modificador de `funct` mais as palavras-chave de modificador. Nenhuma
-     * lista de texto digitada aqui — era o que sobrava de graça e envelhecia. */
+    /* Os candidatos saem da TABELA: o modificador de posição (`static`,
+     * `nonnull`) e as palavras que fecham a cabeça (`funct`, `public`,
+     * `private`, `async`). Nenhuma lista de texto digitada aqui. */
     const char *cands[16];
     int n = 0;
     cands[n++] = ps_simbolo_grafia(PS_SYM_FUNCT);
+    cands[n++] = ps_simbolo_grafia(PS_SYM_PUBLIC);
+    cands[n++] = ps_simbolo_grafia(PS_SYM_PRIVATE);
+    cands[n++] = ps_simbolo_grafia(PS_SYM_ASYNC);
     const char *const *mods = ps_parser_mods_de_posicao();
     for (int i = 0; mods[i]; i++) cands[n++] = mods[i];
     const char *d = ps_sugere_nome(x->texto, cands, n);
     if (!d) return 0;
     if (strcmp(d, ps_simbolo_grafia(PS_SYM_FUNCT)) == 0)
-        perro_f(p, x, "'%s' nao existe. Did you mean: '%s'?", x->texto, d);
+        perro_f(p, x, "'%s' nao existe. Did you mean: 'funct'?", x->texto);
     else
         perro_f(p, x, "modificador '%s' nao existe. Did you mean: '%s'?", x->texto, d);
     return 1;
@@ -496,6 +499,10 @@ static int le_cabeca(P *p, Cabeca *cb)
             *ja = cur;
             if (st) cb->eh_static = 1; else cb->eh_nonnull = 1;
         } else if (eh_tipo_de_retorno(cur)) {
+            /* `pirvate Null funct`: o nome não é tipo de ninguém, ele é o
+             * modificador escrito torto — e é isso que a frase diz, antes de
+             * alegar "dois tipos de retorno". */
+            if (cur->sym == PS_SYM_NONE && recusa_palavra_de_cabeca(p, cur)) return -1;
             if (tipo) { recusa_dois_tipos(p, tipo, cur); return -1; }
             tipo = cur;
             cb->tipo = tipo_retorno_dup(p, cur);
@@ -507,6 +514,40 @@ static int le_cabeca(P *p, Cabeca *cb)
 }/* fim le_cabeca (marcação 03 resolvida: símbolo) */
 
 static int eh_tipo_kw_decl(PSToken *t);
+
+/* A GRAFIA MORTA de `funct`: o que a linguagem NÃO aceita mais mas que ainda
+ * é escrita no lugar dele.
+ *
+ * Elas não são palavra reservada — o lexer as devolve IDENT —, e por isso a
+ * linguagem não pode conhecê-las por texto solto. A tabela única
+ * (`ps_simbolos.def`) é quem as conhece, com a flag `PS_F_MORTA`; a pergunta
+ * aqui é de flag, e a grafia só aparece na mensagem. */
+static int eh_grafia_morta(PSToken *t)
+{
+    return t && ps_simbolo_tem(t->sym, PS_F_MORTA);
+}
+
+/* A grafia da palavra morta, pra mensagem (`action`, `reaction`, `def`). */
+static const char *grafia_morta(PSToken *t)
+{
+    return ps_simbolo_grafia(t->sym);
+}
+
+/* A recusa de uma palavra morta, com o conserto na frase. `posicao` diz
+ * ONDE ela foi escrita — declaração (0), método de Entity (1) ou função sem
+ * nome (2) —, e `nome` é o nome da função quando ele existe, porque o
+ * conserto é a linha INTEIRA que a pessoa deveria escrever. */
+static void recusa_grafia_morta(P *p, PSToken *t, int posicao, const char *nome)
+{
+    const char *g = grafia_morta(t);
+    const char *nm = (nome && nome[0]) ? nome : "nome";
+    if (posicao == 1)
+        perro_f(p, t, "'%s' saiu da linguagem; o metodo se declara com 'funct': funct %s(self) { ... }", g, nm);
+    else if (posicao == 2)
+        perro_f(p, t, "'%s' saiu da linguagem; a funcao sem nome se escreve 'funct(args) { ... }'", g);
+    else
+        perro_f(p, t, "'%s' saiu da linguagem; a funcao se declara com 'funct': funct %s(args) { ... }", g, nm);
+}
 
 /* Depois do `(` em `j`, o `)` que fecha e logo um `{` (a chave pode vir na
  * linha de baixo): é um CORPO, então o que vem antes é cabeça de funct. */
@@ -550,7 +591,7 @@ static int recusa_funct_esquecida(P *p)
     if (j < 2) return 0;
     PSToken *nm = espia(p, j - 1);
     if ((nm->type != T_IDENT && nm->type != T_IDENT_UPPER) || !nm->texto
-            || eh_mod_funct(nm)) return 0;
+            || eh_mod_funct(nm) || eh_grafia_morta(nm)) return 0;
     /* modificador, `Null` ou tipo da linguagem ANTES do nome; `async` nunca
      * declara variável, então com ele nem o `(` precisa vir (`async x = 1`) */
     int forte = 0, tem_async = 0;
@@ -558,7 +599,7 @@ static int recusa_funct_esquecida(P *p)
         PSToken *mk = espia(p, k);
         if (eh_mod_de_cabeca(mk) || (mk->type != T_IDENT && mk->type != T_IDENT_UPPER)
                 || eh_tipo_kw_decl(mk)) forte = 1;
-        if (mk->type == T_KW && mk->texto && strcmp(mk->texto, "async") == 0) tem_async = 1;
+        if (mk->sym == PS_SYM_ASYNC) tem_async = 1;
     }
     if (espia(p, j)->type != T_LPAREN && !tem_async) return 0;
     if (!forte && !corpo_depois_dos_parenteses(p, j)) return 0;
@@ -566,8 +607,11 @@ static int recusa_funct_esquecida(P *p)
      * é a causa — não falta `funct` nenhum, ele está ali escrito torto */
     for (int k = 0; k < j - 1; k++)
         if (recusa_palavra_de_cabeca(p, espia(p, k))) return 1;
+    /* `action g() {`, `def f(a) {`: a palavra morta ocupa o lugar do
+     * `funct`, e a frase ensina a palavra certa com os modificadores NO
+     * LUGAR — não falta `funct` nenhum, falta trocar a palavra. */
     PSToken *lugar = espia(p, j - 2);
-    int morta = 0;
+    int morta = eh_grafia_morta(espia(p, j - 2));
     char mods[96];
     size_t w = 0;
     mods[0] = '\0';
@@ -580,7 +624,7 @@ static int recusa_funct_esquecida(P *p)
     /* O nome vai INTEIRO: quem limita é o buffer de perro_f (256, com "..."). */
     if (morta)
         perro_f(p, lugar, "'%s' saiu da linguagem; troque por 'funct': %sfunct %s(...)",
-                lugar->texto, mods, nm->texto);
+                grafia_morta(lugar), mods, nm->texto);
     else
         perro_f(p, nm, "faltou 'funct' antes de '%s': %sfunct %s(...)", nm->texto, mods, nm->texto);
     return 1;
@@ -1188,6 +1232,13 @@ static PSNode *primario(P *p)
      * o resto do parser segue igual — por isso `int x = 1` e `str s = "a"` não
      * são tocados: ali a corrida termina num NOME, não em `funct`. */
     /* LAMBDA COM MODIFICADORES (o bloco logo abaixo). */
+    /* `x = action(y) { ... }` — a grafia morta em posição de função sem nome.
+     * Sem esta recusa, `action` virava nome solto, `(y)` uma chamada e o `{`
+     * um literal de dicionário: o erro saía como "faltou ':' no dicionario". */
+    if (eh_grafia_morta(t) && espia(p, 1)->type == T_LPAREN) {
+        recusa_grafia_morta(p, t, 2, NULL);
+        return NULL;
+    }
     {
         int ifun = cabeca_de_funct(p, 0);
         if (ifun > 0 && espia(p, ifun + 1)->type == T_LPAREN) {
@@ -3883,6 +3934,20 @@ static PSNode *statement_no(P *p)
 
     if (eh_palavra_de_clausula(t)) { recusa_clausula_solta(p, t); return NULL; }
 
+    /* `action g() { ... }` / `def f(a) { ... }` — a palavra morta no começo
+     * de um comando, seguida do nome e do `(` da função. Sem esta recusa ela
+     * vira nome solto + chamada + literal de dicionário, e o erro fala de
+     * dicionário. A forma só é função quando o nome vem depois: `action = 5`
+     * continua sendo variável comum (a palavra não é reservada). */
+    if (eh_grafia_morta(t)) {
+        PSToken *n1 = espia(p, 1);
+        if ((n1->type == T_IDENT || n1->type == T_IDENT_UPPER)
+                && espia(p, 2)->type == T_LPAREN) {
+            recusa_grafia_morta(p, t, 0, n1->texto);
+            return NULL;
+        }
+    }
+
     /* reservada seguida de '=' é tentativa de usá-la como variável */
     if (t->type == T_KW) {
         PSToken *nx = espia(p, 1);
@@ -4075,6 +4140,19 @@ static PSNode *statement_no(P *p)
                 if (ps_vec_push(p->arena, &n->lista, a) != 0) return NULL;
                 pula_indent_solto(p);
                 continue;
+            }
+            /* A grafia que saiu, escrita como método (`action m(self)`, com
+             * ou sem modificador na frente): aqui ela casaria com a regra de
+             * campo (`<tipo> <nome>`) e nasceria um campo chamado `action`,
+             * calado. A recusa vem antes, com a palavra certa e o `self`. */
+            {
+                int k = 0;
+                while (eh_mod_de_cabeca(espia(p, k))) k++;
+                PSToken *gm = espia(p, k);
+                if (eh_grafia_morta(gm)) {
+                    recusa_grafia_morta(p, gm, 1, espia(p, k + 1)->texto);
+                    goto membro_falhou;
+                }
             }
             /* `static Null m() {`: o método com o `funct` esquecido */
             if (recusa_funct_esquecida(p)) goto membro_falhou;

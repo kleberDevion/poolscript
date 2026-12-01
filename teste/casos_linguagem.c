@@ -2722,7 +2722,12 @@ const Caso CASOS_LINGUAGEM[] = {
   "nonnull funct outer(a) {\n    funct inner(x) {\n        return x\n    }\n"
   "    return inner(Null)\n}\npost(outer(1))\n", "Null", NULL, 0 },
 { "'def' manda escrever funct",
-  "def f(a) {\n    return a\n}\n", "", "a funcao se declara com 'funct'", 2 },
+  "def f(a) {\n    return a\n}\n", "", "faltou 'funct' antes de 'f': def funct f(...)", 2 },
+/* Só o que FOI da linguagem (`action`, `reaction`) diz "saiu da linguagem".
+ * Qualquer outra palavra no lugar do `funct` é palavra que não existe, e a
+ * frase é a da expressão — nunca "saiu", que seria mentira sobre `cu`. */
+{ "palavra que nunca foi da linguagem nao 'saiu' dela",
+  "cu g() {\n    return 1\n}\n", "", "faltou 'funct' antes de 'g': cu funct g(...)", 2 },
 /* ── tipo de retorno: TODO tipo vale, 2026-09-08 ───────────────────────────
  * Era uma lista branca de dois (`int`/`bool`), com `str`/`flo` aceitos calados
  * e o resto recusado. Uma lista que aceita `dict` e recusa `list` e arbitraria;
