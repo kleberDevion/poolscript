@@ -31,9 +31,6 @@ enum {
  *   PS_F_ATRIBUICAO   — operador de atribuição (era `eh_op_atribuicao`)
  *   PS_F_CTX_RES      — contextual que não pode ser nome (`base`)
  *   PS_F_TIPO_TO      — tipo aceito só à direita de `to`
- *   PS_F_MORTA        — grafia que a linguagem NÃO aceita mais (`action`,
- *                       `reaction`, `def`): o parser a reconhece pelo símbolo
- *                       e recusa com a palavra nova na mensagem
  */
 enum {
     PS_F_ABRE_EXPR    = 1u << 0,
@@ -42,8 +39,7 @@ enum {
     PS_F_MOD          = 1u << 3,
     PS_F_ATRIBUICAO   = 1u << 4,
     PS_F_CTX_RES      = 1u << 5,
-    PS_F_TIPO_TO      = 1u << 7,
-    PS_F_MORTA        = 1u << 8
+    PS_F_TIPO_TO      = 1u << 7
 };
 
 typedef enum {
