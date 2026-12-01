@@ -1262,7 +1262,7 @@ const Caso CASOS_DIFERENCIAL[] = {
   "Null", NULL, 0 },
 { "dif #416",
   "def f(a) {\n    return a\n}\n",
-  "", "SyntaxError: 'def' nao existe nesta linguagem; a funcao se declara com 'funct': funct nome(args) { ... }\n", 2 },
+  "", "SyntaxError: faltou 'funct' antes de 'f': def funct f(...)\n", 2 },
 { "dif #417",
   "char funct f() {\n    return \"a\"\n}\npost(f())\n",
   "a", NULL, 0 },

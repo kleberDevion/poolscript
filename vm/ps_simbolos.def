@@ -7,7 +7,7 @@
  *   CATEGORIA  — PS_CAT_KW | PS_CAT_OP | PS_CAT_PUNCT | PS_CAT_BOOL |
  *                PS_CAT_NULL | PS_CAT_COR | PS_CAT_CTX
  *   FLAGS      — PS_F_ABRE_EXPR | PS_F_NAO_VALOR | PS_F_CLAUSULA | PS_F_MOD |
- *                PS_F_ATRIBUICAO | PS_F_CTX_RES |
+ *                PS_F_ATRIBUICAO | PS_F_CTX_RES | PS_F_MORTA |
  *                PS_F_TIPO_TO (a soma vazia é 0)
  *
  * A ORDEM importa em dois pontos:
@@ -18,9 +18,14 @@
  *
  * PS_CAT_CTX é para o identificador que a linguagem trata de um jeito
  * especial sem reservar a grafia: `static`/`nonnull`/`NonNull` (modificador),
- * `base` (não pode ser nome), `action`/`reaction` (grafia histórica) e
+ * `base` (não pode ser nome) e
  * `float` (tipo que só o `to` aceita hoje). O lexer continua emitindo
  * T_IDENT/T_IDENT_UPPER para eles; só preenche o símbolo.
+ *
+ * As grafias MORTAS (`action`, `reaction`) também estão aqui, com
+ * PS_F_MORTA: o parser as reconhece pelo símbolo e recusa com a palavra certa
+ * (`funct`) na mensagem. Nenhuma delas é palavra reservada, e a lista não é
+ * digitada em lugar nenhum — a tabela é a única fonte.
  */
 
 /* ── palavras-chave ─────────────────────────────────────────────────────── */
@@ -181,3 +186,14 @@ PS_SIMBOLO(CTX_NONNULL,     "nonnull", PS_CAT_CTX, PS_F_MOD)
 PS_SIMBOLO(CTX_NONNULL_CAPS,"NonNull", PS_CAT_CTX, PS_F_MOD)
 PS_SIMBOLO(CTX_BASE,        "base",    PS_CAT_CTX, PS_F_CTX_RES)
 PS_SIMBOLO(CTX_FLOAT,       "float",   PS_CAT_CTX, PS_F_TIPO_TO)
+
+/* ── grafias mortas (saíram da linguagem) ──────────────────────────────── */
+/* `action`/`reaction` declaravam função até a 20.0. O lexer devolve IDENT com
+ * o símbolo preenchido, e o parser recusa por símbolo — sem lista de texto, e
+ * sem virar palavra reservada.
+ *
+ * SÓ entra aqui o que foi da linguagem. `def`, `cu`, qualquer outra palavra
+ * NÃO é "grafia que saiu": é palavra que não existe, e o erro dela é o da
+ * expressão (`faltou 'funct' antes de ...`). */
+PS_SIMBOLO(CTX_ACTION,      "action",  PS_CAT_CTX, PS_F_MORTA)
+PS_SIMBOLO(CTX_REACTION,    "reaction",PS_CAT_CTX, PS_F_MORTA)
