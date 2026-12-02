@@ -2679,18 +2679,18 @@ const Caso CASOS_LINGUAGEM[] = {
  * viraria nome solto + chamada + literal de dicionario ("faltou ':' no
  * dicionario"), ou pior, um NameError em tempo de execucao. Sao QUATRO as
  * posicoes onde a grafia morta pode aparecer, e cada uma tem a sua mensagem. */
-{ "grafia morta: funcao solta",
+{ "funct esquecido: funcao solta",
   "action g() {\n    return 1\n}\n",
-  "", "'action' saiu da linguagem; a funcao se declara com 'funct': funct g(args) { ... }", 2 },
-{ "grafia morta: metodo de Entity",
+  "", "faltou 'funct' antes de 'g': action funct g(...)", 2 },
+{ "funct esquecido: metodo de Entity",
   "Entity A {\n    action m(self) {\n        return 1\n    }\n}\n",
-  "", "'action' saiu da linguagem; o metodo se declara com 'funct': funct m(self) { ... }", 2 },
-{ "grafia morta: lambda",
+  "", "faltou 'funct' antes de 'm': action funct m(...)", 2 },
+{ "funct esquecido: funcao sem nome",
   "x = action(y) {\n    return y\n}\n",
-  "", "'action' saiu da linguagem; a funcao sem nome se escreve 'funct(args) { ... }'", 2 },
-{ "grafia morta: cabeca com modificadores",
+  "", "faltou 'funct' antes de 'action': a funcao sem nome se escreve 'funct(...) { ... }'", 2 },
+{ "funct esquecido: cabeca com modificadores",
   "int async reaction h(a) {\n    return a\n}\n",
-  "", "'reaction' saiu da linguagem; troque por 'funct': int async funct h(...)", 2 },
+  "", "faltou 'funct' antes de 'h': int async reaction funct h(...)", 2 },
 { "`action` como NOME comum continua valendo (nao e mais reservada)",
   "action = 5\nreaction = 2\npost(action + reaction)\n", "7", NULL, 0 },
 { "@static continua valendo junto com o modificador colado",
@@ -2723,9 +2723,10 @@ const Caso CASOS_LINGUAGEM[] = {
   "    return inner(Null)\n}\npost(outer(1))\n", "Null", NULL, 0 },
 { "'def' manda escrever funct",
   "def f(a) {\n    return a\n}\n", "", "faltou 'funct' antes de 'f': def funct f(...)", 2 },
-/* Só o que FOI da linguagem (`action`, `reaction`) diz "saiu da linguagem".
- * Qualquer outra palavra no lugar do `funct` é palavra que não existe, e a
- * frase é a da expressão — nunca "saiu", que seria mentira sobre `cu`. */
+/* A recusa é a MESMA para toda palavra que não é da linguagem: falta o
+ * `funct` antes do nome. Não há lista de palavras "mortas" — `action`,
+ * `reaction`, `def`, `cu` e qualquer outra caem na mesma frase, porque
+ * nenhuma delas existe aqui. */
 { "palavra que nunca foi da linguagem nao 'saiu' dela",
   "cu g() {\n    return 1\n}\n", "", "faltou 'funct' antes de 'g': cu funct g(...)", 2 },
 /* ── tipo de retorno: TODO tipo vale, 2026-09-08 ───────────────────────────

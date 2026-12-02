@@ -616,7 +616,7 @@ nonnull funct exige(v) {
 post(exige(1))
 ```
 
-- `funct` é a única palavra. `action` e `reaction` saíram: `'action' saiu da linguagem; a funcao se declara com 'funct': funct f(args) { ... }`.
+- `funct` é a única palavra. `action` e `reaction` saíram: `faltou 'funct' antes de 'g': action funct g(...)` — a mesma frase de qualquer palavra que não é da linguagem (`def`, um typo).
 - No parâmetro tipado o tipo vem **antes** do nome (`int a`). `funct f(x: int)` dá `no parametro o tipo vem ANTES do nome: escreva funct f(int x), nao funct f(x: int)`. O argumento é conferido e nunca convertido.
 - `*args` é tup e `**kwarg` é dict. Os dois vêm depois dos comuns, sem tipo e sem padrão. `f(*lista)` e `f(**dict)` espalham na chamada. O limite é 256 parâmetros fixos.
 - `return` sem valor, ou chegar ao fim do corpo, devolve `Null`.
@@ -1086,7 +1086,7 @@ Libs `.pr` instaladas nesta máquina em `~/.jinga/libs` (são do dono e vão jun
 | `if x == 1:` | `bloco com ':' nao existe mais — use '{ }'` | `if x == 1 {` |
 | `class A() {` | ``o '()' fica so na instanciacao: escreva `class A {` `` | `class A {` |
 | `model M {` | `esperado '(' apos nome do model` | `model M() {` |
-| `action f()` | `'action' saiu da linguagem; a funcao se declara com 'funct'` | `funct f()` |
+| `action f()` | `faltou 'funct' antes de 'f': action funct f(...)` | `funct f()` |
 | `} else if x {` | `esperado inicio de bloco com '{'` | `} elif x {` |
 | `for i in xs` | `esperado 'each' em 'for each'` | `for each i in xs` |
 | `a = b = 5` | `expressao invalida` | Uma atribuição por linha |

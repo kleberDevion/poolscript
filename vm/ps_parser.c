@@ -515,40 +515,6 @@ static int le_cabeca(P *p, Cabeca *cb)
 
 static int eh_tipo_kw_decl(PSToken *t);
 
-/* A GRAFIA MORTA de `funct`: o que a linguagem NÃO aceita mais mas que ainda
- * é escrita no lugar dele.
- *
- * Elas não são palavra reservada — o lexer as devolve IDENT —, e por isso a
- * linguagem não pode conhecê-las por texto solto. A tabela única
- * (`ps_simbolos.def`) é quem as conhece, com a flag `PS_F_MORTA`; a pergunta
- * aqui é de flag, e a grafia só aparece na mensagem. */
-static int eh_grafia_morta(PSToken *t)
-{
-    return t && ps_simbolo_tem(t->sym, PS_F_MORTA);
-}
-
-/* A grafia da palavra morta, pra mensagem (`action`, `reaction`, `def`). */
-static const char *grafia_morta(PSToken *t)
-{
-    return ps_simbolo_grafia(t->sym);
-}
-
-/* A recusa de uma palavra morta, com o conserto na frase. `posicao` diz
- * ONDE ela foi escrita — declaração (0), método de Entity (1) ou função sem
- * nome (2) —, e `nome` é o nome da função quando ele existe, porque o
- * conserto é a linha INTEIRA que a pessoa deveria escrever. */
-static void recusa_grafia_morta(P *p, PSToken *t, int posicao, const char *nome)
-{
-    const char *g = grafia_morta(t);
-    const char *nm = (nome && nome[0]) ? nome : "nome";
-    if (posicao == 1)
-        perro_f(p, t, "'%s' saiu da linguagem; o metodo se declara com 'funct': funct %s(self) { ... }", g, nm);
-    else if (posicao == 2)
-        perro_f(p, t, "'%s' saiu da linguagem; a funcao sem nome se escreve 'funct(args) { ... }'", g);
-    else
-        perro_f(p, t, "'%s' saiu da linguagem; a funcao se declara com 'funct': funct %s(args) { ... }", g, nm);
-}
-
 /* Depois do `(` em `j`, o `)` que fecha e logo um `{` (a chave pode vir na
  * linha de baixo): é um CORPO, então o que vem antes é cabeça de funct. */
 static int corpo_depois_dos_parenteses(P *p, int j)
@@ -591,7 +557,7 @@ static int recusa_funct_esquecida(P *p)
     if (j < 2) return 0;
     PSToken *nm = espia(p, j - 1);
     if ((nm->type != T_IDENT && nm->type != T_IDENT_UPPER) || !nm->texto
-            || eh_mod_funct(nm) || eh_grafia_morta(nm)) return 0;
+            || eh_mod_funct(nm)) return 0;
     /* modificador, `Null` ou tipo da linguagem ANTES do nome; `async` nunca
      * declara variável, então com ele nem o `(` precisa vir (`async x = 1`) */
     int forte = 0, tem_async = 0;
@@ -607,26 +573,21 @@ static int recusa_funct_esquecida(P *p)
      * é a causa — não falta `funct` nenhum, ele está ali escrito torto */
     for (int k = 0; k < j - 1; k++)
         if (recusa_palavra_de_cabeca(p, espia(p, k))) return 1;
-    /* `action g() {`, `def f(a) {`: a palavra morta ocupa o lugar do
-     * `funct`, e a frase ensina a palavra certa com os modificadores NO
-     * LUGAR — não falta `funct` nenhum, falta trocar a palavra. */
-    PSToken *lugar = espia(p, j - 2);
-    int morta = eh_grafia_morta(espia(p, j - 2));
+    /* `action g() {`, `cu g() {`, `def f(a) {`: uma palavra que o lexer não
+     * conhece ocupa o lugar do `funct` e o nome vem depois. Não há palavra
+     * "morta" a reconhecer: NENHUMA delas é da linguagem, e a frase é a mesma
+     * pra todas — falta o `funct`, e ele entra onde a palavra está. */
     char mods[96];
     size_t w = 0;
     mods[0] = '\0';
-    for (int k = 0; k < j - (morta ? 2 : 1); k++) {
+    for (int k = 0; k < j - 1; k++) {
         const char *tx = espia(p, k)->texto ? espia(p, k)->texto : "?";
         int n = snprintf(mods + w, sizeof(mods) - w, "%s ", tx);
         if (n < 0 || (size_t)n >= sizeof(mods) - w) { mods[w] = '\0'; break; }
         w += (size_t)n;
     }
     /* O nome vai INTEIRO: quem limita é o buffer de perro_f (256, com "..."). */
-    if (morta)
-        perro_f(p, lugar, "'%s' saiu da linguagem; troque por 'funct': %sfunct %s(...)",
-                grafia_morta(lugar), mods, nm->texto);
-    else
-        perro_f(p, nm, "faltou 'funct' antes de '%s': %sfunct %s(...)", nm->texto, mods, nm->texto);
+    perro_f(p, nm, "faltou 'funct' antes de '%s': %sfunct %s(...)", nm->texto, mods, nm->texto);
     return 1;
 }/* fim recusa_funct_esquecida */
 
@@ -637,7 +598,7 @@ static void recusa_null_como_tipo(P *p, PSToken *t, const char *quem)
 {
     perro_f(p, t, "'Null' so e tipo no retorno de funct (Null funct f() { ... }): %s leva um tipo de valor",
             quem);
-}// Falta simbolo. 05
+}
 
 /* Onde acusar o que falta depois de `ant` (o `=` de `int x`): o token
  * seguinte se ele está na mesma linha (`int x 1` aponta o `1`); se a linha
@@ -725,11 +686,11 @@ static int eh_nome_de_declaracao(P *p, int k, int parametro)
     PSToken *n = espia(p, k);
     if (n->type == T_IDENT || n->type == T_IDENT_UPPER) return 1;
     if (n->type != T_KW || eh_kw_funct(n)) return 0;
-    if (parametro && n->texto && !strcmp(n->texto, "self")) return 0;
+    if (parametro && n->sym == PS_SYM_SELF) return 0;
     PSToken *d = espia(p, k + 1);
-    if (d->type == T_OP && d->texto && d->texto[0] == '=' && !d->texto[1]) return 1;
+    if (d->sym == PS_SYM_EQ) return 1;
     return parametro && (d->type == T_COMMA || d->type == T_RPAREN);
-}// Falta sibolo. 06
+}
 
 /* O token que acaba um operando: nome, literal, `)` ou `]`, e as palavras
  * que valem como valor (`self`, `post`...). */
@@ -761,9 +722,9 @@ static int acusa_encontrado(P *p, PSToken *t)
     if (!t || t != atual(p) || t->type != T_OP || !t->texto || !eh_op_atribuicao(t)) return 0;
     if (p->pos <= 0 || !fecha_operando(tok_i(p, p->pos - 1))) return 0;
     PSToken *dep = espia(p, 1);
-    if (!strcmp(t->texto, "=") && dep->type == T_OP && dep->texto && dep->line == t->line
+    if (t->sym == PS_SYM_EQ && dep->type == T_OP && dep->line == t->line
             && dep->col == t->col + 1
-            && (!strcmp(dep->texto, ">") || !strcmp(dep->texto, "<") || !strcmp(dep->texto, "!"))) {
+            && (dep->sym == PS_SYM_GT || dep->sym == PS_SYM_LT || dep->sym == PS_SYM_BANG)) {
         PSToken par = *t;               /* o trecho é o par inteiro */
         par.linha_fim = t->line;
         par.col_fim = t->col + 2;
@@ -772,7 +733,7 @@ static int acusa_encontrado(P *p, PSToken *t)
     }
     perro_f(p, t, "'%s' e atribuicao; pra comparar use '=='", t->texto);
     return 1;
-}// Falta simbolo. 07
+}
 
 /* O token atual está SEPARADO do anterior (espaço ou quebra de linha)? */
 static int separado_do_anterior(P *p)
@@ -1070,7 +1031,7 @@ static int recusa_tipo_em_estrela(P *p, PSToken *tt, int estrela, const char *no
             estrela == 2 ? "**" : "*", tt->texto ? tt->texto : "?", nm,
             estrela == 2 ? "**" : "*", nm);
     return -1;
-}// Falta simbolo para *args, e **kwargs. 0?
+}
 
 static int parse_parametros(P *p, PSNode *n, int lambda, PSToken *abre)
 {
@@ -1090,9 +1051,9 @@ static int parse_parametros(P *p, PSNode *n, int lambda, PSToken *abre)
         if (recusa_tipo_de_valor(p, "o parametro")) return -1;
         if (!estrela && eh_tipo_de_retorno(tt)) {
             PSToken *op = espia(p, 1), *nx = espia(p, 2);
-            if (op->type == T_OP && op->texto && (!strcmp(op->texto, "*") || !strcmp(op->texto, "**"))
+            if (op->type == T_OP && (op->sym == PS_SYM_STAR || op->sym == PS_SYM_STARSTAR)
                     && (nx->type == T_IDENT || nx->type == T_IDENT_UPPER))
-                return recusa_tipo_em_estrela(p, tt, op->texto[1] ? 2 : 1, nx->texto);
+                return recusa_tipo_em_estrela(p, tt, op->sym == PS_SYM_STARSTAR ? 2 : 1, nx->texto);
         }
         if (eh_tipo_de_retorno(tt) && eh_nome_de_declaracao(p, 1, 1)) {
             if (estrela) return recusa_tipo_em_estrela(p, tt, estrela, espia(p, 1)->texto);
@@ -1101,7 +1062,7 @@ static int parse_parametros(P *p, PSNode *n, int lambda, PSToken *abre)
         }
         PSToken *nt = atual(p);
         const char *pn;
-        if (!lambda && nt->type == T_KW && nt->texto && strcmp(nt->texto, "self") == 0) {
+        if (!lambda && nt->sym == PS_SYM_SELF) {
             pn = dup_tok(p, nt);               /* `self` é o único KW aceito */
             p->pos++;
         } else {
@@ -1232,11 +1193,20 @@ static PSNode *primario(P *p)
      * o resto do parser segue igual — por isso `int x = 1` e `str s = "a"` não
      * são tocados: ali a corrida termina num NOME, não em `funct`. */
     /* LAMBDA COM MODIFICADORES (o bloco logo abaixo). */
-    /* `x = action(y) { ... }` — a grafia morta em posição de função sem nome.
-     * Sem esta recusa, `action` virava nome solto, `(y)` uma chamada e o `{`
-     * um literal de dicionário: o erro saía como "faltou ':' no dicionario". */
-    if (eh_grafia_morta(t) && espia(p, 1)->type == T_LPAREN) {
-        recusa_grafia_morta(p, t, 2, NULL);
+    /* A função SEM NOME com o `funct` faltando: um nome, os `( ... )` e o `{`
+     * do corpo — `x = action(y) { ... }`, `cb = def(a) { ... }`. Só o `funct`
+     * cria essa forma; sem ele `action(y)` é chamada e o `{` vira dicionário,
+     * e o erro sai falando de dicionário (ou do primeiro comando do corpo).
+     *
+     * `chave_abre_bloco` é a trava: no cabeçalho de `if`/`while`/`for each` o
+     * `{` ABRE O BLOCO (`for each x in range(3) {`), e ali nome + `()` + `{` é
+     * código válido — nunca falta `funct` nenhum. */
+    if (!p->chave_abre_bloco && t->texto
+            && (t->type == T_IDENT || t->type == T_IDENT_UPPER)
+            && espia(p, 1)->type == T_LPAREN
+            && corpo_depois_dos_parenteses(p, 1)) {
+        perro_f(p, t, "faltou 'funct' antes de '%s': a funcao sem nome se escreve 'funct(...) { ... }'",
+                t->texto);
         return NULL;
     }
     {
@@ -1360,8 +1330,7 @@ static PSNode *primario(P *p)
              * por isso chega aqui como IDENT. O `texto2` guarda o nome do
              * pai (NULL = o único pai); o `.membro` vem pelo `posfixo`.
              * A forma antiga `base(args)` acusa a nova. */
-            if (t->texto && strcmp(t->texto, "base") == 0
-                    && espia(p, 1)->type == T_LPAREN) {
+            if (t->sym == PS_SYM_CTX_BASE && espia(p, 1)->type == T_LPAREN) {
                 p->pos += 2;
                 PSNode *n = ps_node_novo(p->arena, N_BASE_CALL_NODE, t->line, t->col);
                 if (!n) return NULL;
@@ -1382,7 +1351,7 @@ static PSNode *primario(P *p)
                 return n;
             }
             /* `base` sem `(` não é nome válido — mesmo erro do interp */
-            if (t->texto && strcmp(t->texto, "base") == 0) {
+            if (t->sym == PS_SYM_CTX_BASE) {
                 perro(p, "esperado '(' após 'base'", t);
                 return NULL;
             }
@@ -1562,22 +1531,19 @@ static PSNode *primario(P *p)
             /* `to <tipo>` — açúcar do Parsing: vira a STRING com o nome do tipo
              * (ex: `Parsing.string(x, to int)` == `Parsing.string(x, "int")`).
              */
-            if (strcmp(t->texto, "to") == 0) {
+            if (t->sym == PS_SYM_TO) {
                 PSToken *tt = espia(p, 1);
-                static const char *TIPOS[] = {"int","float","str","flo","bool","json","list","tup","dict","long","char"};
-                int ok = 0;
-                if (tt->texto)
-                    for (size_t i = 0; i < sizeof(TIPOS)/sizeof(TIPOS[0]); i++)
-                        if (strcmp(tt->texto, TIPOS[i]) == 0) { ok = 1; break; }
-                /* a frase enumera o VETOR de cima inteiro — dizia "int, float ou
-                 * str" enquanto o vetor aceitava nove.
+                /* O tipo aceito é o que a TABELA marca com PS_F_TIPO_TO — a
+                 * mesma coluna que o `é tipo declarável` consulta. A lista de
+                 * textos que havia aqui repetia a tabela e já tinha envelhecido:
+                 * dizia "int, float ou str" enquanto aceitava nove.
                  *
                  * O `to` usado como VALOR (`s.send(to, subject="x")`, motor-3)
                  * caía aqui e a frase falava do operador de conversão, que não
                  * é a causa: `to` é palavra reservada da linguagem, e o que
                  * quem escreveu precisa saber é isso. A frase é a mesma da
                  * declaração (`str to = "x"`), que já apontava a causa. */
-                if (!ok) {
+                if (!ps_simbolo_tem(tt->sym, PS_F_TIPO_TO)) {
                     if (tt->type == T_COMMA || tt->type == T_RPAREN
                             || tt->type == T_RBRACK || tt->type == T_NEWLINE
                             || tt->type == T_EOF || tt->type == T_OP) {
@@ -1601,9 +1567,8 @@ static PSNode *primario(P *p)
             if (eh_kw_funct(t) && espia(p, 1)->type == T_LPAREN)
                 return lambda_apos_kw(p);
             /* `count <tipo>[(<v>)] in <cont>` e `count each ...` como expressão */
-            if (strcmp(t->texto, "count") == 0) {
-                int eh_each = (espia(p, 1)->type == T_KW && espia(p, 1)->texto
-                               && strcmp(espia(p, 1)->texto, "each") == 0);
+            if (t->sym == PS_SYM_COUNT) {
+                int eh_each = (espia(p, 1)->sym == PS_SYM_EACH);
                 p->pos++;
                 if (eh_each) p->pos++;
                 const char *tipo; PSNode *valor;
@@ -1624,7 +1589,7 @@ static PSNode *primario(P *p)
                 return n;
             }
             /* `await expr` */
-            if (strcmp(t->texto, "await") == 0) {
+            if (t->sym == PS_SYM_AWAIT) {
                 p->pos++;
                 PSNode *v = unario(p);
                 if (FALHOU(p)) return NULL;
@@ -1643,30 +1608,20 @@ static PSNode *primario(P *p)
                 n->texto = dup_tok(p, t);
                 return n;
             }
-            /* demais keywords válidas como expressão (post, input, self, base...) */
             /* A palavra reservada que NÃO é expressão (`while`, `if`,
              * `return`...) usada como valor dava `NameError: name 'while' is
-             * not defined`, que não aponta a causa (motor-21). A frase é a
-             * mesma da declaração, que já dizia o certo. A lista é a do
-             * lexer, e não a de `kw_abre_expr`: aquela é das palavras que
-             * ABREM uma expressão, e há keyword que é valor sem abrir
-             * (`self`, `base`, `Null`). */
-            {
-                static const char *const NAO_VALOR[] = {
-                    "if", "else", "elif", "while", "for", "each", "in", "is",
-                    "funct", "return", "continue", "break", "pass", "model",
-                    "enum", "try", "catch", "as", "of", "using", "import",
-                    "from", "PUSH", "GET", NULL
-                };
-                for (int k = 0; NAO_VALOR[k]; k++) {
-                    if (!t->texto || strcmp(t->texto, NAO_VALOR[k]) != 0) continue;
-                    char m[200];
-                    snprintf(m, sizeof(m),
-                             "'%s' e palavra reservada da linguagem e nao pode ser usada como nome de variavel",
-                             t->texto);
-                    perro(p, m, t);
-                    return NULL;
-                }
+             * not defined`, que não aponta a causa (motor-21). A pergunta é de
+             * FLAG na tabela (`PS_F_NAO_VALOR`), não de texto — a lista de
+             * textos que havia aqui era uma cópia da tabela, e uma flag nova
+             * não chegava nela. `self`, `base` e `Null` não têm a flag: são
+             * valor. */
+            if (ps_simbolo_tem(t->sym, PS_F_NAO_VALOR)) {
+                char m[200];
+                snprintf(m, sizeof(m),
+                         "'%s' e palavra reservada da linguagem e nao pode ser usada como nome de variavel",
+                         t->texto ? t->texto : "?");
+                perro(p, m, t);
+                return NULL;
             }
             p->pos++;
             PSNode *n = ps_node_novo(p->arena, N_NAME, t->line, t->col);
@@ -1682,7 +1637,7 @@ static PSNode *primario(P *p)
              * quem escreveu. Um arquivo inteiro pode cair por causa disto (e
              * caiu: uma lib instalada, com o erro aparecendo na linha do
              * `import` de quem a usava). */
-            if (t->type == T_OP && t->texto && strcmp(t->texto, "//") == 0) {
+            if (t->sym == PS_SYM_SLASHSLASH) {
                 perro(p, "'//' e divisao inteira, nao comentario — comentario e '#' "
                          "(ou bloco entre tres aspas)", t);
                 return NULL;
@@ -1691,7 +1646,7 @@ static PSNode *primario(P *p)
             /* `x **= 3`, `y //= 2`, `m <<= 1`: operador colado no `=` que não
              * forma atribuição — as atribuições com operador são as cinco da
              * doc (4.x). Antes era "expressao invalida" no `=`. */
-            if (t->type == T_OP && t->texto && !strcmp(t->texto, "=") && p->pos > 0) {
+            if (t->sym == PS_SYM_EQ && p->pos > 0) {
                 PSToken *ant = tok_i(p, p->pos - 1);
                 if (ant && ant->type == T_OP && ant->texto && ant->line == t->line
                         && ant->col + (int32_t)strlen(ant->texto) == t->col) {
@@ -1741,7 +1696,7 @@ static PSNode *posfixo(P *p)
                     if (!estrela
                             && (at->type == T_IDENT || at->type == T_IDENT_UPPER || at->type == T_KW)
                             && espia(p, 1)->type == T_OP
-                            && espia(p, 1)->texto && strcmp(espia(p, 1)->texto, "=") == 0) {
+                            && espia(p, 1)->texto && espia(p, 1)->sym == PS_SYM_EQ) {
                         nome_arg = dup_tok(p, at);
                         /* O mesmo nome duas vezes na chamada é erro, no segundo:
                          * "o último ganha" escondia o engano de quem escreveu. */
@@ -1919,8 +1874,7 @@ static PSNode *posfixo(P *p)
             continue;
         }
         /* `x++` / `x--` — posfixo, só em variável */
-        if (t->type == T_OP && t->texto
-                && (strcmp(t->texto, "++") == 0 || strcmp(t->texto, "--") == 0)) {
+        if (t->sym == PS_SYM_PLUSPLUS || t->sym == PS_SYM_MINUSMINUS) {
             p->pos++;
             PSNode *n = ps_node_novo(p->arena, N_POSTFIX_OP, t->line, t->col);
             if (!n) return NULL;
@@ -1938,9 +1892,7 @@ static PSNode *posfixo(P *p)
 static PSNode *unario(P *p)
 {
     PSToken *t = atual(p);
-    if (t->type == T_OP && t->texto
-            && (strcmp(t->texto, "-") == 0 || strcmp(t->texto, "+") == 0
-                || strcmp(t->texto, "~") == 0)) {
+    if (t->sym == PS_SYM_MINUS || t->sym == PS_SYM_PLUS || t->sym == PS_SYM_TILDE) {
         /* `- - - ... 1` recursa sem passar pela casca `expressao`: o mesmo
          * freio dela, pela folga da pilha */
         if (ps_pilha_apertada()) { perro(p, "expressao aninhada demais", t); return NULL; }
@@ -1970,7 +1922,7 @@ static PSNode *potencia(P *p)
     PSNode *base = posfixo(p);
     if (FALHOU(p)) return NULL;
     PSToken *t = atual(p);
-    if (t->type == T_OP && t->texto && strcmp(t->texto, "**") == 0) {
+    if (t->sym == PS_SYM_STARSTAR) {
         p->pos++;
         PSNode *expo = unario(p);          /* direita: pega o unario junto */
         if (FALHOU(p)) return NULL;
@@ -2037,8 +1989,7 @@ static PSNode *comparacao(P *p)
         PSToken *t = atual(p);
 
         /* forma INFIXA: `int(7) count in nums` */
-        if (checa_sim(p, PS_SYM_COUNT) && espia(p, 1)->type == T_KW
-                && espia(p, 1)->texto && strcmp(espia(p, 1)->texto, "in") == 0) {
+        if (checa_sim(p, PS_SYM_COUNT) && espia(p, 1)->sym == PS_SYM_IN) {
             const char *tipo; PSNode *valor;
             if (count_esquerda(p, no, t, &tipo, &valor) != 0) return NULL;
             p->pos += 2;                       /* count in */
@@ -2063,20 +2014,20 @@ static PSNode *comparacao(P *p)
          * O lexer ainda RECONHECE os dois, e é de propósito: sem isso,
          * `a === b` viraria `a == (= b)` e o erro sairia falando de outra
          * coisa. Reconhecer pra recusar dizendo o motivo é o que ensina. */
-        if (t->type == T_OP && t->texto
-                && (strcmp(t->texto, "===") == 0 || strcmp(t->texto, "!==") == 0)) {
+        if (t->sym == PS_SYM_TRIPLE_EQ || t->sym == PS_SYM_BANG_EQ2) {
             char m[96];
             snprintf(m, sizeof(m),
                      "`%s` nao existe nesta linguagem; use `%s`",
-                     t->texto, t->texto[0] == '=' ? "==" : "!=");
+                     ps_simbolo_grafia(t->sym),
+                     ps_simbolo_grafia(t->sym == PS_SYM_TRIPLE_EQ ? PS_SYM_EQEQ : PS_SYM_BANGEQ));
             perro(p, m, t);
             return NULL;
         }
 
-        if (t->type == T_OP && t->texto
-                && (strcmp(t->texto, "==") == 0 || strcmp(t->texto, "!=") == 0
-                 || strcmp(t->texto, "<") == 0 || strcmp(t->texto, ">") == 0
-                 || strcmp(t->texto, "<=") == 0 || strcmp(t->texto, ">=") == 0)) {
+        if (t->type == T_OP
+                && (t->sym == PS_SYM_EQEQ || t->sym == PS_SYM_BANGEQ
+                 || t->sym == PS_SYM_LT || t->sym == PS_SYM_GT
+                 || t->sym == PS_SYM_LE || t->sym == PS_SYM_GE)) {
             p->pos++;
             PSNode *d = bitor_(p);
             if (FALHOU(p)) return NULL;
@@ -2089,11 +2040,11 @@ static PSNode *comparacao(P *p)
             PSToken *op = t;
             p->pos++;
             const char *nome_op = dup_tok(p, op);
-            if (strcmp(op->texto, "is") == 0 && (checa_sim(p, PS_SYM_NOT) || checa_sim(p, PS_SYM_NOT_CAPS))) {
+            if (op->sym == PS_SYM_IS && (checa_sim(p, PS_SYM_NOT) || checa_sim(p, PS_SYM_NOT_CAPS))) {
                 p->pos++;
                 nome_op = dup_str(p, "is not");
             }
-            PSNode *d = strcmp(op->texto, "is") == 0 ? lado_tipo_do_is(p) : NULL;
+            PSNode *d = op->sym == PS_SYM_IS ? lado_tipo_do_is(p) : NULL;
             if (FALHOU(p)) return NULL;
             if (!d) d = bitor_(p);
             if (FALHOU(p)) return NULL;
@@ -2101,7 +2052,7 @@ static PSNode *comparacao(P *p)
             if (!n) return NULL;
             n->texto = nome_op; n->a = no; n->b = d;
             /* forma SUFIXA: `int in lista count` */
-            if (strcmp(op->texto, "in") == 0 && checa_sim(p, PS_SYM_COUNT)) {
+            if (op->sym == PS_SYM_IN && checa_sim(p, PS_SYM_COUNT)) {
                 PSToken *ct = atual(p);
                 const char *tipo; PSNode *valor;
                 if (count_esquerda(p, n->a, ct, &tipo, &valor) != 0) return NULL;
@@ -2118,20 +2069,18 @@ static PSNode *comparacao(P *p)
         }
 
         if ((checa_sim(p, PS_SYM_NOT) || checa_sim(p, PS_SYM_NOT_CAPS))
-                && (espia(p, 1)->type == T_KW && espia(p, 1)->texto
-                    && (strcmp(espia(p, 1)->texto, "is") == 0
-                     || strcmp(espia(p, 1)->texto, "in") == 0))) {
+                && (espia(p, 1)->sym == PS_SYM_IS || espia(p, 1)->sym == PS_SYM_IN)) {
             PSToken *op = t;
             p->pos++;
-            const char *seg = atual(p)->texto;
+            PSSym seg = atual(p)->sym;
             p->pos++;
-            PSNode *d = strcmp(seg, "is") == 0 ? lado_tipo_do_is(p) : NULL;
+            PSNode *d = seg == PS_SYM_IS ? lado_tipo_do_is(p) : NULL;
             if (FALHOU(p)) return NULL;
             if (!d) d = bitor_(p);
             if (FALHOU(p)) return NULL;
             PSNode *n = ps_node_novo(p->arena, N_BINARY_OP, op->line, op->col);
             if (!n) return NULL;
-            n->texto = dup_str(p, (strcmp(seg, "is") == 0) ? "is not" : "not in");
+            n->texto = dup_str(p, (seg == PS_SYM_IS) ? "is not" : "not in");
             n->a = no; n->b = d;
             no = n;
             continue;
@@ -2410,91 +2359,28 @@ static void fstring_filhos(P *p, PSNode *n, int32_t i_tok)
         }
         /* ...menos o que SOBROU depois da expressão: `{nome sobrenome}`,
          * `{preco = }`, `{qtd)}` eram lidos como `nome`, `preco` e `qtd`, e o
-         * resto sumia calado — até um nome que não existe. Aqui a posição do
-         * token que sobrou é exata. */
-        if (e && atual(&sp)->type != T_EOF) {
-            PSToken *sob = atual(&sp);
-            PSToken tk = *sob;
-            tk.i = 0;              /* a frase é esta, não a do fechador sem par */
-            fstring_ponto(&tk.line, &tk.col, il, ic);
-            if (tk.col_fim) fstring_ponto(&tk.linha_fim, &tk.col_fim, il, ic);
-            const char *resto = (sob->line == 1 && sob->col >= 1 && (size_t)(sob->col - 1) <= strlen(txt))
-                                ? txt + sob->col - 1 : "?";
-            perro_f(p, &tk, "sobrou '%.40s' dentro de {} da f-string: cada {} leva uma expressao so", resto);
-            e = NULL;
-        }
-        ps_lexer_free(sub);
-        if (!e) continue;
-        if (dp >= 0) {
-            e = fstring_com_formato(p, e, txt + dp + 1, tlen - (size_t)dp - 1);
-            if (!e) { perro(p, "sem memoria", atual(p)); return; }
-        }
-        fstring_pos(e, il, ic);
-        ps_vec_push(p->arena, &n->lista, e);
-    }
-}
-
-static PSNode *expressao(P *p)
-{
-    if (p->prof >= PS_PARSE_PROF_MAX || ps_pilha_apertada()) {
-        perro(p, "expressao aninhada demais", atual(p));
-        return NULL;
-    }
-    p->prof++;
-    int32_t ini = p->pos;
-    PSNode *r = expressao_no(p);
-    fecha_no(p, r, ini);
-    p->prof--;
-    return r;
-}
-
-static PSNode *expressao_no(P *p)
-{
-    PSNode *no = e_ou(p);
-    if (FALHOU(p)) return NULL;
-    if (checa_sim(p, PS_SYM_IF)) {
-        PSToken *t = atual(p);
-        int32_t salvo = p->pos;
-        p->pos++;                       /* consome 'if' */
-        PSNode *cond = e_ou(p);         /* cond = nível or (sem ternário aninhado) */
-        if (FALHOU(p)) return NULL;
-        /* O `else` desambigua: `x = A` seguido de `if cond { ... }` na mesma
-         * linha chega como `A if cond {`. Só é ternário se vier `else`; com o
-         * `{` do bloco, o `if` inicia um statement e é devolvido intacto
-         * (backtrack) — a regra do separador acusa os dois comandos colados.
-         * No iterável da compreensão o `if` é o filtro dela. Fora disso é o
-         * ternário pela metade: `x if c` sem o `else` virava "dois comandos"
-         * ou "faltou ')'", longe do que falta. */
-        if (!checa_sim(p, PS_SYM_ELSE) && !checa(p, T_LBRACE) && !p->comp_iteravel) {
-            if (acusa_encontrado(p, atual(p))) return NULL;   /* `a if x = 5 else b` */
-            perro(p, "faltou 'else' no ternario: valor if condicao else outro", t);
-            return NULL;
-        }
-        if (checa_sim(p, PS_SYM_ELSE)) {
-            PSToken *tel = atual(p);
-            /* `else if` não existe: a condição nova é o `elif`. Se o próximo
-             * token for `if`, é tentativa de `else if` (ou de corpo de um
-             * `else` que abre `if`, que a linguagem também não tem). */
-            {
-                int off = 1;
-                while (espia(p, off)->type == T_NEWLINE) off++;
-                if (espia(p, off)->sym == PS_SYM_IF) {
-                    perro(p, "'else if' nao existe: a condicao nova e o 'elif'",
-                          espia(p, off)->line > tel->line ? espia(p, off) : tel);
-                    return NULL;
-                }
+         * resto sumia calado. Agora o sobro é erro, no ponto dele. */
+        if (tem(&sp, sp.pos) && sp.pos > 0) {
+            PSToken *tk = atual(&sp);
+            if (tk->type != T_EOF && tk->type != T_NEWLINE && tk->type != T_SEMI && tk->type != T_SINC) {
+                PSToken e2 = *tk;
+                fstring_ponto(&e2.line, &e2.col, il, ic);
+                if (e2.col_fim) fstring_ponto(&e2.linha_fim, &e2.col_fim, il, ic);
+                perro_f(p, &e2, "sobrou texto dentro de {} da f-string");
+                ps_lexer_free(sub);
+                continue;
             }
-            p->pos++;                   /* consome 'else' */
-            PSNode *bfalso = expressao(p);  /* else à direita: permite encadear */
-            if (FALHOU(p)) return NULL;
-            PSNode *n = ps_node_novo(p->arena, N_CONDITIONAL, t->line, t->col);
-            if (!n) return NULL;
-            n->a = no; n->b = cond; n->c = bfalso;
-            return n;
         }
-        p->pos = salvo;                 /* não era ternário: é um `if` statement */
+        if (e) fstring_pos(e, il, ic);
+        if (e && dp >= 0) {
+            size_t slen = tlen - (size_t)dp - 1;
+            PSNode *f2 = fstring_com_formato(p, e, txt + dp + 1, slen);
+            if (!f2) { ps_lexer_free(sub); continue; }
+            e = f2;
+        }
+        if (e) ps_vec_push(p->arena, &n->lista, e);
+        ps_lexer_free(sub);
     }
-    return no;
 }
 
 /* ── blocos ─────────────────────────────────────────────────────────────── */
@@ -2818,7 +2704,7 @@ static PSNode *padrao(P *p)
     PSToken *t = atual(p);
 
     /* wildcard `_` */
-    if (t->type == T_IDENT && t->texto && strcmp(t->texto, "_") == 0) {
+    if (t->type == T_IDENT && t->texto_len == 1 && t->texto[0] == '_') {
         p->pos++;
         PSNode *n = ps_node_novo(p->arena, N_MATCH_PATTERN, t->line, t->col);
         if (!n) return NULL;
@@ -2956,7 +2842,7 @@ static int count_tipo_valor(P *p, const char **tipo, PSNode **valor)
             }
             if ((v->type == T_IDENT || v->type == T_IDENT_UPPER || v->type == T_KW)
                     && espia(p, 1)->type == T_OP && espia(p, 1)->texto
-                    && strcmp(espia(p, 1)->texto, "=") == 0) {
+                    && espia(p, 1)->sym == PS_SYM_EQ) {
                 perro(p, COUNT_NOMEADO, v);
                 return -1;
             }
@@ -3205,7 +3091,7 @@ static int recusa_palavra_trocada(P *p, const char *forma)
 {
     PSToken *t = atual(p);
     const char *alvo = espia(p, 1)->type == T_OP && espia(p, 1)->texto
-                       && strcmp(espia(p, 1)->texto, "*") == 0 ? "*" : "nome";
+                       && espia(p, 1)->sym == PS_SYM_STAR ? "*" : "nome";
     if (strcmp(forma, "from") == 0)
         perro_f(p, t, "`GET` e do PUSH; no from os nomes vem depois de `import`: "
                       "from m import %s — ou PUSH m GET %s", alvo, alvo);
@@ -3369,8 +3255,7 @@ static PSNode *alvos_unpack(P *p)
     if (um_alvo(p, alvo) != 0) return NULL;
     while (aceita(p, T_COMMA)) {
         PSToken *cur = atual(p);
-        if ((cur->type == T_OP && cur->texto && strcmp(cur->texto, "=") == 0)
-                || cur->type == T_RPAREN) {
+        if (cur->sym == PS_SYM_EQ || cur->type == T_RPAREN) {
             alvo->is_async = 1;          /* vírgula final */
             break;
         }
@@ -3395,7 +3280,7 @@ static int parece_unpack(P *p)
 
     while (tem(p, i)) {
         PSToken *t = tok_i(p, i);
-        if (t->type == T_OP && t->texto && strcmp(t->texto, "*") == 0) {
+        if (t->sym == PS_SYM_STAR) {
             viu_estrela = 1; i++; continue;
         }
         if (t->type == T_LPAREN) { prof++; i++; continue; }
@@ -3426,7 +3311,7 @@ static int parece_unpack(P *p)
             continue;
         }
         if (t->type == T_COMMA) { viu_virgula = 1; i++; continue; }
-        if (t->type == T_OP && t->texto && strcmp(t->texto, "=") == 0)
+        if (t->sym == PS_SYM_EQ)
             return prof == 0 && (viu_virgula || viu_estrela);
         return 0;
     }
@@ -3484,7 +3369,7 @@ static PSNode *if_stmt(P *p)
                 int off = 1;
                 while (espia(p, off)->type == T_NEWLINE) off++;
                 if (espia(p, off)->sym == PS_SYM_IF) {
-                    perro(p, "'else if' nao existe: a condicao nova e o 'elif'",
+                    perro(p, "'else if' nao existe: cada ramo condicional depois do if comeca com 'elif'",
                           espia(p, off)->line > te->line ? espia(p, off) : te);
                     return NULL;
                 }
@@ -3691,20 +3576,20 @@ static void recusa_clausula_solta(P *p, PSToken *t)
         int off = 1;
         while (espia(p, off)->type == T_NEWLINE) off++;
         if (espia(p, off)->sym == PS_SYM_IF) {
-            perro(p, "'else if' nao existe: a condicao nova e o 'elif'", t);
+            perro(p, "'else if' nao existe: cada ramo condicional depois do if comeca com 'elif'", t);
             return;
         }
     }
-    if (strcmp(w, "else") == 0 || strcmp(w, "elif") == 0) {
+    if (t->sym == PS_SYM_ELSE || t->sym == PS_SYM_ELIF) {
         if (p->ult_kind == N_RUN_SELFWITH_STMT)
             perro_f(p, t, "o guard 'if __name__ == \"main\"' nao tem '%s'", w);
         else
             perro_f(p, t, "'%s' fora do lugar: vem logo depois do '}' de um if ou elif", w);
-    } else if (strcmp(w, "catch") == 0) {
+    } else if (t->sym == PS_SYM_CATCH) {
         perro(p, "'catch' fora do lugar: vem logo depois do '}' do try ou de outro catch", t);
-    } else if (strcmp(w, "finally") == 0) {
+    } else if (t->sym == PS_SYM_FINALLY) {
         perro(p, "'finally' fora do lugar: vem uma vez so, depois do '}' do try ou do ultimo catch", t);
-    } else if (strcmp(w, "case") == 0) {
+    } else if (t->sym == PS_SYM_CASE) {
         perro(p, "'case' fora do lugar: so vale dentro do bloco de um match", t);
     } else {
         perro(p, "'each' fora do lugar: o laco e 'for each x in ...' (ou 'count each')", t);
@@ -3866,7 +3751,7 @@ static PSNode *decorador_cabeca(P *p)
                 if (!estrela
                         && (at->type == T_IDENT || at->type == T_IDENT_UPPER || at->type == T_KW)
                         && espia(p, 1)->type == T_OP && espia(p, 1)->texto
-                        && strcmp(espia(p, 1)->texto, "=") == 0) {
+                        && espia(p, 1)->sym == PS_SYM_EQ) {
                     nome_arg = dup_tok(p, at);
                     p->pos += 2;
                 }
@@ -3933,20 +3818,6 @@ static PSNode *statement_no(P *p)
     if (t->type == T_EOF) return NULL;
 
     if (eh_palavra_de_clausula(t)) { recusa_clausula_solta(p, t); return NULL; }
-
-    /* `action g() { ... }` / `def f(a) { ... }` — a palavra morta no começo
-     * de um comando, seguida do nome e do `(` da função. Sem esta recusa ela
-     * vira nome solto + chamada + literal de dicionário, e o erro fala de
-     * dicionário. A forma só é função quando o nome vem depois: `action = 5`
-     * continua sendo variável comum (a palavra não é reservada). */
-    if (eh_grafia_morta(t)) {
-        PSToken *n1 = espia(p, 1);
-        if ((n1->type == T_IDENT || n1->type == T_IDENT_UPPER)
-                && espia(p, 2)->type == T_LPAREN) {
-            recusa_grafia_morta(p, t, 0, n1->texto);
-            return NULL;
-        }
-    }
 
     /* reservada seguida de '=' é tentativa de usá-la como variável */
     if (t->type == T_KW) {
@@ -4040,12 +3911,11 @@ static PSNode *statement_no(P *p)
      * `is_private` não entra na serialização do AST, então o diff continua batendo. */
     int classe_priv = 0;
     if (t->type == T_KW && t->texto
-            && (strcmp(t->texto, "private") == 0 || strcmp(t->texto, "public") == 0)) {
+            && (t->sym == PS_SYM_PRIVATE || t->sym == PS_SYM_PUBLIC)) {
         PSToken *nx = espia(p, 1);
         if (nx && nx->type == T_KW && nx->texto
-                && (strcmp(nx->texto, "Entity") == 0 || strcmp(nx->texto, "class") == 0
-                    || strcmp(nx->texto, "Class") == 0)) {
-            classe_priv = (strcmp(t->texto, "private") == 0);
+                && (nx->sym == PS_SYM_ENTITY || nx->sym == PS_SYM_CLASS || nx->sym == PS_SYM_CLASS_CAPS)) {
+            classe_priv = (t->sym == PS_SYM_PRIVATE);
             p->pos++;          /* consome private/public */
             t = atual(p);      /* agora aponta pro Entity/class/Class */
         }
@@ -4141,19 +4011,6 @@ static PSNode *statement_no(P *p)
                 pula_indent_solto(p);
                 continue;
             }
-            /* A grafia que saiu, escrita como método (`action m(self)`, com
-             * ou sem modificador na frente): aqui ela casaria com a regra de
-             * campo (`<tipo> <nome>`) e nasceria um campo chamado `action`,
-             * calado. A recusa vem antes, com a palavra certa e o `self`. */
-            {
-                int k = 0;
-                while (eh_mod_de_cabeca(espia(p, k))) k++;
-                PSToken *gm = espia(p, k);
-                if (eh_grafia_morta(gm)) {
-                    recusa_grafia_morta(p, gm, 1, espia(p, k + 1)->texto);
-                    goto membro_falhou;
-                }
-            }
             /* `static Null m() {`: o método com o `funct` esquecido */
             if (recusa_funct_esquecida(p)) goto membro_falhou;
             /* Modificadores do CAMPO, em qualquer ordem: `public`, `private`
@@ -4167,9 +4024,9 @@ static PSNode *statement_no(P *p)
             PSToken *visib = NULL, *sta = NULL;
             for (;;) {
                 if (mt->type == T_KW && mt->texto
-                        && (strcmp(mt->texto, "private") == 0 || strcmp(mt->texto, "public") == 0)) {
+                        && (mt->sym == PS_SYM_PRIVATE || mt->sym == PS_SYM_PUBLIC)) {
                     if (visib) {
-                        if (strcmp(visib->texto, mt->texto) == 0)
+                        if (visib->sym == mt->sym)
                             perro_f(p, mt, "'%s' repetido no campo", mt->texto);
                         else
                             perro_f(p, mt, "'%s' e '%s' no mesmo campo: ele e um ou o outro",
@@ -4177,13 +4034,12 @@ static PSNode *statement_no(P *p)
                         goto membro_falhou;
                     }
                     visib = mt;
-                    membro_priv = (strcmp(mt->texto, "private") == 0);
+                    membro_priv = (mt->sym == PS_SYM_PRIVATE);
                     p->pos++;
                     mt = atual(p);
                     continue;
                 }
-                if (mt->texto && strcmp(mt->texto, "static") == 0
-                        && (mt->type == T_IDENT || mt->type == T_KW)
+                if (mt->sym == PS_SYM_CTX_STATIC
                         && espia(p, 1)->type != T_LPAREN) {
                     if (sta) { perro(p, "'static' repetido no campo", mt); goto membro_falhou; }
                     sta = mt;
@@ -4227,17 +4083,16 @@ static PSNode *statement_no(P *p)
                  * campo de instância chamado `static`, calado. */
                 for (;;) {
                     PSToken *md = atual(p);
-                    if (md->texto && strcmp(md->texto, "static") == 0
-                            && (md->type == T_IDENT || md->type == T_KW)
+                    if (md->sym == PS_SYM_CTX_STATIC
                             && espia(p, 1)->type != T_LPAREN) {
                         if (sta) { perro(p, "'static' repetido no campo", md); goto membro_falhou; }
                         sta = md;
                         campo_static = 1; p->pos++; continue;
                     }
                     if (md->type == T_KW && md->texto
-                            && (strcmp(md->texto, "private") == 0 || strcmp(md->texto, "public") == 0)) {
+                            && (md->sym == PS_SYM_PRIVATE || md->sym == PS_SYM_PUBLIC)) {
                         if (visib) {
-                            if (strcmp(visib->texto, md->texto) == 0)
+                            if (visib->sym == md->sym)
                                 perro_f(p, md, "'%s' repetido no campo", md->texto);
                             else
                                 perro_f(p, md, "'%s' e '%s' no mesmo campo: ele e um ou o outro",
@@ -4245,7 +4100,7 @@ static PSNode *statement_no(P *p)
                             goto membro_falhou;
                         }
                         visib = md;
-                        membro_priv = (strcmp(md->texto, "private") == 0);
+                        membro_priv = (md->sym == PS_SYM_PRIVATE);
                         p->pos++; continue;
                     }
                     break;
@@ -4337,7 +4192,7 @@ static PSNode *statement_no(P *p)
 
     /* `obj.a.b = valor` — atribuição de membro (lookahead antes de expressão) */
     if (t->type == T_IDENT || t->type == T_IDENT_UPPER
-            || (t->type == T_KW && t->texto && strcmp(t->texto, "self") == 0)) {
+            || (t->type == T_KW && t->sym == PS_SYM_SELF)) {
         int32_t k = p->pos + 1;
         int n_dots = 0;
         while (tem(p, k + 1) && tok_i(p, k)->type == T_DOT
@@ -4347,9 +4202,7 @@ static PSNode *statement_no(P *p)
         }
         PSToken *tk_op = tem(p, k) ? tok_i(p, k) : NULL;
         if (n_dots > 0 && tk_op && tk_op->type == T_OP && tk_op->texto
-                && (strcmp(tk_op->texto, "=")  == 0 || strcmp(tk_op->texto, "+=") == 0
-                 || strcmp(tk_op->texto, "-=") == 0 || strcmp(tk_op->texto, "*=") == 0
-                 || strcmp(tk_op->texto, "/=") == 0 || strcmp(tk_op->texto, "%=") == 0)) {
+                && eh_op_atribuicao(tk_op)) {
             const char *op_membro = dup_tok(p, tk_op);
             PSNode *base = ps_node_novo(p->arena, N_NAME, t->line, t->col);
             if (!base) return NULL;
@@ -4495,14 +4348,12 @@ static PSNode *statement_no(P *p)
              * O decorador captura a classe (com prefixo private/public opcional)
              * como bloco; o compilador enxerga a funct dentro dela. */
             int eh_classe = (nt->type == T_KW && nt->texto
-                             && (strcmp(nt->texto,"Entity")==0 || strcmp(nt->texto,"class")==0
-                                 || strcmp(nt->texto,"Class")==0));
+                             && (nt->sym == PS_SYM_ENTITY || nt->sym == PS_SYM_CLASS || nt->sym == PS_SYM_CLASS_CAPS));
             if (!eh_classe && nt->type == T_KW && nt->texto
-                    && (strcmp(nt->texto,"private")==0 || strcmp(nt->texto,"public")==0)) {
+                    && (nt->sym == PS_SYM_PRIVATE || nt->sym == PS_SYM_PUBLIC)) {
                 PSToken *n2 = espia(p, 1);
                 eh_classe = (n2->type == T_KW && n2->texto
-                             && (strcmp(n2->texto,"Entity")==0 || strcmp(n2->texto,"class")==0
-                                 || strcmp(n2->texto,"Class")==0));
+                             && (n2->sym == PS_SYM_ENTITY || n2->sym == PS_SYM_CLASS || n2->sym == PS_SYM_CLASS_CAPS));
             }
             if (!eh_funct_cabeca && !eh_classe) {
                 /* `@x` seguido de qualquer outra coisa: não há o que decorar.
@@ -4923,9 +4774,9 @@ static PSNode *statement_no(P *p)
         if (tem(p, k) && tok_i(p, k)->type == T_LPAREN) { paren = 1; k++; }
         if (tem(p, k + 2)
             && tok_i(p, k)->type == T_IDENT && tok_i(p, k)->texto
-            && strcmp(tok_i(p, k)->texto, "__name__") == 0
+            && tok_i(p, k)->texto_len == 8 && !memcmp(tok_i(p, k)->texto, "__name__", 8)
             && tok_i(p, k + 1)->type == T_OP && tok_i(p, k + 1)->texto
-            && strcmp(tok_i(p, k + 1)->texto, "==") == 0
+            && tok_i(p, k + 1)->sym == PS_SYM_EQEQ
             && tok_i(p, k + 2)->type == T_STR && tok_i(p, k + 2)->texto
             && tok_i(p, k + 2)->texto_len == 4 && memcmp(tok_i(p, k + 2)->texto, "main", 4) == 0) {
             PSToken *rot = tok_i(p, k + 2);
@@ -4989,8 +4840,8 @@ static PSNode *statement_no(P *p)
          * de fora passava a ser negado. */
         PSToken *m0 = espia(p, 0);
         int tem_visib = (m0->type == T_KW && m0->texto
-                         && (strcmp(m0->texto, "public") == 0 || strcmp(m0->texto, "private") == 0));
-        if (tem_visib) is_priv = (strcmp(m0->texto, "private") == 0);
+                         && (m0->sym == PS_SYM_PUBLIC || m0->sym == PS_SYM_PRIVATE));
+        if (tem_visib) is_priv = (m0->sym == PS_SYM_PRIVATE);
         int off = tem_visib ? 1 : 0;
 
         /* `private str name = nome` — CAMPO DO OBJETO declarado dentro da
@@ -5030,11 +4881,11 @@ static PSNode *statement_no(P *p)
              * não guarda profundidade). */
             {
                 int eh_decl_kw = tt->type == T_KW && tt->texto
-                                 && (strcmp(tt->texto, "model") == 0 || strcmp(tt->texto, "enum") == 0);
+                                 && (tt->sym == PS_SYM_MODEL || tt->sym == PS_SYM_ENUM);
                 int eh_nome = tt->type == T_IDENT || tt->type == T_IDENT_UPPER;
                 int nome_atrib = eh_nome && nmt->type == T_OP && nmt->texto && eh_op_atribuicao(nmt);
                 int nome_lista = eh_nome && nmt->type == T_COMMA;
-                if (nome_atrib && strcmp(nmt->texto, "=") != 0) {
+                if (nome_atrib && nmt->sym != PS_SYM_EQ) {
                     perro_f(p, m0, "'%s' vai na declaracao (%s %s = ...), nao na atribuicao composta",
                             m0->texto, m0->texto, tt->texto ? tt->texto : "x");
                     return NULL;
@@ -5052,7 +4903,7 @@ static PSNode *statement_no(P *p)
                     if (FALHOU(p) || !n) return NULL;
                     if (n->kind == N_MODEL_DECL || n->kind == N_ENUM_DECL
                             || n->kind == N_UNPACK_ASSIGNMENT
-                            || (n->kind == N_ASSIGNMENT && n->texto2 && strcmp(n->texto2, "=") == 0)) {
+                            || (n->kind == N_ASSIGNMENT && n->texto2 && n->texto2[0] == '=' && !n->texto2[1])) {
                         n->is_private = is_priv;
                         return n;
                     }
@@ -5109,9 +4960,9 @@ static PSNode *statement_no(P *p)
      * comando solto e o resto outro. */
     if ((eh_tipo_kw_decl(t) || t->type == T_IDENT || t->type == T_IDENT_UPPER)
             && espia(p, 1)->type == T_KW && espia(p, 1)->texto
-            && (strcmp(espia(p, 1)->texto, "private") == 0 || strcmp(espia(p, 1)->texto, "public") == 0)
+            && (espia(p, 1)->sym == PS_SYM_PRIVATE || espia(p, 1)->sym == PS_SYM_PUBLIC)
             && eh_nome_de_declaracao(p, 2, 0)) {
-        int priv = strcmp(espia(p, 1)->texto, "private") == 0;
+        int priv = espia(p, 1)->sym == PS_SYM_PRIVATE;
         const char *tipo = tipo_retorno_dup(p, t);
         p->pos += 2;                                    /* tipo e private/public */
         PSToken *nt2 = atual(p);

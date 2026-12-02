@@ -2,7 +2,10 @@ import sys
 
 funct main()
 {
-    int time_set = int(sys.argv[1]);
+    """sem argumento, 3 segundos: rodar o exemplo sozinho (e no make check)
+    nao pode ser erro — sys.argv[1] e opcional"""
+    int time_set = 3
+    if count int in sys.argv > 1 { time_set = int(sys.argv[1]) }
     for each i in range(0, time_set)
     {
        sleep(1); post(i)
