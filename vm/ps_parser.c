@@ -2366,7 +2366,8 @@ static void fstring_filhos(P *p, PSNode *n, int32_t i_tok)
                 PSToken e2 = *tk;
                 fstring_ponto(&e2.line, &e2.col, il, ic);
                 if (e2.col_fim) fstring_ponto(&e2.linha_fim, &e2.col_fim, il, ic);
-                perro_f(p, &e2, "sobrou texto dentro de {} da f-string");
+                perro_f(p, &e2, "sobrou '%s' dentro de {} da f-string: cada {} leva uma expressao so",
+                       tk->texto ? tk->texto : ps_simbolo_grafia(tk->sym));
                 ps_lexer_free(sub);
                 continue;
             }
@@ -2381,6 +2382,67 @@ static void fstring_filhos(P *p, PSNode *n, int32_t i_tok)
         if (e) ps_vec_push(p->arena, &n->lista, e);
         ps_lexer_free(sub);
     }
+}
+static PSNode *expressao(P *p)
+{
+    if (p->prof >= PS_PARSE_PROF_MAX || ps_pilha_apertada()) {
+        perro(p, "expressao aninhada demais", atual(p));
+        return NULL;
+    }
+    p->prof++;
+    int32_t ini = p->pos;
+    PSNode *r = expressao_no(p);
+    fecha_no(p, r, ini);
+    p->prof--;
+    return r;
+}
+static PSNode *expressao_no(P *p)
+{
+    PSNode *no = e_ou(p);
+    if (FALHOU(p)) return NULL;
+    if (checa_sim(p, PS_SYM_IF)) {
+        PSToken *t = atual(p);
+        int32_t salvo = p->pos;
+        p->pos++;                       /* consome 'if' */
+        PSNode *cond = e_ou(p);         /* cond = nível or (sem ternário aninhado) */
+        if (FALHOU(p)) return NULL;
+        /* O `else` desambigua: `x = A` seguido de `if cond { ... }` na mesma
+         * linha chega como `A if cond {`. Só é ternário se vier `else`; com o
+         * `{` do bloco, o `if` inicia um statement e é devolvido intacto
+         * (backtrack) — a regra do separador acusa os dois comandos colados.
+         * No iterável da compreensão o `if` é o filtro dela. Fora disso é o
+         * ternário pela metade: `x if c` sem o `else` virava "dois comandos"
+         * ou "faltou ')'", longe do que falta. */
+        if (!checa_sim(p, PS_SYM_ELSE) && !checa(p, T_LBRACE) && !p->comp_iteravel) {
+            if (acusa_encontrado(p, atual(p))) return NULL;   /* `a if x = 5 else b` */
+            perro(p, "faltou 'else' no ternario: valor if condicao else outro", t);
+            return NULL;
+        }
+        if (checa_sim(p, PS_SYM_ELSE)) {
+            PSToken *tel = atual(p);
+            /* `else if` não existe: a condição nova é o `elif`. Se o próximo
+             * token for `if`, é tentativa de `else if` (ou de corpo de um
+             * `else` que abre `if`, que a linguagem também não tem). */
+            {
+                int off = 1;
+                while (espia(p, off)->type == T_NEWLINE) off++;
+                if (espia(p, off)->sym == PS_SYM_IF) {
+                    perro(p, "'else if' nao existe: a condicao nova e o 'elif'",
+                          espia(p, off)->line > tel->line ? espia(p, off) : tel);
+                    return NULL;
+                }
+            }
+            p->pos++;                   /* consome 'else' */
+            PSNode *bfalso = expressao(p);  /* else à direita: permite encadear */
+            if (FALHOU(p)) return NULL;
+            PSNode *n = ps_node_novo(p->arena, N_CONDITIONAL, t->line, t->col);
+            if (!n) return NULL;
+            n->a = no; n->b = cond; n->c = bfalso;
+            return n;
+        }
+        p->pos = salvo;                 /* não era ternário: é um `if` statement */
+    }
+    return no;
 }
 
 /* ── blocos ─────────────────────────────────────────────────────────────── */
