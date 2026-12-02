@@ -22,4 +22,4 @@ list list_t = ["opa", 100, (1, 2, 3, 4)];
 byte byte_t = b'0x01';
 
 int[3] tres = [1,3,3];
-int[] cu = []
+int[] cu = [];
