@@ -1,0 +1,127 @@
+# `f` stub: batem quando a execução sai do nativo. O nome é do x86 (onde
+# sair do código de máquina custa), e é o mesmo nos dois backend.
+grau = 25
+post("Clima: " {grau} "°")
+post(f"Clima: {grau}°")
+
+x = 7
+if (x == 7) {
+    post("sete")
+} elif x > 7 {
+    post("maior")
+}
+else {
+    post("menor")
+}
+
+int a = 10
+int b = 0
+int c = 0
+while (c < 5) {
+    b = b + a * 2
+    a = a - 1
+    c = c + 1
+}
+post("a,b,c:", a, b, c)
+
+int i = 3
+int j = 0
+while (i > 0) {
+    j = j * 10 + i
+    i--
+}
+post("j:", j)
+
+funct fat(int n) {
+    if (n <= 1) {
+        return 1
+    }
+    return n * fat(n - 1)
+}
+post("fat(12):", fat(12))
+
+funct soma(list xs) {
+    int s = 0
+    for each v in xs {
+        s = s + v
+    }
+    return s
+}
+post("soma:", soma([1, 2, 3, 4, 5]))
+
+inteiros = [5, 1, 4, 2, 8, 7]
+for each n in inteiros {
+    if (n == 4) {
+        continue
+    }
+    if (n == 8) {
+        break
+    }
+    post("n:", n)
+}
+
+str nome = "jinga"
+post(nome, nome + "!", len(nome))
+
+Lista = [1, 2, 3]
+Lista[1] = 20
+post("lista:", Lista, Lista[1])
+
+try {
+    int z = 1 / 0
+} catch (e) {
+    post("pego:", e)
+}
+
+funct contador() {
+    int k = 0
+    return funct() {
+        k = k + 1
+        return k
+    }
+}
+c1 = contador()
+post("contador:", c1(), c1(), c1())
+
+funct ger(int ate) {
+    int g = 0
+    while (g < ate) {
+        yield g
+        g = g + 1
+    }
+}
+percorridos = []
+for each q in ger(4) {
+    addEnd(percorridos, q * q)
+}
+post("gerador:", percorridos)
+
+tabela = {"a": 1, "b": 2}
+tabela["c"] = 3
+post("tabela:", tabela["a"], tabela["b"], tabela["c"], len(tabela))
+
+post("misto:", 3 + 4 * (2 - 1), 10 - 3 - 2, 2 * 3 + 4, (2 + 3) * 4)
+
+int total = 0
+int m = 0
+while (m < 6) {
+    total = total + m % 3
+    m = m + 1
+}
+post("mod:", total)
+
+funct tipado(int n) {
+    return n * 2
+}
+post("tipado:", tipado(21))
+
+nullv = Null
+post("none:", nullv is Null)
+
+verdade = True
+falso = False
+if verdade and not falso or False {
+    post("logica ok")
+}
+
+post("string multi:", "ab" + "cd")
