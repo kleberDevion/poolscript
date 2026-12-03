@@ -1,0 +1,189 @@
+# Servidor do teste de carga — o jinker de verdade, do zero.
+#
+# Cada rota faz o trabalho que um pedido de produção faz e devolve o
+# resultado AGREGADO (o número muda se o cálculo mudar, então não dá pra
+# "otimizar" a carga embora):
+#
+#   /primo/<n>     crivo de Eratóstenes até n (lista, laço, índice, bool)
+#   /fib/<n>       recursão (chamada, frame, retorno, inteiro)
+#   /colecao/<n>   n itens numa lista, for each, soma (addEnd, iteração)
+#   /objeto/<n>    n Pedido com campo, soma (Entity, membro)
+#   /excecao/<n>   n chamadas com try/catch que levantam e pegam
+#   /gerador/<n>   gerador com yield, for each (frame de gerador)
+#   /texto/<n>     concatenação de string n vezes (objeto, cópia)
+#   /tudo          todas as cargas numa resposta (o pedido grande que o cliente
+#                  dispara em rajada); é o número que o teste confere
+#
+# A porta vem de PS_CARGA_PORTA (padrão 28843) para não colidir com o e2e.
+from jinker import Jinker
+from jinker import request
+import os
+
+PORTA = 28843
+if os.getenv("PS_CARGA_PORTA") {
+    PORTA = int(os.getenv("PS_CARGA_PORTA"))
+}
+# Processos do servidor (o kernel divide a porta entre eles). 1 = a carga
+# toda num nucleo, exercitando o laço e as fibras de um worker so.
+WORKERS = 1
+if os.getenv("PS_CARGA_WORKERS") {
+    WORKERS = int(os.getenv("PS_CARGA_WORKERS"))
+}
+
+Entity Pedido {
+    int id
+    int qtd
+    int preco
+}
+
+int funct fib(int n) {
+    if (n < 2) {
+        return n
+    }
+    return fib(n - 1) + fib(n - 2)
+}
+
+funct primos(int ate) {
+    marcas = []
+    int i = 0
+    while (i <= ate) {
+        addEnd(marcas, True)
+        i = i + 1
+    }
+    int p = 2
+    while (p * p <= ate) {
+        if marcas[p] {
+            int m = p * p
+            while (m <= ate) {
+                marcas[m] = False
+                m = m + p
+            }
+        }
+        p = p + 1
+    }
+    int q = 0
+    int k = 2
+    while (k <= ate) {
+        if marcas[k] {
+            q = q + 1
+        }
+        k = k + 1
+    }
+    return q
+}
+
+funct colecao(int n) {
+    itens = []
+    int k = 0
+    while (k < n) {
+        addEnd(itens, k % 500)
+        k = k + 1
+    }
+    int total = 0
+    for each v in itens {
+        total = total + v
+    }
+    return total
+}
+
+funct objetos(int n) {
+    int sal = 0
+    int p = 0
+    while (p < n) {
+        Pedido ped = Pedido(p, p % 10, 3)
+        sal = sal + ped.qtd + ped.preco
+        p = p + 1
+    }
+    return sal
+}
+
+funct excecoes(int n) {
+    int soma = 0
+    int e = 0
+    while (e < n) {
+        try {
+            if e % 7 == 0 {
+                int x = 1 / (e % 7)
+            }
+            soma = soma + e
+        } catch (erro) {
+            soma = soma - 1
+        }
+        e = e + 1
+    }
+    return soma
+}
+
+funct gera(int n) {
+    int k = 0
+    while (k < n) {
+        yield k * k
+        k = k + 1
+    }
+}
+
+funct geradores(int n) {
+    int s = 0
+    for each q in gera(n) {
+        s = s + q
+    }
+    return s
+}
+
+funct texto(int n) {
+    str s = ""
+    int k = 0
+    while (k < n) {
+        s = s + "x"
+        k = k + 1
+    }
+    return len(s)
+}
+
+app = Jinker(__name__)
+
+@app.get("/primo/<n>")
+funct rota_primo() {
+    return {"r": primos(int(request.path_param("n")))}
+}
+
+@app.get("/fib/<n>")
+funct rota_fib() {
+    return {"r": fib(int(request.path_param("n")))}
+}
+
+@app.get("/colecao/<n>")
+funct rota_colecao() {
+    return {"r": colecao(int(request.path_param("n")))}
+}
+
+@app.get("/objeto/<n>")
+funct rota_objeto() {
+    return {"r": objetos(int(request.path_param("n")))}
+}
+
+@app.get("/excecao/<n>")
+funct rota_excecao() {
+    return {"r": excecoes(int(request.path_param("n")))}
+}
+
+@app.get("/gerador/<n>")
+funct rota_gerador() {
+    return {"r": geradores(int(request.path_param("n")))}
+}
+
+@app.get("/texto/<n>")
+funct rota_texto() {
+    return {"r": texto(int(request.path_param("n")))}
+}
+
+@app.get("/tudo")
+funct rota_tudo() {
+    return {"primo": primos(100000), "fib": fib(24), "colecao": colecao(120000),
+            "objeto": objetos(80000), "excecao": excecoes(80000),
+            "gerador": geradores(120000), "texto": texto(16000)}
+}
+
+if __name__ == "main" {
+    app(debug=False, host="127.0.0.1", port=PORTA, workers=WORKERS)
+}

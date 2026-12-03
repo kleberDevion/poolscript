@@ -1,0 +1,130 @@
+# Teste de carga do JINKER — do zero, ultra pesado, em MENOS DE 1 SEGUNDO.
+#
+# "Do zero" = processo novo, sem servidor anterior, sem banco montado, sem
+# arquivo quente: este programa é o que sobe junto com o app do jinker e
+# precisa fechar o ciclo inteiro dentro do orçamento. "Ultra pesado" = o que
+# um pedido de produção faz de verdade, milhares de vezes: parse e validação,
+# cálculo numérico com tipo declarado, escrita e leitura de coleção, objeto
+# com campo, string, exceção pega no `try`, gerador e agregado — tudo com o
+# relógio no lugar de "5 minutos".
+#
+# O cronômetro é do `time` (teste/arm/carga.sh): o próprio programa imprime
+# o resultado AGREGADO (soma de tudo), então a carga não pode ser otimizada
+# embora — se o resultado muda, a carga mudou.
+
+int funct fib(int n) {
+    if (n < 2) {
+        return n
+    }
+    return fib(n - 1) + fib(n - 2)
+}
+
+int funct mdc(int a, int b) {
+    while (b != 0) {
+        int t = a % b
+        a = b
+        b = t
+    }
+    return a
+}
+
+Entity Pedido {
+    int id
+    int qtd
+    int preco
+}
+
+Entity Conta {
+    int saldo = 0
+}
+
+funct responde(int i) {
+    try {
+        if (i % 7 == 0) {
+            int x = 1 / (i % 7)
+        }
+    } catch (e) {
+        return -1
+    }
+    return i * 2
+}
+
+funct gerador(int n) {
+    int k = 0
+    while (k < n) {
+        yield k * k
+        k = k + 1
+    }
+}
+
+# ── carga 1: aritmética tipada em laço (o caminho quente) ────────────────
+int soma = 0
+int i = 0
+while (i < 2000000) {
+    soma = soma + (i % 97) * 3 - (i % 13)
+    i = i + 1
+}
+soma = soma % 1000000007
+
+# ── carga 2: recursão ────────────────────────────────────────────────────
+int r = 0
+int j = 0
+while (j < 40) {
+    r = r + fib(18)
+    j = j + 1
+}
+
+# ── carga 3: coleção ─────────────────────────────────────────────────────
+itens = []
+int k = 0
+while (k < 200000) {
+    addEnd(itens, k % 500)
+    k = k + 1
+}
+int total = 0
+for each v in itens {
+    total = total + v
+}
+
+# ── carga 4: mdc (divisão e módulo) ──────────────────────────────────────
+int m = 0
+int g = 0
+while (m < 20000) {
+    g = g + mdc(1071 + m, 462)
+    m = m + 1
+}
+
+# ── carga 5: objetos e classe ────────────────────────────────────────────
+Conta c = Conta()
+int p = 0
+int sal = 0
+while (p < 100000) {
+    Pedido ped = Pedido(p, p % 10, 3)
+    c.saldo = c.saldo + ped.qtd + ped.preco
+    sal = c.saldo
+    p = p + 1
+}
+
+# ── carga 6: exceção no laço (o try tem que custar o mesmo que rodar) ────
+int e = 0
+int ex = 0
+while (e < 100000) {
+    ex = ex + responde(e)
+    e = e + 1
+}
+
+# ── carga 7: gerador ─────────────────────────────────────────────────────
+int gs = 0
+for each q in gerador(100000) {
+    gs = gs + q
+}
+
+# ── carga 8: string ──────────────────────────────────────────────────────
+str s = ""
+int c2 = 0
+while (c2 < 20000) {
+    s = s + "x"
+    c2 = c2 + 1
+}
+
+post("carga:", soma, r, total, g, sal, ex, gs, len(s))

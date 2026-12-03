@@ -819,6 +819,11 @@ check: pool testar
 	@echo
 	@./pool teste/jinker_roda.pr
 	@echo
+	# CARGA no jinker, do zero e ultra pesada (`teste/arm/carga.pr`), com teto de
+	# 1 s: e o orcamento de um pedido de producao. POR ULTIMO entre os
+	# drivers porque mede relogio — roda depois que o jinker ja foi provado.
+	@./teste/arm/carga.sh
+	@echo
 	# Mongo: sobe o proprio mongod numa pasta efemera (em /tmp no Linux e no
 	# macOS; no Windows, dentro da pasta corrente) e derruba. PULA se nao
 	# houver binario.
