@@ -1160,6 +1160,18 @@ em cada item):
   motor estiver apto a usar `.h`/`.so`, a `sockets` vira wrapper da SSL do C
   (`SSLContext`/`wrap_socket`) e o próprio Dev monta a conexão TLS.
 
+- **motor-43** (achado estático em 2026-12-04 no `main` 20.0.50; o mesmo
+  trecho existe no 20.0.51 de `obra/tokens-tipados`) No Windows, `jpkg install`
+  de um comando chama `ensure_bin_no_path`. A função lê o `Path` do Registro
+  para `atual[8192]`, transforma qualquer erro de leitura em string vazia e
+  então regrava o valor via `setx`. O comentário do próprio código reconhece
+  que `setx` trunca valores acima de 1024 caracteres. Um `Path` existente
+  maior que isso pode perder entradas; se a leitura exceder o buffer, pode ser
+  regravado apenas com o diretório `bin` da Jinga. A documentação consultada
+  não promete essa alteração do `Path`; o defeito é não preservar o ambiente
+  existente. `motor` (Windows). **Pendente:** reproduzir no Windows e registrar
+  a saída exata; não foi possível medir com e sem JIT nesta sessão.
+
 ## os
 
 - ~~**os-1** (achado montando o prazo do portão P1, 2026-10-18) O
