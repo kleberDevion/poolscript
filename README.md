@@ -10,8 +10,12 @@ Doc — **[`jinga.md`](jinga.md)**.
 ## Começo rápido
 
 ```bash
-sudo ./instalar.sh          # binário + servidor LSP + MIME e ícone do .pr
-jinga examples/hello.pr
+
+make pool       # gera ./pool
+make check      # compila e roda a suíte em C
+sudo make install # Instala no PATH 
+
+jinga examples/hello.pr  # binário + servidor LSP + MIME e ícone do .pr
 ```
 
 Numa máquina onde ainda não há nada (um WSL Debian novo, por exemplo), o
@@ -21,9 +25,7 @@ instalador busca sozinho o que faltar:
 curl -fsSL https://raw.githubusercontent.com/kleberDevion/poolscript/main/instalar.sh | sudo bash
 ```
 
-macOS (Intel) e Windows (x64) têm pacote próprio, com `instalar.sh` e
-`instalar.ps1`; os três se compilam com `./pool scripts/compila.pr
-linux|mac|windows|todos` — ver [`jinga.md`](jinga.md#instalação).
+linux|mac|windows|
 
 Compilando do fonte (gcc, pkg-config + libs de dev: postgresql, mariadb,
 mongoc 1.x ou 2.x, openssl):
