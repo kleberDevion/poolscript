@@ -16,7 +16,7 @@
 #include <sql.h>
 #include <sqlext.h>
 
-#include "ps_db.h"
+#include "h_db.h"
 #include "ps_pgerr.h"
 #include "ps_dl.h"
 

@@ -11,8 +11,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "ps_qr.h"
-#include "ps_qr_tables.h"
+#include "h_qr.h"
+#include "h_qrTable.h"
 
 /* ── GF(256) pro Reed-Solomon ───────────────────────────────────────────── */
 static uint8_t GEXP[512], GLOG[256];

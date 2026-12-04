@@ -3,9 +3,9 @@
 #include <string.h>
 #include <stdio.h>
 
-#include "ps_regex.h"
+#include "h_regex.h"
 #include "ps_pilha.h"
-#include "ps_unicode.h"
+#include "h_unicode.h"
 
 /* Os dois motivos de parar: passos (retrocesso) e profundidade (pilha). Quem
  * chama distingue pelo retorno: -1 e -3. */

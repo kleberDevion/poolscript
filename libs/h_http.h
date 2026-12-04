@@ -13,6 +13,7 @@
 #define PS_HTTP_H
 
 #include <stddef.h>
+#include <stdio.h>
 
 typedef struct {
     long   status;        /* código HTTP; -1 em falha de transporte */
