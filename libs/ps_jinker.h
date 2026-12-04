@@ -36,7 +36,7 @@ void ps_jk_conn_solta_buf(PSJkConn *c);   /* libera o buffer de leitura na ocios
 /* ── requisição HTTP ────────────────────────────────────────────────────── */
 typedef struct { char *nome; char *valor; } PSJkHdr;
 
-typedef struct {
+typedef struct PSJkReq {
     char      metodo[16];
     char     *path;       /* já decodificado (percent-encoding) */
     char     *query;      /* cru, sem o '?'; "" se não houver */
@@ -50,6 +50,9 @@ typedef struct {
      * devolve tudo de uma vez. O corpo (até 64MB, 1 alocação) fica em malloc. */
     void     *ar;
 } PSJkReq;
+/* O nome antigo, pra quem já compila contra ele (o motor não usa: ele tem o
+ * `PhJkReq` dele em helpers/). */
+typedef PSJkReq PReq;
 
 /* Lê UMA requisição. Devolve:
  *    0  ok
@@ -73,9 +76,12 @@ void ps_jk_req_solta(PSJkReq *r);
 const char *ps_jk_header(const PSJkReq *r, const char *nome);
 
 /* ── resposta HTTP ──────────────────────────────────────────────────────── */
+/* Valor do header `Server` das respostas. NULL/vazio = header omitido (é o
+ * "ofuscar": nem nome, nem versão vão para o cliente). */
+void ps_jk_servidor(const char *nome);
 /* `extra` são linhas "Nome: valor\r\n" já prontas (ou NULL). Sempre manda
- * Content-Length, Server: Jinker e Date — o contrato do BaseHTTPRequestHandler
- * com version_string()="Jinker". 0 ok, -1 erro de escrita. */
+ * Date e Content-Length; o `Server` vem de ps_jk_servidor() e, sem valor
+ * escolhido, não sai. 0 ok, -1 erro de escrita. */
 int ps_jk_responde(PSJkConn *c, int status, const char *ctype,
                    const char *corpo, size_t ncorpo,
                    const char *extra, int keep_alive);
@@ -103,13 +109,14 @@ int ps_jk_conn_pendente(const PSJkConn *c);   /* bytes já lidos e não consumid
 int ps_jk_ws_tem_dados(PSJkConn *c, int timeout_ms);
 
 /* ── multipart/form-data ────────────────────────────────────────────────── */
-typedef struct {
+typedef struct PSJkParte {
     char   *campo;     /* name="..." */
     char   *filename;  /* NULL = campo de texto */
     char   *ctype;
     char   *dados;
     size_t  ndados;
 } PSJkParte;
+typedef PSJkParte PParte;
 
 /* Divide o corpo pelo boundary. Devolve o nº de partes (0 inclusive) ou -1.
  * O array e cada string saem de malloc — ps_jk_partes_solta libera tudo. */

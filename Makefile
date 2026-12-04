@@ -148,8 +148,13 @@ endif
 # `timeout` é do coreutils do GNU; no macOS o do Homebrew se chama gtimeout
 TIMEOUT := $(shell command -v timeout 2>/dev/null || command -v gtimeout 2>/dev/null)
 VM      := vm
+HELPERS := $(VM)/helpers
+# As libs: o que é de uma lib (e o header dela) mora em libs/, no repo. O
+# motor só chega nelas pelos HELPERS — compilar contra libs/*.h direto é o
+# contrato que a helpers/ps_helper.h existe pra manter.
+LIBS := libs
 FONTES  := $(VM)/ps_lexer.c $(VM)/ps_ast.c $(VM)/ps_parser.c \
-           $(VM)/ps_compiler.c $(VM)/ps_pilha.c $(VM)/ps_hash.c $(VM)/ps_regex.c $(VM)/ps_mail.c $(VM)/ps_http.c $(VM)/ps_qr.c $(VM)/ps_db.c $(VM)/ps_mongo.c $(VM)/ps_jinker.c $(VM)/ps_pkg.c $(VM)/ps_debug.c $(VM)/ps_retornos.c $(VM)/ps_so.c $(VM)/ps_unicode.c $(VM)/jinga_vm.c $(VM)/main.c
+           $(VM)/ps_compiler.c $(VM)/ps_pilha.c $(LIBS)/ps_hash.c $(LIBS)/ps_regex.c $(LIBS)/ps_mail.c $(LIBS)/ps_http.c $(LIBS)/ps_qr.c $(LIBS)/ps_db.c $(LIBS)/ps_mongo.c $(LIBS)/ps_jinker.c $(VM)/ps_pkg.c $(VM)/ps_debug.c $(VM)/ps_retornos.c $(VM)/ps_so.c $(LIBS)/ps_unicode.c $(HELPERS)/ps_helper.c $(VM)/jinga_vm.c $(VM)/main.c
 
 # A sqlite entra ESTÁTICA (libsqlite3.a): o binário continua rodando em
 # máquina que não tem libsqlite3.so. Ela é domínio público, sem custo de
@@ -191,10 +196,10 @@ $(VM)/ps_build.h: FORCE
 # `ps_unicode.c`: na lista, regerar as tabelas recompila todos os alvos. O
 # mesmo vale pras tabelas medidas dos nativos que o `ps_retornos.c` inclui
 # (scripts/mede_retornos.pr e scripts/mede_aridades.pr).
-CABECALHOS := $(wildcard $(VM)/*.h) $(VM)/ps_unicode_tab.inc $(VM)/retornos_medidos.inc $(VM)/aridades_medidas.inc
+CABECALHOS := $(wildcard $(VM)/*.h) $(wildcard $(HELPERS)/*.h) $(wildcard $(LIBS)/*.h) $(LIBS)/ps_unicode_tab.inc $(VM)/retornos_medidos.inc $(VM)/aridades_medidas.inc
 
 pool$(EXE): $(FONTES) $(CABECALHOS) $(VM)/ps_versao.h $(VM)/ps_build.h $(VM)/retornos_medidos.inc $(RECURSOS) $(MK)
-	$(CC) $(CFLAGS) -I$(VM) -o $@ $(FONTES) $(RECURSOS) $(LIBS_POOL)
+	$(CC) $(CFLAGS) -I$(VM) -I$(LIBS) -o $@ $(FONTES) $(RECURSOS) $(LIBS_POOL)
 ifeq ($(E_WIN),1)
 # no Windows o arquivo é `pool.exe`; `make pool` continua sendo o nome
 .PHONY: pool testar
@@ -479,7 +484,7 @@ TESTE_FONTES := teste/ps_teste.c teste/casos_crash.c teste/casos_inteiros.c \
 
 # o binário se chama `testar` porque `teste` é a PASTA dos casos
 testar$(EXE): $(TESTE_FONTES) teste/ps_teste.h $(VM)/ps_ext.h $(RECURSOS)
-	$(CC) -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Iteste -I$(VM) -o $@ $(TESTE_FONTES) $(RECURSOS)
+	$(CC) -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Iteste -I$(VM) -I$(LIBS) -o $@ $(TESTE_FONTES) $(RECURSOS)
 
 # `make check` = compila os dois e roda a suíte
 # ── ferramentas prontas: sanitizers e analisador estático ───────────────────
@@ -489,7 +494,7 @@ testar$(EXE): $(TESTE_FONTES) teste/ps_teste.h $(VM)/ps_ext.h $(RECURSOS)
 # de signed) sem ninguém adivinhar o caso.
 pool-asan: $(FONTES) $(CABECALHOS) $(VM)/ps_versao.h $(MK)
 	$(CC) $(CFLAGS) -g -fsanitize=address,undefined -fno-omit-frame-pointer \
-	  -I$(VM) -o $@ $(FONTES) $(LIBS_TESTE)
+	  -I$(VM) -I$(LIBS) -o $@ $(FONTES) $(LIBS_TESTE)
 
 # Análise estática do gcc: caminho de execução simbólico, acha vazamento,
 # desreferência de NULL e uso de não-inicializado sem rodar o programa.
@@ -583,7 +588,7 @@ analisa:
 	fi; \
 	for f in $(ANALISA_ALVO); do \
 	  saida=$$( (if [ $$teto -eq 1 ]; then ulimit -v $$(($(ANALISA_MB) * 1024)); fi; \
-	             nice -n 19 $(GCC_GNU) $(CFLAGS) -I$(VM) -fanalyzer -c -o /dev/null $$f) 2>&1 ); \
+	             nice -n 19 $(GCC_GNU) $(CFLAGS) -I$(VM) -I$(LIBS) -fanalyzer -c -o /dev/null $$f) 2>&1 ); \
 	  rc=$$?; \
 	  aviso=$$(printf '%s\n' "$$saida" | grep -E "warning:|error:" | grep -v "^cc1"); \
 	  for ac in $(ANALISA_ACEITOS); do \
@@ -667,7 +672,7 @@ avisos:
 	tudo=$$(for f in $(FONTES); do \
 	    nice -n 19 $(GCC_GNU) $(CFLAGS) -Wlogical-op -Wshadow \
 	      -Wformat-truncation=$(AVISOS_NIVEL) \
-	      -I$(VM) -c -o /dev/null $$f 2>&1 || echo "NAO COMPILOU: $$f"; \
+	      -I$(VM) -I$(LIBS) -c -o /dev/null $$f 2>&1 || echo "NAO COMPILOU: $$f"; \
 	  done); \
 	saida=$$(printf '%s\n' "$$tudo" | grep -E "warning:" | sort -u); \
 	naocomp=$$(printf '%s\n' "$$tudo" | grep "^NAO COMPILOU: "); \
@@ -958,15 +963,15 @@ check-e2e-local: pool
 # seguinte (o do `check`) dizia "is up to date" e saía 0 sem rodar caso
 # nenhum. Compilar toda vez também tira o binário velho de quando só um
 # cabeçalho da VM mudou, que esta regra não lista.
-unidade: teste/unidade.c $(VM)/ps_pilha.c $(VM)/ps_hash.c $(VM)/ps_regex.c $(VM)/ps_unicode.c $(VM)/ps_ast.c $(MK)
-	$(CC) $(CFLAGS) -g -I$(VM) -o $@$(EXE) teste/unidade.c \
-	  $(VM)/ps_pilha.c $(VM)/ps_hash.c $(VM)/ps_regex.c $(VM)/ps_unicode.c $(VM)/ps_ast.c $(LIBS_UNIDADE)
+unidade: teste/unidade.c $(VM)/ps_pilha.c $(LIBS)/ps_hash.c $(LIBS)/ps_regex.c $(LIBS)/ps_unicode.c $(VM)/ps_ast.c $(MK)
+	$(CC) $(CFLAGS) -g -I$(VM) -I$(LIBS) -o $@$(EXE) teste/unidade.c \
+	  $(VM)/ps_pilha.c $(LIBS)/ps_hash.c $(LIBS)/ps_regex.c $(LIBS)/ps_unicode.c $(VM)/ps_ast.c $(LIBS_UNIDADE)
 	@./$@$(EXE)
 
 .PHONY: unidade
 
 pool-oom: $(FONTES) $(CABECALHOS) teste/ps_oom.c $(VM)/ps_versao.h $(MK)
-	$(CC) $(CFLAGS) -g -I$(VM) -o $@ $(FONTES) teste/ps_oom.c \
+	$(CC) $(CFLAGS) -g -I$(VM) -I$(LIBS) -o $@ $(FONTES) teste/ps_oom.c \
 	  -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=strdup \
 	  $(LIBS_POOL)
 
@@ -990,7 +995,7 @@ FUZZ_CORPUS := teste/fuzz_corpus
 
 pool-fuzz: $(FUZZ_FONTES) $(CABECALHOS) teste/ps_fuzz.c $(VM)/ps_versao.h $(MK)
 	clang -O1 -g -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer \
-	  -Wno-everything -I$(VM) -I/usr/include/postgresql -I/usr/include/mariadb \
+	  -Wno-everything -I$(VM) -I$(LIBS) -I/usr/include/postgresql -I/usr/include/mariadb \
 	  -DUTF8PROC_EXPORTS -I/usr/include/libmongoc-1.0 -I/usr/include/libbson-1.0 \
 	  -o $@ $(FUZZ_FONTES) teste/ps_fuzz.c $(LIBS_TESTE)
 
@@ -1064,7 +1069,7 @@ check-asan: pool-asan testar
 # 8 MB, que vem no LIBS_TESTE (lá igual ao LIBS_POOL). O arquivo é
 # `pool-debug.exe`; o `testar` completa o `.exe` do PS_POOL.
 pool-debug: $(FONTES) $(CABECALHOS) $(VM)/ps_versao.h $(RECURSOS) $(MK)
-	$(CC) -O1 -g -DPS_DEBUG $(CFLAGS_BASE) -I$(VM) -o $@ $(FONTES) $(RECURSOS) $(LIBS_TESTE)
+	$(CC) -O1 -g -DPS_DEBUG $(CFLAGS_BASE) -I$(VM) -I$(LIBS) -o $@ $(FONTES) $(RECURSOS) $(LIBS_TESTE)
 
 check-debug: pool-debug testar
 	@echo "suite inteira com as invariantes do motor ligadas…"
@@ -1087,7 +1092,7 @@ cobertura: pool testar
 	# perdem um, os contadores de um mesmo bloco deixam de fechar a conta, e
 	# o lcov recusa a medição ("negative count" em ps_so.h, no
 	# `ps_sock_escreve` que a thread principal e as do pool chamam).
-	$(CC) -O0 -g --coverage -fprofile-update=atomic $(CFLAGS_BASE) -I$(VM) -o cob/pool $(FONTES) $(LIBS_TESTE)
+	$(CC) -O0 -g --coverage -fprofile-update=atomic $(CFLAGS_BASE) -I$(VM) -I$(LIBS) -o cob/pool $(FONTES) $(LIBS_TESTE)
 	@echo "rodando a suite contra o binario instrumentado…"
 	@PS_POOL=cob/pool nice -n 19 ./testar 2>&1 | tail -2
 	# O PORTÃO INTEIRO, não só o `testar`. Enquanto a medição rodava apenas a
@@ -1102,8 +1107,8 @@ cobertura: pool testar
 	# unidade nunca entrou na medição. Falha de link ou de teste agora derruba
 	# o alvo.
 	@echo "rodando os testes de unidade instrumentados…"
-	@$(CC) -O0 -g --coverage $(CFLAGS_BASE) -I$(VM) -o cob/unidade teste/unidade.c \
-	  $(VM)/ps_pilha.c $(VM)/ps_hash.c $(VM)/ps_regex.c $(VM)/ps_unicode.c $(VM)/ps_ast.c $(LIBS_UNIDADE)
+	@$(CC) -O0 -g --coverage $(CFLAGS_BASE) -I$(VM) -I$(LIBS) -o cob/unidade teste/unidade.c \
+	  $(VM)/ps_pilha.c $(LIBS)/ps_hash.c $(LIBS)/ps_regex.c $(LIBS)/ps_unicode.c $(VM)/ps_ast.c $(LIBS_UNIDADE)
 	@./cob/unidade > /dev/null
 	@echo "rodando os drivers .pr e o e2e local contra o mesmo binario…"
 	@for d in teste/confere_metadata.pr scripts/audita_doc.pr \

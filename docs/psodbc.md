@@ -233,7 +233,7 @@ frente) responde normalmente por `.`.
 
 ### Interno do motor (nem aparece em `psodbc.*`)
 
-Fica em `vm/ps_db.c` e não é exposto ao script:
+Fica em `libs/ps_db.c` e não é exposto ao script:
 
 - o parser de URL de conexão (uso interno de `connect()`)
 - a escolha do driver ODBC do SQL Server instalado

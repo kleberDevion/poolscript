@@ -1,6 +1,6 @@
 # mail contra um SMTP local — sem Gmail, sem credencial, sem rede.
 #
-# POR QUE ISTO EXISTE: `vm/ps_mail.c` são 943 linhas em **0,6% de cobertura**.
+# POR QUE ISTO EXISTE: `libs/ps_mail.c` são 943 linhas em **0,6% de cobertura**.
 # O outro teste (`teste/e2e/mail.pr`) fala com o Gmail de verdade e diz PULOU
 # quando não há `MAIL_USER`/`MAIL_PASS` — ou seja, na máquina de quem
 # desenvolve ele nunca roda. O SMTP inteiro nunca tinha sido exercitado.
