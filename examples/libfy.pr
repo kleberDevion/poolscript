@@ -1,0 +1,2 @@
+import Fy *
+OSlinux("Bem vindo", "Opa!, bora passar raiva....");

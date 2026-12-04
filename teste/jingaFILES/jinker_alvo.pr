@@ -1,0 +1,596 @@
+# Servidor-alvo do `teste/jinker_roda.pr` — em LOOPBACK, sem serviço externo.
+#
+# Ele existe pra exercitar o SERVIDOR, que é a metade que a medição de
+# cobertura não via: `ps_jinker.c` marcava 24% porque o processo do servidor
+# era morto com sinal, e processo morto por sinal NÃO grava o `.gcda` do gcov.
+# Por isso a rota `/__parar`: o driver pede a parada, o servidor sai por
+# `sys.exit(0)`, e aí a cobertura dele conta.
+import jinker
+import sys
+import os
+from jinker import request
+from jinker import cors
+
+PASTA = "/tmp/ps_jinker_teste"
+os.mkdir(PASTA + "/estatico", exist_ok=True)
+os.writeFile(PASTA + "/estatico/pagina.txt", "sou estatico")
+
+# O que NAO pode sair pela rede — cada arquivo abaixo e um jeito que JA VAZOU
+# (ver `jk_sob_a_raiz` e `jk_nome_publicavel` na VM):
+os.writeFile(PASTA + "/segredo.txt", "FORA da pasta publicada")      # `..` sobe
+os.writeFile(PASTA + "/estatico/.env", "SENHA=nao")                 # oculto
+os.writeFile(PASTA + "/estatico/fonte.pr", "post(1)")               # fonte da lang
+os.mkdir(PASTA + "/estatico/.well-known", exist_ok=True)
+os.writeFile(PASTA + "/estatico/.well-known/acme", "token")         # a UNICA excecao
+# A pasta fixa `/static/` e a que fica AO LADO do .pr (aqui: teste/static/),
+# nao a do diretorio de onde o servidor foi chamado. O driver roda de
+# `./pool teste/jinker_alvo.pr` na raiz do repositorio; o `/__parar` apaga.
+os.mkdir("teste/static", exist_ok=True)
+os.writeFile("teste/static/solto.txt", "asset solto")
+# Pasta pedida serve o index.html DELA, e pasta sem index.html nao e listada
+# (17.0.20, como o FileServer do Go). Tipo pela tabela padrao do Python (o
+# `.wasm` saia octet-stream). Range e 304 num arquivo de 100 bytes conhecidos,
+# e um de 20 MB, que sai em blocos de 64 KB e nao inteiro na memoria.
+os.mkdir(PASTA + "/estatico/docs", exist_ok=True)
+os.writeFile(PASTA + "/estatico/docs/index.html", "index de docs")
+os.mkdir(PASTA + "/estatico/vazia", exist_ok=True)
+os.writeFile(PASTA + "/estatico/vazia/nada.txt", "x")
+os.writeFile(PASTA + "/estatico/modulo.wasm", "wasm")
+os.writeFile(PASTA + "/estatico/foto.avif", "avif")
+os.writeFile(PASTA + "/estatico/coisa.extensaoinventada", "x")
+os.writeFile(PASTA + "/estatico/cem.txt", "0123456789" * 10)
+os.writeFile(PASTA + "/estatico/grande.txt", "abcdefghij" * 2097152)
+# Um arquivo por linha da tabela do `mimetypes` do Python (teste/jinker_tipos.txt,
+# gerada pelo teste/geradores/python_doc.pr): o jinker_roda.pr confere o tipo de
+# cada um.
+os.mkdir(PASTA + "/estatico/tipos", exist_ok=True)
+for each linha in os.readFile("teste/jinker_tipos.txt").splitlines() {
+    if linha != "" and not linha.startswith("#") {
+        os.writeFile(PASTA + "/estatico/tipos/f" + linha.split(" ")[0], "x")
+    }
+}
+os.mkdir("teste/static/sub", exist_ok=True)
+os.writeFile("teste/static/sub/index.html", "index de sub")
+os.mkdir("teste/static/semindex", exist_ok=True)
+os.writeFile("teste/static/semindex/a.txt", "a")
+# pasta FORA da publicada, com index.html: o link `estatico/link_pasta` aponta
+# pra ela, e a pasta pedida pelo link nao pode servir esse index.html
+os.mkdir(PASTA + "/fora_pasta", exist_ok=True)
+os.writeFile(PASTA + "/fora_pasta/index.html", "FORA da pasta publicada (index)")
+# symlink DENTRO da pasta publicada apontando pra FORA: nao tem `..` na URL,
+# so o `realpath` pega. O `os` nao cria link; quem cria e o sistema: o `ln` no
+# Linux e no macOS, o `mklink` no Windows (la o `os.cmd` e o `cmd.exe`, que nao
+# tem `ln`). O Windows nao tem `/etc/passwd`, entao la o `link_passwd` nao
+# existe; e o `mklink` exige o privilegio de criar link (administrador ou o
+# modo de desenvolvedor), sem ele o `link_fora` tambem nao nasce. Link que
+# faltou nao derruba o alvo: o driver confere o destino de cada vetor e diz,
+# contado, qual nao tinha o que provar.
+if sys.platform() == "windows"
+{
+    post("servidor-alvo: sem estatico/link_passwd: o Windows nao tem /etc/passwd")
+    # Barra invertida: no `cmd.exe` a `/` abre opcao. O `\tmp\...` sem disco e
+    # o mesmo `/tmp` do motor: a raiz do disco corrente.
+    motivo = os.cmd("mklink \"teste\\static\\link_fora\" \""
+                    + PASTA.replace("/", "\\") + "\\segredo.txt\"", True)
+    if not os.exists("teste/static/link_fora")
+    {
+        post("servidor-alvo: sem static/link_fora: " + motivo)
+    }
+}
+else
+{
+    os.cmd("ln -sf /etc/passwd " + PASTA + "/estatico/link_passwd")
+    os.cmd("ln -sf " + PASTA + "/segredo.txt teste/static/link_fora")
+    os.cmd("ln -sfn " + PASTA + "/fora_pasta " + PASTA + "/estatico/link_pasta")
+}
+
+app = jinker.Jinker(name="alvo", static_folder=PASTA + "/estatico", static_url="/estatico")
+
+cors(app, options=["GET", "POST", "PUT", "DELETE", "PATCH"], origins=["http://permitido.test"])
+
+
+# ── básico: método, status, cabeçalho, corpo ────────────────────────────────
+@app.route("/ok")
+funct ok()
+{
+    return {"ok": True, "metodo": request.method}
+}
+
+@app.route("/texto")
+funct texto()
+{
+    r = jinker.JinkerResponse()
+    return r.header("X-Marca", "poolscript").send("texto puro")
+}
+
+@app.route("/status")
+funct com_status()
+{
+    r = jinker.JinkerResponse()
+    return r.status(418).json({"cha": True})
+}
+
+@app.route("/eco", methods=["POST", "PUT", "PATCH", "DELETE"])
+funct eco()
+{
+    return {"metodo": request.method, "corpo": request.text(), "caminho": request.path}
+}
+
+# O que a rota devolve e não vira resposta (jinker-6, jinker-12): o dict, a
+# lista e a tupla com o que não vira JSON (o próprio `app` dentro), e a
+# tupla com o status em texto ou fora de 100..999. Saía 200 com o corpo
+# vazio, ou 200 no lugar do status, ou uma linha de status que o cliente
+# recusa; agora é 500, e a frase sai na saída do servidor.
+@app.route("/nao_json")
+dict funct nao_json()
+{
+    return {"s": app}
+}
+
+@app.route("/nao_json_tupla")
+tup funct nao_json_tupla()
+{
+    return {"s": app}, 201
+}
+
+@app.route("/nao_json_lista")
+list funct nao_json_lista()
+{
+    return [app]
+}
+
+@app.route("/status_texto")
+tup funct status_texto()
+{
+    return {"a": 1}, "201"
+}
+
+@app.route("/status_fora")
+tup funct status_fora()
+{
+    return "x", 99999
+}
+
+@app.route("/json", methods=["POST"])
+funct recebe_json()
+{
+    # `request.get_json()` NAO recebe campo: devolve o corpo inteiro. Quem
+    # recebe nome de campo e o `get_json()` do lado CLIENTE, da lib request —
+    # os dois se chamam igual e fazem coisas diferentes.
+    corpo = request.get_json()
+    return jinker.jsonify({"veio": corpo["nome"], "todo": corpo})
+}
+
+@app.route("/consulta")
+funct consulta()
+{
+    return {"q": request.get("q"), "tipo": type(request.get("q")),
+            "faltando": request.get("nao_existe"),
+            "tipo_faltando": type(request.get("nao_existe"))}
+}
+
+# O que o `request.get` enxerga no corpo: JSON (com tipo preservado) e o
+# formulário que ele NÃO lê; `texto` mostra o corpo cru para provar o caso.
+@app.route("/campo", methods=["POST"])
+funct campo()
+{
+    return {"a": request.get("a"), "tipo": type(request.get("a")),
+            "texto": request.text()}
+}
+
+@app.route("/cabecalho")
+funct cabecalho()
+{
+    return {"chave": request.header("X-Chave"), "todos": request.headers.len() > 0}
+}
+
+# O `Server` da resposta é do handler: aqui ele escolhe um valor, e o outro
+# ponto não põe nenhum — aí o header não sai.
+@app.route("/servidor")
+funct servidor()
+{
+    r = jinker.JinkerResponse()
+    r.header("Server", "Outro")
+    return r
+}
+
+@app.route("/sem_servidor")
+funct sem_servidor()
+{
+    return {"ok": True}
+}
+
+@app.route("/param/<id>")
+funct param()
+{
+    return {"id": request.path_param("id")}
+}
+
+# `<x>` e UM segmento, como `:x`: parametro no MEIO do caminho casa, e o do
+# fim nao engole `/` — `/users/7/photos` alcanca a rota POST dela.
+@app.route("/loja/<loja>/item/<item>")
+funct loja_item()
+{
+    return {"loja": request.path_param("loja"), "item": request.path_param("item")}
+}
+
+@app.route("/users/<id>")
+funct users_um()
+{
+    return {"um": request.path_param("id")}
+}
+
+@app.post("/users/<id>/photos")
+funct users_fotos()
+{
+    return {"fotos": request.path_param("id")}
+}
+
+
+# I18 — o path param chega no ARGUMENTO da funct, se ela pedir.
+#
+# A rota `/param/<id>` acima continua usando `request.path_param("id")` e nada
+# mudou pra ela: as duas formas convivem, que é o ponto da decisão ("opcional,
+# poder injetar o valor no arg da funct se o Dev quiser").
+@app.route("/injeta:id")
+funct injeta(id)
+{
+    return {"id": id}
+}
+
+# Casa por NOME, não por posição: aqui os parâmetros estão na ordem INVERSA da
+# rota, e cada um recebe o seu.
+@app.route("/inverte:a/sub:b")
+funct inverte(b, a)
+{
+    return {"a": a, "b": b}
+}
+
+# Rota LONGA declarada antes da curta com o MESMO nome de parametro: o reset
+# dos params entre tentativas deixava o slot velho, a curta gravava nele sem
+# subir `count`, e o handler nao recebia `id` (500).
+@app.get("/st/<id>/edit")
+funct st_edit(id)
+{
+    return {"rota": "edit", "id": id}
+}
+
+@app.get("/st/<id>")
+funct st_um(id)
+{
+    return {"rota": "um", "id": id}
+}
+
+# Literal DEPOIS do parametro no mesmo segmento: o valor vai ate o literal.
+@app.route("/x/<id>.json")
+funct x_json()
+{
+    return {"id": request.path_param("id")}
+}
+
+@app.route("/y/<a>-<b>")
+funct y_dois()
+{
+    return {"a": request.path_param("a"), "b": request.path_param("b")}
+}
+
+
+# ── upload multipart ────────────────────────────────────────────────────────
+@app.route("/subir", methods=["POST"])
+funct subir()
+{
+    f = request.file("arquivo")
+    if f == Null
+    {
+        r = jinker.JinkerResponse()
+        return r.status(400).json({"erro": "sem arquivo"})
+    }
+    destino = PASTA + "/recebido.txt"
+    f.save(destino)
+    return {"nome": f.name, "tamanho": f.size, "tipo": f.content_type,
+            "ext": f.ext, "salvou": os.exists(destino),
+            # `files()` e POR CAMPO — exige o nome; sem ele levanta.
+            "conteudo": f.bytes().decode(), "quantos": request.files("arquivo").len()}
+}
+
+
+# ── middleware: barra sem a chave, libera com ela ───────────────────────────
+@app.middleware()
+funct confere_chave()
+{
+    # a tupla do middleware que não vira resposta é erro dele (jinker-6)
+    if request.get("mw_ruim") == "1"
+    {
+        return {"s": app}, 401
+    }
+    if request.get("mw_ruim") == "2"
+    {
+        return {"a": 1}, "401"
+    }
+    if request.header("X-Chave") != "abre"
+    {
+        return jinker.jsonify({"msg": "sem permissao"}), 401
+    }
+    pass
+}
+
+@app.route("/protegida", middleware=app.middleware)
+funct protegida()
+{
+    return {"entrou": True}
+}
+
+
+# ── CORS: o que foi configurado aparece ─────────────────────────────────────
+@app.route("/cors-info")
+funct cors_info()
+{
+    return {"options": cors.options(), "origins": cors.origins(), "permiser": cors.permiser(), "local": cors.local()}
+}
+
+
+
+
+# ── validação do corpo com `model` ──────────────────────────────────────────
+model Usuario() {
+    nome: str(length=20)
+    idade: int
+}
+
+@app.route("/modelo", methods=["POST"], model=Usuario)
+funct modelo()
+{
+    return {"criado": request.get("nome")}
+}
+
+# O model valida DADO, nao so estrutura: regex, in/not_in, min/max, optional,
+# outro model como tipo (aninhado) e list(of=...). Cada frase do 422 e medida
+# em jinker_roda.pr.
+model Endereco() {
+    rua: str(length=40)
+    cep: str(regex="^[0-9]{5}-[0-9]{3}$")
+}
+
+model Cadastro() {
+    nome:     str(length=20, regex="^[A-Za-z ]+$")
+    idade:    int(min=18, max=120)
+    papel:    str(in=["admin", "user"])
+    status:   str(not_in=["banido"])
+    apelido:  str(optional=True)
+    endereco: Endereco
+    tags:     list(of=str, length=3)
+}
+
+@app.post("/modelo2", model=Cadastro)
+funct modelo2()
+{
+    return {"ok": request.get("nome")}
+}
+
+
+# ── atalhos por verbo: o metodo E o nome do membro ──────────────────────────
+# Quatro rotas no MESMO path, uma por verbo — e o 405 tem que listar as
+# quatro no `Allow`. A ordem de registro e a ordem do `Allow`.
+@app.get("/verbo")
+funct verbo_get()
+{
+    return {"verbo": "GET"}
+}
+
+@app.post("/verbo", model=Usuario, auth=cors.origins())
+funct verbo_post()
+{
+    return {"verbo": "POST", "nome": request.get("nome")}
+}
+
+@app.put("/verbo")
+funct verbo_put()
+{
+    return {"verbo": "PUT"}
+}
+
+@app.delete("/verbo")
+funct verbo_delete()
+{
+    return {"verbo": "DELETE"}
+}
+
+@app.patch("/verbo/<id>")
+funct verbo_patch(id)
+{
+    return {"verbo": "PATCH", "id": id}
+}
+
+
+# ── cookie ──────────────────────────────────────────────────────────────────
+# logout: o mesmo cookie com vida zero — e o que a doc do cookie mostra em
+# `POST /sair`; o Set-Cookie exato esta na tabela de la
+@app.post("/cookie-sai")
+funct cookie_sai()
+{
+    return jinker.JinkerResponse().send({"ok": True}).cookie("sid", "", max_age=0)
+}
+
+@app.route("/cookie-poe")
+funct cookie_poe()
+{
+    return jinker.JinkerResponse()
+           .send({"ok": True})
+           .cookie("sid", "abc123", max_age=3600)
+           .cookie("tema", "escuro", httponly=False, path="/x")
+}
+
+# O default nao pode sumir porque OUTRO parametro foi nomeado. Nomear
+# `secure`, `samesite` ou `domain` apagava o `HttpOnly` que o default promete:
+# o slot pulado chega UNSET e o motor lia UNSET como "passou falso". Default
+# seguro virando permissivo em silencio e o pior jeito de errar.
+# Corpo grande o bastante pra o download com `save=` valer alguma coisa: e o
+# tamanho que fazia o `.content` copiar de um buffer de 1 byte e estourar.
+@app.get("/grande")
+funct grande()
+{
+    return "y" * 300000
+}
+
+# Sem corpo (204): o cliente nao pode deixar arquivo do motor sobrando.
+@app.get("/vazio")
+funct vazio()
+{
+    return Null
+}
+
+@app.route("/cookie-defaults")
+funct cookie_defaults()
+{
+    return jinker.JinkerResponse()
+           .send({"ok": True})
+           .cookie("d_secure", "1", secure=True)
+           .cookie("d_samesite", "1", samesite="Strict")
+           .cookie("d_domain", "1", domain="e.com")
+}
+
+@app.route("/cookie-le")
+funct cookie_le()
+{
+    return {"sid": request.cookie("sid"),
+            "tema": request.cookie("tema"),
+            "nao": request.cookie("naoexiste")}
+}
+
+
+# ── handlers em CLASSE, com decorador que envolve (o uso real) ──────────────
+# O formato de um painel de verdade: rotas como métodos, um decorador de lock
+# empilhado embaixo do registrador, path param chegando no método, middleware
+# na forma `middleware=app.middleware`. A suíte sem servidor não tem como ver
+# nada disso — é aqui, pelo HTTP, que se sabe se funciona.
+bool trava_cls = False
+
+funct controla(func)
+{
+    funct envolve(*args, **kwargs)
+    {
+        while trava_cls {
+            sleep(0.05)
+        }
+        trava_cls = True
+        try {
+            return func(*args, **kwargs)
+        }
+        finally {
+            trava_cls = False
+        }
+    }
+    return envolve
+}
+
+funct middleware_que_erra()
+{
+    return 1 / 0
+}
+
+public class PainelAlvo
+{
+    @app.post("/cls/login", middleware=app.middleware)
+    @controla
+    public funct login(self)
+    {
+        return {"ok": True, "travado": trava_cls}
+    }
+
+    @app.get("/cls/item/:id")
+    public funct item(self, str id)
+    {
+        return {"id": id}
+    }
+
+    @app.get("/cls/lock/:id")
+    @controla
+    public funct comlock(self, str id)
+    {
+        return {"id": id, "travado": trava_cls}
+    }
+
+    @app.get("/cls/mw_erra", middleware=middleware_que_erra)
+    public funct mw_erra(self)
+    {
+        return {"nao": "devia"}
+    }
+}
+
+
+# ── handler `async`: o jinker ESPERA o corpo ────────────────────────────────
+# Rota `async funct`: o corpo roda na fibra que atende a conexão, vendo a
+# requisição dela. E o `await` de um helper `async` roda o helper noutra
+# fibra, que nasce com a requisição de quem a criou — nascia sem, e o
+# `request` lá dentro não via nada.
+async funct helper_le_query()
+{
+    sleep(0.01)
+    return request.get("q")
+}
+
+@app.get("/async/direto")
+async funct rota_async()
+{
+    sleep(0.01)
+    return {"q": request.get("q")}
+}
+
+@app.get("/async/helper")
+async funct rota_await_helper()
+{
+    v = await helper_le_query()
+    return {"q": v, "depois": request.get("q")}
+}
+
+
+# `os.run(capture=True)` DENTRO da rota: a espera do filho não pode segurar o
+# worker (é um só aqui). Antes o `roda_processo` esperava na própria fibra e
+# toda outra requisição ficava na fila atrás do comando.
+# O filho é o próprio binário dormindo 3 s, não o `sleep` do sistema: o Windows
+# não tem `sleep`, e com o programa faltando o `os.run` levanta na hora, a rota
+# responde 500 sem esperar nada e a medição do driver passa sem ter medido.
+@app.route("/lento")
+funct lento()
+{
+    os.run([sys.executable, "-e", "sleep(3)"], capture=True)
+    return {"lento": True}
+}
+
+
+# ── parada limpa: sem isso o gcov do servidor não grava nada ────────────────
+@app.route("/__parar")
+funct parar()
+{
+    post("servidor-alvo: parando a pedido do driver")
+    os.rmdir("teste/static", force=True)
+    sys.exit(0)
+}
+
+
+# TAREFA CRIADA ANTES DO SERVIDOR SUBIR, esperando I/O quando ele sobe. O
+# epoll nasce com a primeira tarefa e a espera dela é registrada nele; o
+# servidor trocava esse epoll por um novo e a tarefa esperava pra sempre. Ele
+# tem que REAPROVEITAR — a rota abaixo diz se a tarefa terminou.
+TAREFA_ANTES = "pendente"
+
+async funct tarefa_antes_do_servidor()
+{
+    global TAREFA_ANTES
+    # o filho é o próprio binário, como na `/lento`: o Windows não tem `sleep`
+    os.run([sys.executable, "-e", "sleep(0.3)"], capture=True)
+    TAREFA_ANTES = "terminou"
+}
+
+@app.route("/tarefa_antes")
+funct tarefa_antes()
+{
+    return {"estado": TAREFA_ANTES}
+}
+
+# A chave FICA NA MESMA LINHA de propósito: no estilo Allman o motor pula o
+# bloco em silêncio (ver `casos_pendentes.c`, "if __name__ no estilo Allman").
+if __name__ == "main" {
+    tarefa_pendente = tarefa_antes_do_servidor()
+    app(debug=False, host="127.0.0.1", port=28952)
+}

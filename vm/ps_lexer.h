@@ -11,6 +11,8 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#include "ps_simbolos.h"
+
 typedef enum {
     T_EOF = 0,
     T_KW, T_IDENT, T_IDENT_UPPER,
@@ -40,6 +42,10 @@ typedef enum {
 
 typedef struct {
     PSTokType type;
+    /* Símbolo fixo do token (palavra-chave, operador, pontuação, literal,
+     * cor) — PS_SYM_NONE em nome/literal. Quem compara palavra-chave compara
+     * `sym`, não texto. */
+    PSSym     sym;
     int32_t   line;      /* 1-based */
     int32_t   col;       /* 1-based */
     /* Valor já convertido. Qual campo vale depende de `type`:
@@ -52,7 +58,11 @@ typedef struct {
      *   demais textuais -> texto/texto_len */
     int64_t   i;
     double    d;
-    char     *texto;     /* dono da memória; NULL quando não se aplica */
+    /* Dono da memória: nome/literal/comentário têm cópia no bloco (malloc na
+     * lista inteira); símbolo fixo aponta para a grafia ESTÁTICA da tabela e
+     * ninguém libera. Ver `sym` pra saber qual é o caso. NULL quando não se
+     * aplica. */
+    const char *texto;
     int32_t   texto_len;
     /* Quantos CARACTERES o token ocupa NO FONTE. Não é o mesmo que
      * `texto_len`: `"oi"` tem texto "oi" (2) e ocupa 4 no fonte. O realce do

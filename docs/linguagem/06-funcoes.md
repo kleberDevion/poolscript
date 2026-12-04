@@ -29,11 +29,18 @@ O corpo é um bloco `{ }`, como todo bloco da linguagem (seção 1.3).
 >
 > ```
 > action g() { ... }
-> SyntaxError: 'action' saiu da linguagem; a funcao se declara com 'funct': funct g(args) { ... }
+> SyntaxError: faltou 'funct' antes de 'g': action funct g(...)
 > ```
 >
-> A recusa cobre as quatro posições: função solta, método de Entity, lambda
-> (`x = action(y) {`) e cabeça com modificadores (`int async reaction h(a)`).
+> A recusa é a mesma para QUALQUER palavra que não é da linguagem (`def`, `cu`,
+> um typo): falta o `funct` antes do nome. Não há lista de palavras mortas —
+> nenhuma delas existe aqui, então todas recebem a mesma frase, e a palavra
+> escrita entra no conserto do lugar dela.
+>
+> A recusa cobre as quatro posições: função solta, método de Entity, função sem
+> nome (`x = action(y) {`, com a frase própria: `faltou 'funct' antes de
+> 'action': a funcao sem nome se escreve 'funct(...) { ... }'`) e cabeça com
+> modificadores (`int async reaction h(a)`).
 
 ---
 

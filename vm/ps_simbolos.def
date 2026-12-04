@@ -1,0 +1,184 @@
+/*
+ * Os símbolos fixos da linguagem — UMA tabela. O lexer consulta, o parser
+ * compara por símbolo, e o `--metadata` publica as palavras-chave daqui.
+ *
+ * PS_SIMBOLO(SUFIXO, "grafia", CATEGORIA, FLAGS)
+ *   SUFIXO     — o enum fica `PS_SYM_<SUFIXO>`
+ *   CATEGORIA  — PS_CAT_KW | PS_CAT_OP | PS_CAT_PUNCT | PS_CAT_BOOL |
+ *                PS_CAT_NULL | PS_CAT_COR | PS_CAT_CTX
+ *   FLAGS      — PS_F_ABRE_EXPR | PS_F_NAO_VALOR | PS_F_CLAUSULA | PS_F_MOD |
+ *                PS_F_ATRIBUICAO | PS_F_CTX_RES |
+ *                PS_F_TIPO_TO (a soma vazia é 0)
+ *
+ * A ORDEM importa em dois pontos:
+ *   - as palavras-chave saem em `--metadata.keywords` na ordem em que estão
+ *     aqui (a mesma lista que o editor sugere);
+ *   - os operadores de mais de um caractere são casados do mais longo para o
+ *     mais curto (`<=` antes de `<`), então a ordem deles é a da tabela.
+ *
+ * PS_CAT_CTX é para o identificador que a linguagem trata de um jeito
+ * especial sem reservar a grafia: `static`/`nonnull`/`NonNull` (modificador),
+ * `base` (não pode ser nome) e
+ * `float` (tipo que só o `to` aceita hoje). O lexer continua emitindo
+ * T_IDENT/T_IDENT_UPPER para eles; só preenche o símbolo.
+ */
+
+/* ── palavras-chave ─────────────────────────────────────────────────────── */
+PS_SIMBOLO(IF,          "if",       PS_CAT_KW, PS_F_NAO_VALOR)
+PS_SIMBOLO(ELSE,        "else",     PS_CAT_KW, PS_F_NAO_VALOR | PS_F_CLAUSULA)
+PS_SIMBOLO(ELIF,        "elif",     PS_CAT_KW, PS_F_NAO_VALOR | PS_F_CLAUSULA)
+PS_SIMBOLO(WHILE,       "while",    PS_CAT_KW, PS_F_NAO_VALOR)
+PS_SIMBOLO(FOR,         "for",      PS_CAT_KW, PS_F_NAO_VALOR)
+PS_SIMBOLO(EACH,        "each",     PS_CAT_KW, PS_F_NAO_VALOR | PS_F_CLAUSULA)
+PS_SIMBOLO(IN,          "in",       PS_CAT_KW, PS_F_NAO_VALOR)
+PS_SIMBOLO(IS,          "is",       PS_CAT_KW, PS_F_NAO_VALOR)
+PS_SIMBOLO(AND,         "and",      PS_CAT_KW, 0)
+PS_SIMBOLO(OR,          "or",       PS_CAT_KW, 0)
+PS_SIMBOLO(NOT,         "not",      PS_CAT_KW, PS_F_ABRE_EXPR)
+PS_SIMBOLO(NOT_CAPS,    "Not",      PS_CAT_KW, PS_F_ABRE_EXPR)
+PS_SIMBOLO(FUNCT,       "funct",    PS_CAT_KW, PS_F_NAO_VALOR)
+PS_SIMBOLO(RETURN,      "return",   PS_CAT_KW, PS_F_NAO_VALOR)
+PS_SIMBOLO(CONTINUE,    "continue", PS_CAT_KW, PS_F_NAO_VALOR)
+PS_SIMBOLO(BREAK,       "break",    PS_CAT_KW, PS_F_NAO_VALOR)
+PS_SIMBOLO(PASS,        "pass",     PS_CAT_KW, PS_F_NAO_VALOR)
+PS_SIMBOLO(MODEL,       "model",    PS_CAT_KW, PS_F_NAO_VALOR)
+PS_SIMBOLO(ENUM,        "enum",     PS_CAT_KW, PS_F_NAO_VALOR)
+PS_SIMBOLO(ASYNC,       "async",    PS_CAT_KW, 0)
+PS_SIMBOLO(AWAIT,       "await",    PS_CAT_KW, PS_F_ABRE_EXPR)
+PS_SIMBOLO(TRY,         "try",      PS_CAT_KW, PS_F_NAO_VALOR)
+PS_SIMBOLO(CATCH,       "catch",    PS_CAT_KW, PS_F_NAO_VALOR | PS_F_CLAUSULA)
+PS_SIMBOLO(AS,          "as",       PS_CAT_KW, PS_F_NAO_VALOR)
+PS_SIMBOLO(OF,          "of",       PS_CAT_KW, PS_F_NAO_VALOR)
+PS_SIMBOLO(USING,       "using",    PS_CAT_KW, PS_F_NAO_VALOR)
+PS_SIMBOLO(IMPORT,      "import",   PS_CAT_KW, PS_F_NAO_VALOR)
+PS_SIMBOLO(FROM,        "from",     PS_CAT_KW, PS_F_NAO_VALOR)
+PS_SIMBOLO(PUSH,        "PUSH",     PS_CAT_KW, PS_F_NAO_VALOR)
+PS_SIMBOLO(GET,         "GET",      PS_CAT_KW, PS_F_NAO_VALOR)
+/* `long`: inteiro de qualquer tamanho. `int` promete caber em 64 bits e por
+ * isso recusa bignum; `long` nao promete, e aceita os dois. */
+PS_SIMBOLO(STR,         "str",      PS_CAT_KW, PS_F_TIPO_TO)
+PS_SIMBOLO(INT,         "int",      PS_CAT_KW, PS_F_TIPO_TO)
+PS_SIMBOLO(LONG,        "long",     PS_CAT_KW, PS_F_TIPO_TO)
+PS_SIMBOLO(FLO,         "flo",      PS_CAT_KW, PS_F_TIPO_TO)
+PS_SIMBOLO(BOOL,        "bool",     PS_CAT_KW, PS_F_TIPO_TO)
+/* `post`, `input` e `addEnd` sao BUILTINS (estao na tabela BUILTINS[] da VM).
+ * `listen`, `route`, `create`, `clear` e `space` nao entram: sao METODOS
+ * (`app.route(...)`, `sock.listen()`), e acesso a membro nao precisa que o
+ * nome seja reservado. */
+PS_SIMBOLO(POST,        "post",     PS_CAT_KW, PS_F_ABRE_EXPR)
+PS_SIMBOLO(INPUT,       "input",    PS_CAT_KW, PS_F_ABRE_EXPR)
+PS_SIMBOLO(ADDEND,      "addEnd",   PS_CAT_KW, PS_F_ABRE_EXPR)
+PS_SIMBOLO(CHAR,        "char",     PS_CAT_KW, PS_F_ABRE_EXPR | PS_F_TIPO_TO)
+PS_SIMBOLO(LIST,        "list",     PS_CAT_KW, PS_F_ABRE_EXPR | PS_F_TIPO_TO)
+PS_SIMBOLO(CLASS_CAPS,  "Class",    PS_CAT_KW, 0)
+PS_SIMBOLO(CLASS,       "class",    PS_CAT_KW, 0)
+PS_SIMBOLO(TYPE,        "type",     PS_CAT_KW, 0)
+PS_SIMBOLO(ENTITY,      "Entity",   PS_CAT_KW, 0)
+PS_SIMBOLO(SELF,        "self",     PS_CAT_KW, PS_F_ABRE_EXPR)
+PS_SIMBOLO(PRIVATE,     "private",  PS_CAT_KW, 0)
+PS_SIMBOLO(PUBLIC,      "public",   PS_CAT_KW, 0)
+PS_SIMBOLO(MATCH,       "match",    PS_CAT_KW, 0)
+PS_SIMBOLO(CASE,        "case",     PS_CAT_KW, PS_F_CLAUSULA)
+PS_SIMBOLO(YIELD,       "yield",    PS_CAT_KW, 0)
+PS_SIMBOLO(RAISE,       "raise",    PS_CAT_KW, 0)
+PS_SIMBOLO(FINALLY,     "finally",  PS_CAT_KW, PS_F_CLAUSULA)
+PS_SIMBOLO(TO,          "to",       PS_CAT_KW, PS_F_ABRE_EXPR)
+PS_SIMBOLO(COUNT,       "count",    PS_CAT_KW, PS_F_ABRE_EXPR)
+PS_SIMBOLO(GLOBAL,      "global",   PS_CAT_KW, 0)
+/* POST/PUT/DELETE sao verbos HTTP usados como TEXTO pelas libs
+ * (`request.post`, `@app.post`); nao sao sintaxe. Ficam aqui so enquanto o
+ * vocabulario atual e preservado; a fase 6 os remove. */
+PS_SIMBOLO(POST_HTTP,   "POST",     PS_CAT_KW, 0)
+PS_SIMBOLO(PUT_HTTP,    "PUT",      PS_CAT_KW, 0)
+PS_SIMBOLO(DELETE_HTTP, "DELETE",   PS_CAT_KW, 0)
+PS_SIMBOLO(JSON_CAPS,   "JSON",     PS_CAT_KW, PS_F_ABRE_EXPR)
+PS_SIMBOLO(JSON,        "json",     PS_CAT_KW, PS_F_ABRE_EXPR | PS_F_TIPO_TO)
+/* `dict` e o tipo; `tup` nomeia a tupla */
+PS_SIMBOLO(DICT,        "dict",     PS_CAT_KW, PS_F_ABRE_EXPR | PS_F_TIPO_TO)
+PS_SIMBOLO(TUP,         "tup",      PS_CAT_KW, PS_F_ABRE_EXPR | PS_F_TIPO_TO)
+/* `Object`/`object`: o tipo de qualquer objeto que nao e str/list/dict/
+ * tup/bytes — instancia de classe, servidor, conexao, arquivo. */
+PS_SIMBOLO(OBJECT_CAPS, "Object",   PS_CAT_KW, 0)
+PS_SIMBOLO(OBJECT,      "object",   PS_CAT_KW, 0)
+
+/* ── literais de uma grafia so ──────────────────────────────────────────── */
+/* `true`, `false`, `null`, `None` e `none` sao nomes comuns (sem definicao, o
+ * NameError sugere a grafia certa pelo "Did you mean"). */
+PS_SIMBOLO(TRUE,        "True",     PS_CAT_BOOL, 0)
+PS_SIMBOLO(FALSE,       "False",    PS_CAT_BOOL, 0)
+PS_SIMBOLO(NULL_LIT,    "Null",     PS_CAT_NULL, 0)
+
+/* ── operadores (mais longos primeiro: `<=` antes de `<`) ───────────────── */
+PS_SIMBOLO(TRIPLE_EQ,   "===",      PS_CAT_OP, 0)
+PS_SIMBOLO(BANG_EQ2,    "!==",      PS_CAT_OP, 0)
+PS_SIMBOLO(EQEQ,        "==",       PS_CAT_OP, 0)
+PS_SIMBOLO(BANGEQ,      "!=",       PS_CAT_OP, 0)
+PS_SIMBOLO(LE,          "<=",       PS_CAT_OP, 0)
+PS_SIMBOLO(GE,          ">=",       PS_CAT_OP, 0)
+PS_SIMBOLO(ANDAND,      "&&",       PS_CAT_OP, 0)
+PS_SIMBOLO(OROR,        "||",       PS_CAT_OP, 0)
+PS_SIMBOLO(SHL,         "<<",       PS_CAT_OP, 0)
+PS_SIMBOLO(SHR,         ">>",       PS_CAT_OP, 0)
+/* `**` ANTES de `*=` e de `*`: mais longo primeiro, senao `2 ** 3` seria lido
+ * como `2 * (*3)`. Potencia — I11. E `//` (divisao inteira), que ate hoje era
+ * comentario de linha. */
+PS_SIMBOLO(STARSTAR,    "**",       PS_CAT_OP, 0)
+PS_SIMBOLO(SLASHSLASH,  "//",       PS_CAT_OP, 0)
+PS_SIMBOLO(PLUSEQ,      "+=",       PS_CAT_OP, PS_F_ATRIBUICAO)
+PS_SIMBOLO(MINUSEQ,     "-=",       PS_CAT_OP, PS_F_ATRIBUICAO)
+PS_SIMBOLO(STAREQ,      "*=",       PS_CAT_OP, PS_F_ATRIBUICAO)
+PS_SIMBOLO(SLASHEQ,     "/=",       PS_CAT_OP, PS_F_ATRIBUICAO)
+PS_SIMBOLO(PERCENTEQ,   "%=",       PS_CAT_OP, PS_F_ATRIBUICAO)
+PS_SIMBOLO(PLUSPLUS,    "++",       PS_CAT_OP, 0)
+PS_SIMBOLO(MINUSMINUS,  "--",       PS_CAT_OP, 0)
+PS_SIMBOLO(PLUS,        "+",        PS_CAT_OP, 0)
+PS_SIMBOLO(MINUS,       "-",        PS_CAT_OP, 0)
+PS_SIMBOLO(STAR,        "*",        PS_CAT_OP, 0)
+PS_SIMBOLO(SLASH,       "/",        PS_CAT_OP, 0)
+PS_SIMBOLO(PERCENT,     "%",        PS_CAT_OP, 0)
+PS_SIMBOLO(EQ,          "=",        PS_CAT_OP, PS_F_ATRIBUICAO)
+PS_SIMBOLO(LT,          "<",        PS_CAT_OP, 0)
+PS_SIMBOLO(GT,          ">",        PS_CAT_OP, 0)
+PS_SIMBOLO(BANG,        "!",        PS_CAT_OP, 0)
+PS_SIMBOLO(PIPE,        "|",        PS_CAT_OP, 0)
+PS_SIMBOLO(CARET,       "^",        PS_CAT_OP, 0)
+PS_SIMBOLO(AMP,         "&",        PS_CAT_OP, 0)
+PS_SIMBOLO(TILDE,       "~",        PS_CAT_OP, 0)
+
+/* ── pontuacao ──────────────────────────────────────────────────────────── */
+PS_SIMBOLO(LPAREN,      "(",        PS_CAT_PUNCT, 0)
+PS_SIMBOLO(RPAREN,      ")",        PS_CAT_PUNCT, 0)
+PS_SIMBOLO(LBRACE,      "{",        PS_CAT_PUNCT, 0)
+PS_SIMBOLO(RBRACE,      "}",        PS_CAT_PUNCT, 0)
+PS_SIMBOLO(LBRACK,      "[",        PS_CAT_PUNCT, 0)
+PS_SIMBOLO(RBRACK,      "]",        PS_CAT_PUNCT, 0)
+PS_SIMBOLO(COLON,       ":",        PS_CAT_PUNCT, 0)
+PS_SIMBOLO(SEMI,        ";",        PS_CAT_PUNCT, 0)
+PS_SIMBOLO(COMMA,       ",",        PS_CAT_PUNCT, 0)
+PS_SIMBOLO(DOT,         ".",        PS_CAT_PUNCT, 0)
+PS_SIMBOLO(AT,          "@",        PS_CAT_PUNCT, 0)
+
+/* ── cores (as do hexadecimal tambem) ───────────────────────────────────── */
+PS_SIMBOLO(COR_RED,     "red",      PS_CAT_COR, 0)
+PS_SIMBOLO(COR_GREEN,   "green",    PS_CAT_COR, 0)
+PS_SIMBOLO(COR_BLUE,    "blue",     PS_CAT_COR, 0)
+PS_SIMBOLO(COR_YELLOW,  "yellow",   PS_CAT_COR, 0)
+PS_SIMBOLO(COR_CYAN,    "cyan",     PS_CAT_COR, 0)
+PS_SIMBOLO(COR_MAGENTA, "magenta",  PS_CAT_COR, 0)
+PS_SIMBOLO(COR_WHITE,   "white",    PS_CAT_COR, 0)
+PS_SIMBOLO(COR_BLACK,   "black",    PS_CAT_COR, 0)
+PS_SIMBOLO(COR_PURPLE,  "purple",   PS_CAT_COR, 0)
+PS_SIMBOLO(COR_ORANGE,  "orange",   PS_CAT_COR, 0)
+PS_SIMBOLO(COR_PINK,    "pink",     PS_CAT_COR, 0)
+PS_SIMBOLO(COR_GRAY,    "gray",     PS_CAT_COR, 0)
+PS_SIMBOLO(COR_GREY,    "grey",     PS_CAT_COR, 0)
+PS_SIMBOLO(COR_LIME,    "lime",     PS_CAT_COR, 0)
+PS_SIMBOLO(COR_TEAL,    "teal",     PS_CAT_COR, 0)
+
+/* ── identificador contextual (nao reservado) ───────────────────────────── */
+PS_SIMBOLO(CTX_STATIC,      "static",  PS_CAT_CTX, PS_F_MOD)
+PS_SIMBOLO(CTX_NONNULL,     "nonnull", PS_CAT_CTX, PS_F_MOD)
+PS_SIMBOLO(CTX_NONNULL_CAPS,"NonNull", PS_CAT_CTX, PS_F_MOD)
+PS_SIMBOLO(CTX_BASE,        "base",    PS_CAT_CTX, PS_F_CTX_RES)
+PS_SIMBOLO(CTX_FLOAT,       "float",   PS_CAT_CTX, PS_F_TIPO_TO)
+
