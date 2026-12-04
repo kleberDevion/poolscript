@@ -1,6 +1,6 @@
 # A sonda da base: como roda
 
-Decisão do Kleber (2026-10-16): a base (`main`, 17.0.19) se corrige até
+Decisão do Kleber (2026-10-16): a base (`main`, xx.xx.xx) se corrige até
 acabar, e nada novo entra antes. Esta é a sonda que acha os defeitos. Ela roda
 sempre do mesmo jeito; quem muda este arquivo é ele.
 

@@ -4,7 +4,7 @@
 # Null, escrevia um aviso no stderr e o programa seguia. O aviso nao era
 # excecao, entao `catch` nao pegava — e o Null seguia adiante no programa, com
 # o erro aparecendo longe da causa.
-minha_lista = ["A", "B", "C"]
+list minha_lista = ["A", "B", "C"]
 
 try {
     valor = minha_lista[99]
