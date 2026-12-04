@@ -184,6 +184,22 @@ funct cabecalho()
     return {"chave": request.header("X-Chave"), "todos": request.headers.len() > 0}
 }
 
+# O `Server` da resposta é do handler: aqui ele escolhe um valor, e o outro
+# ponto não põe nenhum — aí o header não sai.
+@app.route("/servidor")
+funct servidor()
+{
+    r = jinker.JinkerResponse()
+    r.header("Server", "Outro")
+    return r
+}
+
+@app.route("/sem_servidor")
+funct sem_servidor()
+{
+    return {"ok": True}
+}
+
 @app.route("/param/<id>")
 funct param()
 {

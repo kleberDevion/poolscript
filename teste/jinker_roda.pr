@@ -526,6 +526,13 @@ str funct cab_cru(str bruto, str nome)
 
 str b = pede("GET", "/estatico/docs/", "")
 confere("pasta com barra serve o index.html DELA", status_cru(b) == "HTTP/1.1 200 OK" and corpo_cru(b) == "index de docs")
+
+# ── o `Server` da resposta é do handler ────────────────────────────────────
+# Retornado no `JinkerResponse`, sai com o valor dele; não retornado, não sai.
+b = pede("GET", "/servidor", "")
+confere("Server do JinkerResponse chega inteiro", cab_cru(b, "Server") == "Outro")
+b = pede("GET", "/sem_servidor", "")
+confere("Server que o handler não retornou não sai", cab_cru(b, "Server") == "")
 b = pede("GET", "/estatico/docs", "")
 confere("pasta sem barra e 301 relativo pra pasta com barra", status_cru(b) == "HTTP/1.1 301 Moved Permanently" and cab_cru(b, "Location") == "docs/")
 b = pede("GET", "/estatico/docs?x=1", "")

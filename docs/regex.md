@@ -1,6 +1,6 @@
 # regex — Expressões Regulares
 
-Motor de expressões regulares do próprio `jinga` (`vm/ps_regex.c`).
+Motor de expressões regulares do próprio `jinga` (`libs/ps_regex.c`).
 
 Os exemplos desta página pressupõem:
 

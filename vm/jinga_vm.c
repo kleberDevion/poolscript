@@ -55,7 +55,9 @@
 #include "ps_qr.h"
 #include "ps_db.h"
 #include "ps_mongo.h"
-#include "ps_jinker.h"
+/* O motor usa o que ele precisa dos módulos por aqui; header de lib não entra
+ * no jinga_vm.c. */
+#include "helpers/ps_helper.h"
 #include "ps_debug.h"
 #include "ps_retornos.h"
 #include "ps_gmp_min.h"
@@ -617,8 +619,6 @@ typedef struct {
     Value  model;                   /* valida o corpo antes do handler; V_NULL = não valida */
 } JkRota;
 
-struct PSJkConn;   /* transporte (ps_jinker.h) — opaco aqui */
-
 /* watchers do epoll: o data.ptr de cada fd registrado aponta pra algo cujo
  * PRIMEIRO campo é `int tipo`, pra dispatch. O do HTTP (HttpConn) fica junto
  * do loop. g_jk_epfd é o epoll do worker. */
@@ -693,6 +693,7 @@ typedef struct {
     /* oauth */
     int    poolip_on; int64_t ip_rate, ip_bloq;   /* int64: o `long` do Windows tem 32 bits */
     int    usa_tls; char *cert; char *key;   /* key= separado (Let's Encrypt: privkey.pem) */
+    char  *servidor;        /* `servidor=` da pré-requisição: o Server das respostas (NULL = não sai) */
     /* runtime */
     JkIpHit *hits; int nhits, cap_hits;
     JkIpBan *bans; int nbans, cap_bans;
@@ -759,7 +760,7 @@ typedef struct {
  * drenado nas operações da conexão (send/close), não em background. */
 typedef struct PSWsConn_ {
     Obj    obj;
-    struct PSJkConn *conn;   /* NULL = desconectado */
+    PhJkConn *conn;          /* NULL = desconectado */
     char  *url;
     Value  on_msg;           /* callback ou V_NULL */
 } PSWsConn;
@@ -2419,7 +2420,7 @@ static void fin_jinker(VM *vm, Obj *o) {
     for (int i = 0; i < j->nhits; i++) free(j->hits[i].ts);
     free(j->hits);
     free(j->bans);
-    free(j->nome); free(j->static_folder); free(j->static_url); free(j->route_prefix); free(j->cert); free(j->key);
+    free(j->nome); free(j->static_folder); free(j->static_url); free(j->route_prefix); free(j->cert); free(j->key); free(j->servidor);
     vm->alocado -= sizeof(PSJinker);
 }
 static void fin_jcors(VM *vm, Obj *o) {
@@ -2452,7 +2453,7 @@ static void fin_jupload(VM *vm, Obj *o) {
 }
 static void fin_wsconn(VM *vm, Obj *o) {
     PSWsConn *w = (PSWsConn *)o;
-    if (w->conn) ps_jk_close(w->conn);
+    if (w->conn) ph_jk_close(w->conn);
     free(w->url);
     /* tira da lista do `sleep()`. Enquanto está nela é RAIZ do GC (ver
      * gc_coleta), então só chega aqui quem já foi fechado por `.close()` ou
@@ -19522,10 +19523,10 @@ static int mod_req_head(VM *v, Value *a, int n, Value *o)
  * thread do pool via fib_offload — a fibra cede e o worker atende outros
  * requests enquanto isso. Só dados C viajam pra thread; o callback on_message
  * (objetos da VM) roda de volta na fibra, na ordem de chegada. */
-typedef struct { PSJkConn *c; int timeout_ms; int tem; int fr; char *raw; size_t nraw; } WsRecvOff;
+typedef struct { PhJkConn *c; int timeout_ms; int tem; int fr; char *raw; size_t nraw; } WsRecvOff;
 static void ws_recv_off(void *p){ WsRecvOff *o = (WsRecvOff *)p;
-    o->tem = ps_jk_ws_tem_dados(o->c, o->timeout_ms);
-    if (o->tem) o->fr = ps_jk_ws_le_frame(o->c, &o->raw, &o->nraw); }
+    o->tem = ph_jk_ws_tem_dados(o->c, o->timeout_ms);
+    if (o->tem) o->fr = ph_jk_ws_le_frame(o->c, &o->raw, &o->nraw); }
 
 static int ws_drena(VM *vm, PSWsConn *w, int timeout_ms)
 {
@@ -19544,7 +19545,7 @@ static int ws_drena(VM *vm, PSWsConn *w, int timeout_ms)
         timeout_ms = 0;   /* só a primeira espera paga o timeout */
         char *raw = ro.raw;
         int fr = ro.fr;
-        if (fr != 0) { free(raw); ps_jk_close(w->conn); w->conn = NULL; break; }
+        if (fr != 0) { free(raw); ph_jk_close(w->conn); w->conn = NULL; break; }
         if (w->on_msg.t == V_NULL || w->on_msg.t == V_UNSET) { free(raw); continue; }
         /* parseia como JSON; se falhar, entrega a string crua */
         Value sv = jk_str_val(vm, raw);
@@ -19567,10 +19568,10 @@ static int ws_drena(VM *vm, PSWsConn *w, int timeout_ms)
 
 /* envio do WS cliente offloadado (o write pode bloquear se o buffer do peer
  * encher) — mesma thread do pool, a fibra cede. */
-typedef struct { PSJkConn *c; const char *msg; size_t n; int rc; } WsSendOff;
+typedef struct { PhJkConn *c; const char *msg; size_t n; int rc; } WsSendOff;
 static void ws_send_off(void *p){ WsSendOff *o = (WsSendOff *)p;
     if (!o->c) { o->rc = -1; return; }          /* conexão fechada no meio */
-    o->rc = ps_jk_ws_envia_texto_cli(o->c, o->msg, o->n); }
+    o->rc = ph_jk_ws_envia_texto_cli(o->c, o->msg, o->n); }
 
 static int met_ws_send(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
@@ -19606,7 +19607,7 @@ static int met_ws_send(VM *vm, Value alvo, Value *args, int n, Value *out)
         fib_offload(vm, ws_send_off, &wo);
         rc = wo.rc;
     }
-    if (rc != 0) { ps_jk_close(w->conn); w->conn = NULL; }
+    if (rc != 0) { ph_jk_close(w->conn); w->conn = NULL; }
     *out = MK_NULL();
     return 0;
 }
@@ -19628,8 +19629,8 @@ static int met_ws_close(VM *vm, Value alvo, Value *args, int n, Value *out)
          * teria processado antes do close */
         if (ws_drena(vm, w, 200) != 0) return -1;
         if (w->conn) {
-            ps_jk_ws_envia_close(w->conn, 1000, "");
-            ps_jk_close(w->conn);
+            ph_jk_ws_envia_close(w->conn, 1000, "");
+            ph_jk_close(w->conn);
             w->conn = NULL;
         }
     }
@@ -19640,12 +19641,12 @@ static int met_ws_close(VM *vm, Value alvo, Value *args, int n, Value *out)
 /* connect+handshake do WebSocket de saída offloado (não trava o worker) */
 typedef struct {
     const char *host; int porta; const char *path;
-    char *erro; size_t nerro; PSJkConn *conn;
+    char *erro; size_t nerro; PhJkConn *conn;
 } WsConnOffload;
 static void ws_conn_offload(void *p)
 {
     WsConnOffload *o = (WsConnOffload *)p;
-    o->conn = ps_jk_ws_conecta(o->host, o->porta, o->path, o->erro, o->nerro);
+    o->conn = ph_jk_ws_conecta(o->host, o->porta, o->path, o->erro, o->nerro);
 }
 
 static int mod_req_ws(VM *vm, Value *args, int n, Value *out)
@@ -19678,7 +19679,7 @@ static int mod_req_ws(VM *vm, Value *args, int n, Value *out)
     fib_offload(vm, ws_conn_offload, &wo);
 
     PSWsConn *w = calloc(1, sizeof(PSWsConn));
-    if (!w) { if (wo.conn) ps_jk_close(wo.conn); BERRO(vm, "MemoryError", "sem memoria"); }
+    if (!w) { if (wo.conn) ph_jk_close(wo.conn); BERRO(vm, "MemoryError", "sem memoria"); }
     w->obj.type = OBJ_WSCONN; w->obj.marked = 0;
     w->obj.next = vm->objetos; vm->objetos = (Obj *)w;
     w->url = strdup(url);
@@ -21432,7 +21433,7 @@ static int mod_jk_render(VM *vm, Value *args, int n, Value *out)
     if (!buf) { fclose(f); vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
     size_t lidos = fread(buf, 1, (size_t)tam, f);
     fclose(f);
-    const char *mime = ps_jk_mime(achado);
+    const char *mime = ph_jk_mime(achado);
     int bin = strncmp(mime, "text", 4) != 0 && !strstr(mime, "javascript") && !strstr(mime, "json");
     PSString *corpo = bin ? novo_bytes(vm, buf, (int)lidos) : nova_string(vm, buf, (int)lidos);
     free(buf);
@@ -21796,11 +21797,11 @@ static int jk_coleta_uploads(VM *vm, PSJReq *r, const char *campo, Value allowed
     while (*bnd && *bnd != ';' && *bnd != ' ' && bi < (int)sizeof(boundary)-1) boundary[bi++] = *bnd++;
     boundary[bi] = '\0';
 
-    PSJkParte *partes = NULL;
-    int np = ps_jk_multipart(COMO_BYTES(r->corpo)->chars, (size_t)COMO_BYTES(r->corpo)->len, boundary, &partes);
+    PhJkParte *partes = NULL;
+    int np = ph_jk_multipart(COMO_BYTES(r->corpo)->chars, (size_t)COMO_BYTES(r->corpo)->len, boundary, &partes);
     PSList *lista = so_um ? NULL : lista_com_cap(vm, 2, OBJ_LIST);
     Value lv = lista ? MK_OBJ(lista) : MK_NULL();
-    if (lista && fixa_raiz(vm, lv) != 0) { ps_jk_partes_solta(partes, np); MERRO(vm, "RuntimeError", "estouro da pilha"); }
+    if (lista && fixa_raiz(vm, lv) != 0) { ph_jk_partes_solta(partes, np); MERRO(vm, "RuntimeError", "estouro da pilha"); }
     int achou = 0;
     for (int i = 0; i < np; i++) {
         if (!partes[i].filename || !partes[i].campo || strcmp(partes[i].campo, campo) != 0) continue;
@@ -21809,7 +21810,7 @@ static int jk_coleta_uploads(VM *vm, PSJReq *r, const char *campo, Value allowed
         /* valida extensão */
         if (jk_ext_bloqueada(u->ext)) {
             if (lista) vm->sp--;
-            ps_jk_partes_solta(partes, np);
+            ph_jk_partes_solta(partes, np);
             MERRO(vm, "TypeError", "extensão bloqueada por segurança: %s", u->ext);
         }
         if (EH_SEQ(allowed)) {
@@ -21819,15 +21820,15 @@ static int jk_coleta_uploads(VM *vm, PSJReq *r, const char *campo, Value allowed
                 if (EH_STRING(al->itens[q]) && strcasecmp(u->ext, COMO_STRING(al->itens[q])->chars) == 0) { ok = 1; break; }
             if (!ok) {
                 if (lista) vm->sp--;
-                ps_jk_partes_solta(partes, np);
+                ph_jk_partes_solta(partes, np);
                 MERRO(vm, "TypeError", "extensão '%s' não permitida", u->ext);
             }
         }
         achou++;
-        if (so_um) { *out = MK_OBJ(u); ps_jk_partes_solta(partes, np); return 0; }
-        if (lista_push(vm, lista, MK_OBJ(u)) != 0) { vm->sp--; ps_jk_partes_solta(partes, np); MERRO(vm, "MemoryError", "sem memoria"); }
+        if (so_um) { *out = MK_OBJ(u); ph_jk_partes_solta(partes, np); return 0; }
+        if (lista_push(vm, lista, MK_OBJ(u)) != 0) { vm->sp--; ph_jk_partes_solta(partes, np); MERRO(vm, "MemoryError", "sem memoria"); }
     }
-    ps_jk_partes_solta(partes, np);
+    ph_jk_partes_solta(partes, np);
     if (so_um) { *out = MK_NULL(); return 0; }
     vm->sp--;
     *out = lv;
@@ -21929,6 +21930,10 @@ static int mod_jk_Jinker(VM *vm, Value *args, int n, Value *out)
         k = jk_str_val(vm, "tls");    if (dict_get(d, &k, &v) == 0 && val_truthy(&v)) j->usa_tls = 1;
         k = jk_str_val(vm, "cert");   if (dict_get(d, &k, &v) == 0 && EH_STRING(v)) j->cert = strdup(COMO_STRING(v)->chars);
         k = jk_str_val(vm, "key");    if (dict_get(d, &k, &v) == 0 && EH_STRING(v)) j->key = strdup(COMO_STRING(v)->chars);
+        /* o `Server` das respostas: escolhido pela pré-requisição `servidor=`,
+         * nunca escrito no C. Vazio/None = o header não sai. */
+        k = jk_str_val(vm, "servidor");
+        if (dict_get(d, &k, &v) == 0 && EH_STRING(v)) j->servidor = strdup(COMO_STRING(v)->chars);
     }
     /* static_folder / static_url nomeados */
     if (n >= 3 && EH_STRING(args[2])) { free(j->static_folder); j->static_folder = strdup(COMO_STRING(args[2])->chars); }
@@ -22168,7 +22173,7 @@ static Value jk_parse_query(VM *vm, const char *query)
         char chave[512], valor[1024];
         if (eq) { *eq = '\0'; snprintf(chave, sizeof(chave), "%s", par); snprintf(valor, sizeof(valor), "%s", eq + 1); }
         else    { snprintf(chave, sizeof(chave), "%s", par); valor[0] = '\0'; }
-        ps_jk_urldecode_qs(chave); ps_jk_urldecode_qs(valor);
+        ph_jk_urldecode_qs(chave); ph_jk_urldecode_qs(valor);
         Value ck = jk_str_val(vm, chave), existe;
         PSList *l;
         if (dict_get(d, &ck, &existe) == 0 && EH_SEQ(existe)) l = COMO_LIST(existe);
@@ -22186,7 +22191,7 @@ static Value jk_parse_query(VM *vm, const char *query)
 }
 
 /* monta o PSJReq da requisição corrente */
-static PSJReq *jk_monta_req(VM *vm, const PSJkReq *hr, PSDict *params)
+static PSJReq *jk_monta_req(VM *vm, const PhJkReq *hr, PSDict *params)
 {
     PSJReq *r = calloc(1, sizeof(PSJReq));
     if (!r) return NULL;
@@ -22454,7 +22459,7 @@ static int jk_termina_em_barra(const char *path)
  * absoluto, um pedido `//outro.site` viraria redirecionamento pra outro site.
  * O path chega decodificado, então volta codificado: byte fora do conjunto
  * seguro vira %XX, inclusive \r e \n, que no cabeçalho dividiriam a resposta. */
-static void jk_redireciona_pasta(struct PSJkConn *c, const PSJkReq *hr)
+static void jk_redireciona_pasta(PhJkConn *c, const PhJkReq *hr)
 {
     static const char HEX[] = "0123456789ABCDEF";
     const char *nome = strrchr(hr->path, '/');
@@ -22476,12 +22481,12 @@ static void jk_redireciona_pasta(struct PSJkConn *c, const PSJkReq *hr)
     char extra[PS_CAMINHO_MAX + 2048];
     snprintf(extra, sizeof(extra), "Location: %s%s%.1900s\r\nAccess-Control-Allow-Origin: *\r\n",
              loc, q ? "?" : "", q ? q : "");
-    ps_jk_responde(c, 301, NULL, "", 0, extra, hr->keep_alive);
+    ph_jk_responde(c, 301, NULL, "", 0, extra, hr->keep_alive);
 }
 
 /* `cabecalhos` = linhas extras já terminadas em "\r\n" (ou NULL). O 405 usa
  * pra mandar o `Allow:`, que a RFC 9110 exige nele. */
-static void jk_erro_json_h(struct PSJkConn *c, int code, const char *msg, int keep,
+static void jk_erro_json_h(PhJkConn *c, int code, const char *msg, int keep,
                            const char *acao_origin, const char *cabecalhos)
 {
     char seg[380];
@@ -22499,9 +22504,9 @@ static void jk_erro_json_h(struct PSJkConn *c, int code, const char *msg, int ke
                  acao_origin, cabecalhos ? cabecalhos : "");
     else
         snprintf(extra, sizeof(extra), "%s", cabecalhos ? cabecalhos : "");
-    ps_jk_responde(c, code, "application/json; charset=utf-8", corpo, (size_t)nc, extra, keep);
+    ph_jk_responde(c, code, "application/json; charset=utf-8", corpo, (size_t)nc, extra, keep);
 }
-static void jk_erro_json(struct PSJkConn *c, int code, const char *msg, int keep,
+static void jk_erro_json(PhJkConn *c, int code, const char *msg, int keep,
                          const char *acao_origin)
 {
     jk_erro_json_h(c, code, msg, keep, acao_origin, NULL);
@@ -22564,7 +22569,7 @@ static int jk_chama_handler(VM *vm, Value handler, PSJReq *req, Value *ret)
 
 /* Atende UMA requisição HTTP. Devolve 1 pra manter keep-alive, 0 pra fechar
  * (erro ou Connection: close). */
-static int jk_serve_uma(VM *vm, PSJinker *j, struct PSJkConn *c, PSJkReq *hr, const char *ip)
+static int jk_serve_uma(VM *vm, PSJinker *j, PhJkConn *c, PhJkReq *hr, const char *ip)
 {
     /* PoolIp */
     if (j->poolip_on) {
@@ -22581,13 +22586,13 @@ static int jk_serve_uma(VM *vm, PSJinker *j, struct PSJkConn *c, PSJkReq *hr, co
             if ((size_t)nc >= sizeof(corpo)) nc = (int)sizeof(corpo) - 1;
             char extra[64];
             snprintf(extra, sizeof(extra), "Retry-After: %lld\r\n", (long long)j->ip_bloq * 86400);
-            ps_jk_responde(c, 429, "application/json; charset=utf-8", corpo, (size_t)nc, extra, hr->keep_alive);
+            ph_jk_responde(c, 429, "application/json; charset=utf-8", corpo, (size_t)nc, extra, hr->keep_alive);
             return hr->keep_alive;
         }
     }
 
-    const char *origin = ps_jk_header(hr, "Origin");
-    if (!origin) origin = ps_jk_header(hr, "Referer");
+    const char *origin = ph_jk_header(hr, "Origin");
+    if (!origin) origin = ph_jk_header(hr, "Referer");
     if (!origin) origin = "";
 
     /* OPTIONS: preflight CORS — com os métodos configurados pra ESTE app */
@@ -22605,7 +22610,7 @@ static int jk_serve_uma(VM *vm, PSJinker *j, struct PSJkConn *c, PSJkReq *hr, co
                  "Access-Control-Allow-Origin: *\r\n"
                  "Access-Control-Allow-Methods: %s\r\n"
                  "Access-Control-Allow-Headers: Content-Type, Authorization\r\n", metodos);
-        ps_jk_responde(c, 204, NULL, "", 0, extra, hr->keep_alive);
+        ph_jk_responde(c, 204, NULL, "", 0, extra, hr->keep_alive);
         return hr->keep_alive;
     }
 
@@ -22719,7 +22724,7 @@ static int jk_serve_uma(VM *vm, PSJinker *j, struct PSJkConn *c, PSJkReq *hr, co
             }
             if (serve) {
                 char extra[128]; snprintf(extra, sizeof(extra), "Access-Control-Allow-Origin: *\r\n");
-                int rs = ps_jk_serve_arquivo(c, hr, serve, ps_jk_mime(serve), extra, hr->keep_alive);
+                int rs = ph_jk_serve_arquivo(c, hr, serve, ph_jk_mime(serve), extra, hr->keep_alive);
                 if (rs != -2) {
                     if (params) vm->sp--;
                     return rs == 0 ? hr->keep_alive : 0;
@@ -22788,7 +22793,7 @@ static int jk_serve_uma(VM *vm, PSJinker *j, struct PSJkConn *c, PSJkReq *hr, co
                 if (!serve && junta_caminho(idx, sizeof(idx), base, "index.html") == 0 && stat(idx, &st) == 0) serve = idx;
                 if (serve) {
                     char extra[128]; snprintf(extra, sizeof(extra), "Access-Control-Allow-Origin: *\r\n");
-                    int rs = ps_jk_serve_arquivo(c, hr, serve, ps_jk_mime(serve), extra, hr->keep_alive);
+                    int rs = ph_jk_serve_arquivo(c, hr, serve, ph_jk_mime(serve), extra, hr->keep_alive);
                     if (rs != -2) {
                         if (params) vm->sp--;
                         return rs == 0 ? hr->keep_alive : 0;
@@ -22805,7 +22810,7 @@ static int jk_serve_uma(VM *vm, PSJinker *j, struct PSJkConn *c, PSJkReq *hr, co
     /* origem permitida? A lista é a da rota (`auth=`, ou a do cors do app
      * copiada no registro); o modo (`local=`) é o da config do app NA HORA
      * do pedido. */
-    const char *sec = ps_jk_header(hr, "Sec-Fetch-Site");
+    const char *sec = ph_jk_header(hr, "Sec-Fetch-Site");
     Value cfgv = jk_cors_do_app(vm, MK_OBJ(j));
     int local = EH_JCORS(cfgv) ? COMO_JCORS(cfgv)->local : 1;
     if (!jk_origem_ok(rota->auth, rota->nauth, local, origin, sec)) {
@@ -22873,7 +22878,7 @@ static int jk_serve_uma(VM *vm, PSJinker *j, struct PSJkConn *c, PSJkReq *hr, co
                      "Access-Control-Allow-Origin: *\r\n"
                      "Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS\r\n"
                      "Access-Control-Allow-Headers: Content-Type, Authorization\r\n");
-            ps_jk_responde(c, r->status, r->ctype, corpo, nco, extra, hr->keep_alive);
+            ph_jk_responde(c, r->status, r->ctype, corpo, nco, extra, hr->keep_alive);
             vm->sp--; if (params) { }
             return hr->keep_alive;
         }
@@ -22922,7 +22927,7 @@ static int jk_serve_uma(VM *vm, PSJinker *j, struct PSJkConn *c, PSJkReq *hr, co
         vm->sp--;
         char extra204[600];
         snprintf(extra204, sizeof(extra204), "Access-Control-Allow-Origin: %s\r\n", acao);
-        ps_jk_responde(c, 204, NULL, "", 0, extra204, hr->keep_alive);
+        ph_jk_responde(c, 204, NULL, "", 0, extra204, hr->keep_alive);
         return hr->keep_alive;
     }
 
@@ -22944,11 +22949,14 @@ static int jk_serve_uma(VM *vm, PSJinker *j, struct PSJkConn *c, PSJkReq *hr, co
     char metodos[256]; int w = 0; metodos[0] = '\0';
     for (int i = 0; i < rota->nmetodos && w < (int)sizeof(metodos)-2; i++)
         w += snprintf(metodos + w, sizeof(metodos) - w, "%s%s", i ? ", " : "", rota->metodos[i]);
+    /* O `extra` é montado em três pedaços, nesta ordem:
+     *   1) o que o HANDLER devolveu (pode repetir nome: vale o dele);
+     *   2) o `Set-Cookie`, um por cookie;
+     *   3) a CORS do RODAPÉ — vem por último pra não sobrescrever nada que o
+     *      handler escolheu, e só a linha que ele não devolveu.
+     * Nome repetido no fim é riscado: o valor que fica é o de cima. */
     char extra[1400];
-    w = snprintf(extra, sizeof(extra),
-                 "Access-Control-Allow-Origin: %s\r\n"
-                 "Access-Control-Allow-Methods: %s\r\n"
-                 "Access-Control-Allow-Headers: Content-Type, Authorization\r\n", acao, metodos);
+    w = 0;
     if (extra_h && EH_DICT(*extra_h)) {
         PSDict *hd = COMO_DICT(*extra_h);
         for (int i = 0; i < hd->usados && w < (int)sizeof(extra)-2; i++) {
@@ -22969,6 +22977,25 @@ static int jk_serve_uma(VM *vm, PSJinker *j, struct PSJkConn *c, PSJkReq *hr, co
                           COMO_STRING(cl->itens[i])->chars);
         }
     }
+    /* 3) a CORS do servidor, no rodapé: só a linha que o handler não devolveu */
+    {
+        const char *cors_srv[3] = { acao, metodos, "Content-Type, Authorization" };
+        const char *cors_nome[3] = { "Access-Control-Allow-Origin", "Access-Control-Allow-Methods",
+                                     "Access-Control-Allow-Headers" };
+        for (int k = 0; k < 3; k++) {
+            size_t ln = strlen(cors_nome[k]);
+            int repetido = 0;
+            for (char *p = extra; p < extra + w && *p; ) {
+                char *fim = strstr(p, "\r\n");
+                if (!fim) break;
+                char *col = memchr(p, ':', (size_t)(fim - p));
+                if (col && (size_t)(col - p) == ln && strncasecmp(p, cors_nome[k], ln) == 0) { repetido = 1; break; }
+                p = fim + 2;
+            }
+            if (!repetido && w < (int)sizeof(extra) - 2)
+                w += snprintf(extra + w, sizeof(extra) - w, "%s: %s\r\n", cors_nome[k], cors_srv[k]);
+        }
+    }
     /* `snprintf` devolve o que a string TERIA — se estourou, o buffer está
      * truncado no meio de um cabeçalho. Mandar isso é resposta malformada;
      * cortar no último `\r\n` inteiro é o pior caso honesto. */
@@ -22977,7 +23004,7 @@ static int jk_serve_uma(VM *vm, PSJinker *j, struct PSJkConn *c, PSJkReq *hr, co
         while (corte > 0 && !(extra[corte - 1] == '\n' && corte >= 2 && extra[corte - 2] == '\r')) corte--;
         extra[corte] = '\0';
     }
-    ps_jk_responde(c, status, ctype, corpo, ncorpo, extra, hr->keep_alive);
+    ph_jk_responde(c, status, ctype, corpo, ncorpo, extra, hr->keep_alive);
     vm->sp--;   /* solta req */
     return hr->keep_alive;
 }
@@ -23085,9 +23112,9 @@ typedef struct Fiber {
     PSFuturo  *wait_fut;         /* != NULL: fibra cedeu esperando este future */
     /* trabalho: servir uma requisição HTTP nesta conexão */
     PSJinker  *j;
-    struct PSJkConn *conn;
+    PhJkConn *conn;
     char       ip[64];
-    PSJkReq    hr;                /* a requisição é DONA da fibra (vive além do yield) */
+    PhJkReq    hr;                /* a requisição é DONA da fibra (vive além do yield) */
     int        leu;              /* 1 = a requisição foi lida com sucesso */
     int        rc;              /* retorno do jk_serve_uma (servir de novo?) */
     int        keep_alive;
@@ -23346,23 +23373,23 @@ static void fib_trampolim(void)
         ps_ctx_swap(&f->ctx, fib_volta_ctx(vm, f));
         return;
     }
-    int lido = ps_jk_le_request(f->conn, &f->hr);
-    if (lido != PSJK_OK) {
+    int lido = ph_jk_le_request(f->conn, &f->hr);
+    if (lido != PH_JK_OK) {
         /* Requisição TORTA tem que ser recusada com resposta, não com silêncio:
          * fechar calado é o que deixa um intermediário na frente enxergar uma
          * requisição diferente da nossa (request smuggling). RFC 9112 §5.1,
-         * §6.3 e §7.1. `PSJK_FECHA` é o caso legítimo — conexão que acabou —
+         * §6.3 e §7.1. `PH_JK_FECHA` é o caso legítimo — conexão que acabou —
          * e esse continua fechando sem dizer nada. */
-        if (lido == PSJK_MALFORM)
-            ps_jk_responde(f->conn, 400, "text/plain", "requisicao malformada\n", 22, NULL, 0);
-        else if (lido == PSJK_NAOIMPL)
-            ps_jk_responde(f->conn, 501, "text/plain", "Transfer-Encoding nao suportado\n", 32, NULL, 0);
+        if (lido == PH_JK_MALFORM)
+            ph_jk_responde(f->conn, 400, "text/plain", "requisicao malformada\n", 22, NULL, 0);
+        else if (lido == PH_JK_NAOIMPL)
+            ph_jk_responde(f->conn, 501, "text/plain", "Transfer-Encoding nao suportado\n", 32, NULL, 0);
         f->leu = 0; f->rc = 0;   /* de qualquer forma, fecha a conexão */
     } else {
         f->leu = 1;
         f->rc = jk_serve_uma(vm, f->j, f->conn, &f->hr, f->ip);
         f->keep_alive = f->hr.keep_alive;
-        ps_jk_req_solta(&f->hr);
+        ph_jk_req_solta(&f->hr);
     }
     f->status = FIB_PRONTA;
     ps_ctx_swap(&f->ctx, fib_volta_ctx(vm, f));   /* volta pro poll loop; não retorna */
@@ -23375,7 +23402,7 @@ static int fib_e_de_rota(VM *vm)
 }
 
 /* pega um slot livre do pool e o arma pra servir `c`. NULL = pool cheio. */
-static Fiber *fib_pega(VM *vm, PSJinker *j, struct PSJkConn *c, const char *ip)
+static Fiber *fib_pega(VM *vm, PSJinker *j, PhJkConn *c, const char *ip)
 {
     Fiber *f = fib_slot();
     if (!f) return NULL;
@@ -23891,7 +23918,7 @@ static int g_ep_lhttp = EPW_LHTTP;          /* watcher do listen HTTP (só o tip
 
 typedef struct HttpConn {
     int    tipo;             /* EPW_HTTP — PRIMEIRO campo: dispatch por data.ptr */
-    struct PSJkConn *c;
+    PhJkConn *c;
     char   ip[64];
     time_t visto;
     Fiber *fib;              /* fibra servindo esta conexão (NULL = ociosa) */
@@ -23911,15 +23938,15 @@ typedef struct {
 
 static void http_arma(SrvLoop *s, HttpConn *h, int on)
 {
-    ps_ev_arma(s->epfd, ps_jk_fd(h->c), h, on);
+    ps_ev_arma(s->epfd, ph_jk_fd(h->c), h, on);
     h->armado = on;
 }
 
 static void http_remove(SrvLoop *s, HttpConn *h)
 {
     if (h->tipo == EPW_MORTO) return;          /* já enterrado nesta volta */
-    ps_ev_tira(s->epfd, ps_jk_fd(h->c));
-    ps_jk_close(h->c);
+    ps_ev_tira(s->epfd, ph_jk_fd(h->c));
+    ph_jk_close(h->c);
     int i = h->idx;
     s->conns[i] = s->conns[--s->nconns];
     s->conns[i]->idx = i;
@@ -23962,12 +23989,12 @@ static void http_pos_fibra(SrvLoop *s, HttpConn *h, Fiber *f)
      *
      * Vai pra fila em vez de servir aqui: a fila é drenada nesta mesma volta
      * do laço e não empilha quadro de pilha por requisição do pipeline. */
-    if (ps_jk_conn_pendente(h->c)) {
+    if (ph_jk_conn_pendente(h->c)) {
         http_arma(s, h, 0);                   /* desarma: não depende do epoll */
         if (http_enfileira(s, h) != 0) http_remove(s, h);   /* fila cheia: fecha */
         return;
     }
-    ps_jk_conn_solta_buf(h->c);               /* ociosa: solta o buffer de 16KB */
+    ph_jk_conn_solta_buf(h->c);               /* ociosa: solta o buffer de 16KB */
     http_arma(s, h, 1);
 }
 
@@ -24049,11 +24076,11 @@ static int jk_app_run(VM *vm, Value alvo, Value *args, int n, Value *out)
             struct stat st;
             if (stat(cert, &st) != 0) {
                 fprintf(stderr, "[Jinker:warn] Certificado TLS não encontrado. Gerando self-signed.\n");
-                if (ps_jk_tls_autogera(cert, key, erro, sizeof(erro)) != 0)
+                if (ph_jk_tls_autogera(cert, key, erro, sizeof(erro)) != 0)
                     fprintf(stderr, "[Jinker:erro] %s\n", erro);
             }
         }
-        ssl_ctx = ps_jk_tls_ctx(cert, key, erro, sizeof(erro));
+        ssl_ctx = ph_jk_tls_ctx(cert, key, erro, sizeof(erro));
         if (ssl_ctx) proto = "https";
         else fprintf(stderr, "[Jinker:erro] %s\n", erro);
     }
@@ -24065,14 +24092,14 @@ static int jk_app_run(VM *vm, Value alvo, Value *args, int n, Value *out)
     int fd = ps_w_jk_socket_herdado(&w_indice);
     if (fd == -2) {
         int e = errno;
-        if (ssl_ctx) ps_jk_tls_ctx_solta(ssl_ctx);
+        if (ssl_ctx) ph_jk_tls_ctx_solta(ssl_ctx);
         BERRO(vm, "NetworkError", "worker do jinker: o socket de escuta nao chegou (%s)", strerror(e));
     }
-    if (fd < 0) fd = ps_jk_listen(host, porta, erro, sizeof(erro));
+    if (fd < 0) fd = ph_jk_listen(host, porta, erro, sizeof(erro));
 #else
-    int fd = ps_jk_listen(host, porta, erro, sizeof(erro));
+    int fd = ph_jk_listen(host, porta, erro, sizeof(erro));
 #endif
-    if (fd < 0) { if (ssl_ctx) ps_jk_tls_ctx_solta(ssl_ctx); BERRO(vm, "NetworkError", "%s", erro); }
+    if (fd < 0) { if (ssl_ctx) ph_jk_tls_ctx_solta(ssl_ctx); BERRO(vm, "NetworkError", "%s", erro); }
     /* Multi-processo (prefork): workers>1 forka N processos que dividem o
      * socket HTTP (o kernel balanceia o accept()). Cada worker tem a PRÓPRIA
      * VM (o fork copia tudo) — sem thread, sem GC concorrente, sem corrida. */
@@ -24097,7 +24124,7 @@ static int jk_app_run(VM *vm, Value alvo, Value *args, int n, Value *out)
         g_jk_parar = 0;
         ps_w_jk_espera_workers(kids, nk, &g_jk_parar);
         ps_sock_fecha(fd);
-        if (ssl_ctx) ps_jk_tls_ctx_solta(ssl_ctx);
+        if (ssl_ctx) ph_jk_tls_ctx_solta(ssl_ctx);
         *out = MK_NULL();
         return 0;
     }
@@ -24128,7 +24155,7 @@ static int jk_app_run(VM *vm, Value alvo, Value *args, int n, Value *out)
             for (int i = 0; i < nk; i++) kill(kids[i], SIGTERM);
             for (int i = 0; i < nk; i++) { int st; waitpid(kids[i], &st, 0); }
             close(fd);
-            if (ssl_ctx) ps_jk_tls_ctx_solta(ssl_ctx);
+            if (ssl_ctx) ph_jk_tls_ctx_solta(ssl_ctx);
             *out = MK_NULL();
             return 0;
         }
@@ -24136,6 +24163,8 @@ static int jk_app_run(VM *vm, Value alvo, Value *args, int n, Value *out)
     }
 #endif
 
+    /* o `Server` da resposta sai daqui pra a lib, uma vez, antes de escutar */
+    ph_jk_servidor(j->servidor);
     /* injeta o proxy request no slot global correspondente */
     int slot_req = jk_slot_global(vm, "request");
     if (slot_req >= 0) vm->globals[slot_req] = jk_proxy_singleton(vm);
@@ -24181,7 +24210,7 @@ static int jk_app_run(VM *vm, Value alvo, Value *args, int n, Value *out)
     int epfd_meu = g_jk_epfd < 0;
     int epfd = epfd_meu ? ps_ev_cria() : g_jk_epfd;
     if (epfd < 0) {
-        ps_sock_fecha(fd); if (ssl_ctx) ps_jk_tls_ctx_solta(ssl_ctx);
+        ps_sock_fecha(fd); if (ssl_ctx) ph_jk_tls_ctx_solta(ssl_ctx);
         BERRO(vm, "NetworkError", "laco de eventos: %s", strerror(errno));
     }
     g_jk_epfd = epfd;
@@ -24245,20 +24274,20 @@ static int jk_app_run(VM *vm, Value alvo, Value *args, int n, Value *out)
                 /* drena TODO o backlog de accept (o listen é não-bloqueante) */
                 for (;;) {
                     char ip[64] = "";
-                    struct PSJkConn *c = ps_jk_accept(fd, ssl_ctx, ip, sizeof(ip));
+                    PhJkConn *c = ph_jk_accept(fd, ssl_ctx, ip, sizeof(ip));
                     if (!c) break;
                     HttpConn *h = calloc(1, sizeof(HttpConn));
-                    if (!h) { ps_jk_close(c); break; }
+                    if (!h) { ph_jk_close(c); break; }
                     h->tipo = EPW_HTTP; h->c = c; snprintf(h->ip, sizeof(h->ip), "%s", ip);
                     h->visto = agora; h->fib = NULL; h->na_fila = 0;
                     if (S.nconns + 1 > S.cap_conns) {
                         int nc = S.cap_conns ? S.cap_conns * 2 : 64;
                         HttpConn **nn = realloc(S.conns, sizeof(HttpConn *) * (size_t)nc);
-                        if (!nn) { ps_jk_close(c); free(h); break; }
+                        if (!nn) { ph_jk_close(c); free(h); break; }
                         S.conns = nn; S.cap_conns = nc;
                     }
                     h->idx = S.nconns; S.conns[S.nconns++] = h;
-                    if (ps_ev_poe(epfd, ps_jk_fd(c), h, 1) == 0) h->armado = 1;
+                    if (ps_ev_poe(epfd, ph_jk_fd(c), h, 1) == 0) h->armado = 1;
                     else http_remove(&S, h);
                 }
             } else if (tipo == EPW_FIBWAIT) {
@@ -24295,7 +24324,7 @@ static int jk_app_run(VM *vm, Value alvo, Value *args, int n, Value *out)
             struct stat st;
             if (stat(vm->nome_script, &st) == 0 && src_mtime && st.st_mtime != src_mtime) {
                 printf("\n[jinker] %s alterado — recarregando...\n", vm->nome_script); fflush(stdout);
-                for (int i = 0; i < S.nconns; i++) ps_jk_close(S.conns[i]->c);
+                for (int i = 0; i < S.nconns; i++) ph_jk_close(S.conns[i]->c);
                 ps_ev_fecha(epfd); if (fd >= 0) ps_sock_fecha(fd);
 #if defined(PS_SO_WINDOWS)
                 /* Sem `execv`: o filho do supervisor pede o reload e sai; o
@@ -24329,8 +24358,8 @@ static int jk_app_run(VM *vm, Value alvo, Value *args, int n, Value *out)
         ep_enterra();
     }
     for (int i = 0; i < S.nconns; i++) {
-        ps_ev_tira(epfd, ps_jk_fd(S.conns[i]->c));
-        ps_jk_close(S.conns[i]->c); free(S.conns[i]);
+        ps_ev_tira(epfd, ph_jk_fd(S.conns[i]->c));
+        ph_jk_close(S.conns[i]->c); free(S.conns[i]);
     }
     free(S.conns); free(S.fila);
     ep_enterra();
@@ -24341,7 +24370,7 @@ static int jk_app_run(VM *vm, Value alvo, Value *args, int n, Value *out)
     if (epfd_meu) { ps_ev_fecha(epfd); g_jk_epfd = -1; }
 
     ps_sock_fecha(fd);
-    if (ssl_ctx) ps_jk_tls_ctx_solta(ssl_ctx);
+    if (ssl_ctx) ph_jk_tls_ctx_solta(ssl_ctx);
     *out = MK_NULL();
     return 0;
 }
@@ -24362,7 +24391,7 @@ static int mod_jk_new_request(VM *vm, Value *args, int n, Value *out)
     return 0;
 }
 static const MembroMod MOD_JINKER[] = {
-    { "Jinker", mod_jk_Jinker, 0, "name=Null,oauth=Null,static_folder=Null,static_url=Null,route_prefix=Null" },
+    { "Jinker", mod_jk_Jinker, 0, "name=Null,oauth=Null,static_folder=Null,static_url=Null,route_prefix=Null,servidor=Null" },
     { "cors", mod_jk_cors, 1, NULL },
     { "jsonify", mod_jk_jsonify, 0, "data" },
     { "render", mod_jk_render, 0, "folder_or_file,file=Null" },
@@ -33400,182 +33429,3 @@ int ps_roda_fonte(const char *fonte, size_t len, const char *caminho, PSErroExec
     libera_vm(&vm);
     return 0;
 }
-
-#ifdef PS_MODULO_PYTHON
-static PyObject *ultimas_estatisticas = NULL;
-
-static PyObject *vm_roda(PyObject *self, PyObject *args)
-{
-    PyObject *lista_protos, *dict_globais;
-    int nglobais;
-    if (!PyArg_ParseTuple(args, "OiO", &lista_protos, &nglobais, &dict_globais))
-        return NULL;
-    if (!PyList_Check(lista_protos)) {
-        PyErr_SetString(PyExc_TypeError, "protos precisa ser lista");
-        return NULL;
-    }
-
-    VM vm;
-    memset(&vm, 0, sizeof(vm));
-    vm.nprotos    = (int)PyList_GET_SIZE(lista_protos);
-    vm.nglobals   = nglobais > 0 ? nglobais : 1;
-    vm.proximo_gc = GC_INICIAL;
-    vm.protos  = calloc(vm.nprotos > 0 ? vm.nprotos : 1, sizeof(Proto));
-    vm.globals = calloc(vm.nglobals, sizeof(Value));
-    vm.stack   = calloc(STACK_SIZE, sizeof(Value));
-    vm.locals  = calloc(LOCALS_SIZE, sizeof(Value));
-    vm.frames  = calloc(MAX_FRAMES, sizeof(Frame));
-    vm.stack_teto = STACK_SIZE; vm.locals_teto = LOCALS_SIZE; vm.frames_teto = MAX_FRAMES;
-    if (!vm.protos || !vm.globals || !vm.stack || !vm.locals || !vm.frames) {
-        libera_vm(&vm);
-        return PyErr_NoMemory();
-    }
-    /* UNSET, não Null: `x = Null` no topo precisa contar como "existe" */
-    for (int i = 0; i < vm.nglobals; i++) vm.globals[i] = MK_UNSET();
-
-    for (int i = 0; i < vm.nprotos; i++) {
-        PyObject *t = PyList_GET_ITEM(lista_protos, i);
-        PyObject *code_l, *consts_l, *nome;
-        int nlocals, nparams;
-        if (!PyArg_ParseTuple(t, "OOiiO", &code_l, &consts_l, &nlocals, &nparams, &nome)) {
-            libera_vm(&vm);
-            return NULL;
-        }
-        Py_ssize_t nc = PyList_Size(code_l);
-        Py_ssize_t nk = PyList_Size(consts_l);
-        if (nc < 0 || nk < 0) { libera_vm(&vm); return NULL; }
-
-        Proto *p   = &vm.protos[i];
-        p->ncode   = (int)nc;
-        p->code    = malloc(sizeof(int32_t) * (size_t)(nc > 0 ? nc : 1));
-        p->linhas  = NULL;   /* extensão de diff-test não passa linhas */
-        p->nconsts = (int)nk;
-        p->consts  = malloc(sizeof(Value) * (size_t)(nk > 0 ? nk : 1));
-        p->nlocals = nlocals;
-        p->nparams = nparams;
-        p->slot_vararg = -1;
-        p->slot_kwarg = -1;
-        if (!p->code || !p->consts) { libera_vm(&vm); return PyErr_NoMemory(); }
-
-        for (Py_ssize_t k = 0; k < nc; k++)
-            p->code[k] = (int32_t)PyLong_AsLong(PyList_GET_ITEM(code_l, k));
-        /* zera antes: se py_para_value alocar e disparar GC, as constantes
-         * já preenchidas precisam estar num estado válido pra marcação */
-        for (Py_ssize_t k = 0; k < nk; k++) p->consts[k] = MK_NULL();
-        for (Py_ssize_t k = 0; k < nk; k++) {
-            if (py_para_value(&vm, PyList_GET_ITEM(consts_l, k), &p->consts[k]) != 0) {
-                libera_vm(&vm);
-                return NULL;
-            }
-        }
-    }
-
-    /* Liga os builtins nativos: o dict recebido mapeia NOME → índice de
-     * global. Nenhum callable de fora entra na VM — se o nome não for um
-     * builtin conhecido, a global fica Null e o erro aparece no uso. */
-    if (PyDict_Check(dict_globais)) {
-        PyObject *chave, *valor;
-        Py_ssize_t pos = 0;
-        while (PyDict_Next(dict_globais, &pos, &chave, &valor)) {
-            if (!PyUnicode_Check(chave)) continue;
-            const char *nome = PyUnicode_AsUTF8(chave);
-            long idx = PyLong_AsLong(valor);
-            if (!nome || idx < 0 || idx >= vm.nglobals) continue;
-            for (int b = 0; b < NBUILTINS; b++) {
-                if (strcmp(nome, BUILTINS[b].nome) == 0) {
-                    vm.globals[idx] = MK_NATIVE(b);
-                    break;
-                }
-            }
-        }
-    }
-
-    Value resultado;
-    int rc = vm_executa(&vm, 0, &resultado);
-    /* Descarrega o buffer do stdout do C antes de devolver o controle: sem
-     * isto a saída do `post` nativo fica presa no buffer e só aparece quando
-     * o processo termina — fora de ordem em relação ao que o chamador imprime,
-     * e invisível pra quem redireciona o descritor pra capturar. */
-    fflush(stdout);
-    if (rc != 0) {
-        PyErr_SetString(PyExc_RuntimeError, vm.erro);
-        libera_vm(&vm);
-        return NULL;
-    }
-
-    PyObject *saida = PyList_New(vm.nglobals);
-    if (!saida) { libera_vm(&vm); return NULL; }
-    for (int i = 0; i < vm.nglobals; i++)
-        PyList_SET_ITEM(saida, i, value_para_py(&vm.globals[i]));
-
-    Py_XDECREF(ultimas_estatisticas);
-    ultimas_estatisticas = Py_BuildValue(
-        "{s:l,s:l,s:n}",
-        "ciclos_gc", vm.ciclos_gc,
-        "objetos_liberados", vm.objetos_liberados,
-        "bytes_vivos", (Py_ssize_t)vm.alocado);
-
-    libera_vm(&vm);
-    return saida;
-}
-
-static PyObject *vm_estatisticas(PyObject *self, PyObject *args)
-{
-    if (!ultimas_estatisticas) Py_RETURN_NONE;
-    Py_INCREF(ultimas_estatisticas);
-    return ultimas_estatisticas;
-}
-
-
-static PyObject *vm_executa_fonte(PyObject *self, PyObject *args)
-{
-    (void)self;
-    const char *fonte;
-    const char *caminho = NULL;
-    Py_ssize_t len;
-    /* o caminho é opcional, mas sem ele o `os.pathFile` só enxerga o cwd — a
-     * busca do interpretador começa na pasta do script */
-    if (!PyArg_ParseTuple(args, "s#|z", &fonte, &len, &caminho)) return NULL;
-
-    PSErroExec e;
-    if (ps_roda_fonte(fonte, (size_t)len, caminho, &e) == 0) Py_RETURN_NONE;
-
-    switch (e.tipo) {
-        case PS_ERRO_SINTAXE:
-            PyErr_Format(PyExc_SyntaxError, "%s (linha %d, coluna %d)", e.msg, e.linha, e.col);
-            break;
-        case PS_ERRO_NAO_SUPORTADO:
-            PyErr_Format(PyExc_NotImplementedError, "%s (linha %d, coluna %d)", e.msg, e.linha, e.col);
-            break;
-        case PS_ERRO_MEMORIA:
-            PyErr_NoMemory();
-            break;
-        default:
-            PyErr_SetString(PyExc_RuntimeError, e.msg);
-    }
-    return NULL;
-}
-
-static PyMethodDef metodos[] = {
-    {"executa_fonte", vm_executa_fonte, METH_VARARGS,
-     "executa_fonte(src[, caminho]) -> roda o .pr inteiro em C (lexer+parser+compilador+VM)"},
-    {"roda", vm_roda, METH_VARARGS,
-     "roda(protos, nglobais, globais_iniciais) -> lista de globais"},
-    {"estatisticas", vm_estatisticas, METH_NOARGS,
-     "estatisticas() -> dict com dados do GC da ultima execucao"},
-    {NULL, NULL, 0, NULL}
-};
-
-static struct PyModuleDef modulo = {
-    PyModuleDef_HEAD_INIT,
-    "jinga_vm",
-    "VM da Jinga em C, com modelo de valores proprio e GC",
-    -1,
-    metodos
-};
-
-PyMODINIT_FUNC PyInit_jinga_vm(void)
-{
-    return PyModule_Create(&modulo);
-}
-#endif /* PS_MODULO_PYTHON */

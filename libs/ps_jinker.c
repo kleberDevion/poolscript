@@ -42,8 +42,9 @@
 #include <openssl/x509v3.h>
 #include <openssl/pem.h>
 
-#include "ps_jinker.h"
-#include "ps_hash.h"
+#include "ps_jinker.h"      /* os tipos desta lib */
+#include "ps_hash.h"        /* ps_random_bytes, ps_base64_encode (WebSocket/TLS) */
+
 
 /* corpo de requisição no máximo 64 MB — teto de sanidade, não de contrato */
 #define JK_CORPO_MAX (64u * 1024u * 1024u)
@@ -526,6 +527,22 @@ static const char *frase(int status)
     }
 }
 
+/* O `Server` das respostas: escolhido por ps_jk_servidor(), e NULL/vazio =
+ * header omitido (é o "ofuscar"). Nenhuma resposta escreve nome de servidor
+ * por conta própria. */
+static const char *g_jk_servidor;
+
+void ps_jk_servidor(const char *nome) { g_jk_servidor = (nome && nome[0]) ? nome : NULL; }
+
+/* "Server: <nome>\r\n" ou "" — o que vai em toda resposta, e só isso. */
+static const char *jk_servidor_linha(void)
+{
+    static char linha[256];
+    if (!g_jk_servidor) return "";
+    snprintf(linha, sizeof(linha), "Server: %s\r\n", g_jk_servidor);
+    return linha;
+}
+
 int ps_jk_responde(PSJkConn *c, int status, const char *ctype,
                    const char *corpo, size_t ncorpo,
                    const char *extra, int keep_alive)
@@ -538,21 +555,64 @@ int ps_jk_responde(PSJkConn *c, int status, const char *ctype,
     strftime(data, sizeof(data), "%a, %d %b %Y %H:%M:%S GMT", &gm);
 
     char cab[4096];
+    const char *ex = extra ? extra : "";
+    /* `cab` guarda o cabeçalho montado SEM o "\r\n" final (ele fecha depois
+     * da poda); assim o extra fica no MESMO bloco e a poda anda nele. */
     int n = snprintf(cab, sizeof(cab),
                      "HTTP/1.1 %d %s\r\n"
-                     "Server: Jinker\r\n"
+                     "%s"
                      "Date: %s\r\n"
                      "%s%s%s"
                      "Content-Length: %zu\r\n"
                      "%s"
-                     "%s"
-                     "\r\n",
-                     status, frase(status), data,
+                     "%s\r\n",
+                     status, frase(status), jk_servidor_linha(), data,
                      ctype ? "Content-Type: " : "", ctype ? ctype : "", ctype ? "\r\n" : "",
                      ncorpo,
                      keep_alive ? "" : "Connection: close\r\n",
-                     extra ? extra : "");
-    if (n < 0 || n >= (int)sizeof(cab)) return -1;
+                     ex);
+    if (n < 0 || n >= (int)sizeof(cab) - 1) return -1;
+    /* O que o handler devolveu manda: um header dele com o nome (sem caixa)
+     * de um que já saiu — o `Server` é o caso — sai riscado, e fica SÓ a
+     * linha dele. É o "o que o handler não retorna não sai" ao contrário: se
+     * ele retornou, o valor é o dele, uma vez só.
+     * `base` = onde o handler começa (logo depois do que a lib montou). */
+    if (ex[0]) {
+        /* o formato termina em "%s\r\n" com %s = ex: o extra começa em
+         * n - len(ex) - 2. A cisão em linhas e a poda nos BUFFERS do resultado
+         * (índices), que não se movem. */
+        size_t ne = strlen(ex);
+        size_t base = (size_t)n - ne - 2;
+        /* lista dos limites de linha: fim de cada linha do cabeçalho */
+        size_t fins[256]; int nfins = 0;
+        for (size_t i = 0; i + 1 < (size_t)n && nfins < 256; i++)
+            if (cab[i] == '\r' && cab[i + 1] == '\n') { fins[nfins++] = i; i++; }
+        int poda[256] = {0};
+        for (int k = 0; k < nfins; k++) {
+            size_t ini = k ? fins[k - 1] + 2 : 0;
+            if (ini < base) continue;                 /* linha da lib */
+            char *col = memchr(cab + ini, ':', fins[k] - ini);
+            if (!col || col == cab + ini) continue;
+            size_t ln = (size_t)(col - (cab + ini));
+            for (int j = 0; j < nfins; j++) {
+                size_t ini2 = j ? fins[j - 1] + 2 : 0;
+                if (ini2 >= base) break;              /* só as da lib */
+                char *col2 = memchr(cab + ini2, ':', fins[j] - ini2);
+                if (col2 && (size_t)(col2 - (cab + ini2)) == ln
+                    && strncasecmp(cab + ini2, cab + ini, ln) == 0) { poda[j] = 1; break; }
+            }
+        }
+        /* risca as linhas podadas, de trás pra frente */
+        for (int k = nfins - 1; k >= 0; k--) {
+            if (!poda[k]) continue;
+            size_t ini = k ? fins[k - 1] + 2 : 0;
+            size_t fim = fins[k] + 2;
+            memmove(cab + ini, cab + fim, (size_t)n - fim + 1);
+            n -= (int)(fim - ini);
+        }
+    }
+    n = (int)strlen(cab);
+    if (n >= (int)sizeof(cab)) return -1;
     if (conn_escreve(c, cab, (size_t)n) != 0) return -1;
     if (c->sem_corpo) return 0;          /* HEAD: headers sim, corpo não */
     if (ncorpo && conn_escreve(c, corpo, ncorpo) != 0) return -1;
@@ -1038,11 +1098,17 @@ const char *ps_jk_mime(const char *caminho)
 
 #define JK_BLOCO (64u * 1024u)
 
+/* O texto de cada mês do HTTP-date (RFC 9110 5.6.7, o IMF-fixdate). Fica
+ * ao lado de `jk_le_data`, que é quem lê esse formato: `jk_mes` confere o
+ * nome de três letras e a resposta escreve com `%b`, que usa a lista do
+ * locale do processo. */
+static const char JK_MESES[][4] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+
 static int jk_mes(const char *s)
 {
-    static const char M[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
     for (int i = 0; i < 12; i++)
-        if (strncmp(s, M + 3 * i, 3) == 0) return i + 1;
+        if (strncmp(s, JK_MESES[i], 3) == 0) return i + 1;
     return 0;
 }
 
@@ -1278,25 +1344,26 @@ int ps_jk_serve_arquivo(PSJkConn *c, const PSJkReq *r, const char *caminho,
         /* 304: sem corpo e sem Content-Length/Content-Type (RFC 9110 15.4.5
          * e 8.6); vão Date, ETag e Last-Modified */
         n = snprintf(cab, sizeof(cab),
-                     "HTTP/1.1 304 Not Modified\r\nServer: Jinker\r\nDate: %s\r\n"
+                     "HTTP/1.1 304 Not Modified\r\n%sDate: %s\r\n"
                      "ETag: %s\r\nLast-Modified: %s\r\n%s%s\r\n",
-                     data, etag, modif, fecha, mais);
+                     jk_servidor_linha(), data, etag, modif, fecha, mais);
     } else if (status == 416) {
         /* 416 leva o tamanho atual em "bytes *\/total" (15.5.17) */
         n = snprintf(cab, sizeof(cab),
-                     "HTTP/1.1 416 Range Not Satisfiable\r\nServer: Jinker\r\nDate: %s\r\n"
+                     "HTTP/1.1 416 Range Not Satisfiable\r\n%sDate: %s\r\n"
                      "Content-Range: bytes */%lld\r\nContent-Length: 0\r\nAccept-Ranges: bytes\r\n%s%s\r\n",
-                     data, total, fecha, mais);
+                     jk_servidor_linha(), data, total, fecha, mais);
     } else {
         nbytes = status == 206 ? fim - ini + 1 : total;
         char faixa[96] = "";
         if (status == 206)
             snprintf(faixa, sizeof(faixa), "Content-Range: bytes %lld-%lld/%lld\r\n", ini, fim, total);
         n = snprintf(cab, sizeof(cab),
-                     "HTTP/1.1 %d %s\r\nServer: Jinker\r\nDate: %s\r\n"
+                     "HTTP/1.1 %d %s\r\n%sDate: %s\r\n"
                      "Content-Type: %s\r\nContent-Length: %lld\r\n%s"
                      "Accept-Ranges: bytes\r\nLast-Modified: %s\r\nETag: %s\r\n%s%s\r\n",
-                     status, frase(status), data, ctype ? ctype : "application/octet-stream",
+                     status, frase(status), jk_servidor_linha(), data,
+                     ctype ? ctype : "application/octet-stream",
                      nbytes, faixa, modif, etag, fecha, mais);
     }
     if (n < 0 || n >= (int)sizeof(cab) || conn_escreve(c, cab, (size_t)n) != 0) { fclose(f); return -1; }

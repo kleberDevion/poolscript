@@ -1157,9 +1157,9 @@ O motor da Jinga (o `--version` o chama de **PSVM**) é um programa em C que vir
 
 ```
 FONTES := vm/ps_lexer.c vm/ps_ast.c vm/ps_parser.c vm/ps_compiler.c vm/ps_pilha.c
-          vm/ps_hash.c vm/ps_regex.c vm/ps_mail.c vm/ps_http.c vm/ps_qr.c
-          vm/ps_db.c vm/ps_mongo.c vm/ps_jinker.c vm/ps_pkg.c vm/ps_debug.c
-          vm/ps_retornos.c vm/ps_so.c vm/ps_unicode.c vm/jinga_vm.c vm/main.c
+          libs/ps_hash.c libs/ps_regex.c libs/ps_mail.c libs/ps_http.c libs/ps_qr.c
+          libs/ps_db.c libs/ps_mongo.c libs/ps_jinker.c vm/ps_pkg.c vm/ps_debug.c
+          vm/ps_retornos.c vm/ps_so.c libs/ps_unicode.c vm/jinga_vm.c vm/main.c
 ```
 
 Números do binário medidos neste laptop em 2026-09-28:
@@ -1610,7 +1610,7 @@ Existe desde o commit `529c518`. O motor não chama mais `epoll`, `eventfd` nem 
 
 O jinker tem duas camadas:
 
-- **`vm/ps_jinker.c` / `.h`**: o transporte. Socket cru mais OpenSSL, protocolo escrito à mão, **sem conhecer a VM**. Lê e escreve bytes e estrutura requisições.
+- **`libs/ps_jinker.c` / `.h`**: o transporte. Socket cru mais OpenSSL, protocolo escrito à mão, **sem conhecer a VM**. Lê e escreve bytes e estrutura requisições.
 - **Camada jinker em `jinga_vm.c`**: rotas, handlers, CORS e o laço. Os objetos são `OBJ_JINKER`, `JCORS`, `JREG`, `JRESP`, `JREQ`, `JPROXY` e `JUPLOAD`.
 
 Comportamento gravado no código:
@@ -1669,14 +1669,14 @@ Nomes procurados, na ordem:
 |---|---|---|
 | cliente HTTP/HTTPS | `ps_http.c/.h` | socket mais OpenSSL, sem libcurl. **Verifica** o certificado (`SSL_VERIFY_PEER` mais `SSL_set1_host`) contra as raízes do OpenSSL e as do sistema (`ps_so_tls_cas`, desde `3c245e7`); lê o corpo por Content-Length, chunked ou até fechar; segue 3xx; tem teto de corpo, timeout e modo de fluxo para arquivo (`nbaixado`) |
 | SMTP, IMAP e MIME | `ps_mail.c/.h` | uma conexão para os dois protocolos. O TLS **verifica** a cadeia e o hostname, com as mesmas raízes (`ps_so_tls_cas`); só `PS_MAIL_TLS_INSEGURO=1` desliga. O comentário do `ps_mail.h` ainda diz "SEM verificação"; o código em `liga_tls` verifica |
-| hash | `ps_hash.c/.h` | SHA-256/384/512 (RFC 6234), HMAC (RFC 2104), PBKDF2-HMAC-SHA256 (RFC 8018), base64 e base64 urlsafe (RFC 4648), sem OpenSSL; no Windows o sorteio vem de `BCryptGenRandom` |
+| hash | `libs/ps_hash.c/.h` | SHA-256/384/512 (RFC 6234), HMAC (RFC 2104), PBKDF2-HMAC-SHA256 (RFC 8018), base64 e base64 urlsafe (RFC 4648), sem OpenSSL; no Windows o sorteio vem de `BCryptGenRandom` |
 | regex | `ps_regex.c/.h` | a sintaxe do módulo `re` do Python, e as frases de erro dele, com a posição em caractere (17.0.19, lote 8). Backtracking por caractere (não byte), com continuações explícitas e sem teto fixo de tamanho (o padrão linear longo casa): classes (com `\d \w \s` e as negadas dentro de `[...]`), quantificadores gulosos, preguiçosos e possessivos, grupos (com nome, atômico `(?>...)`), retrorreferência por número e por nome, condicional `(?(n)sim\|não)`, comentário `(?#...)`, âncoras `^ $ \A \Z \z \b \B`, lookahead e lookbehind (este de largura fixa), os escapes do `re` (`\xHH \uHHHH \UHHHHHHHH` e octal) e as flags `(?aimsux)` e `(?ims-ims:...)`; `\d \w \s \b` pelo Unicode (com `(?a)`, só ASCII). O `re` é o oráculo: `teste/geradores/regex_re.pr` roda 357 chamadas nos dois e grava `teste/casos_regex_re.c` (352 iguais ao Python 3.15; as 5 que divergem estão explicadas no arquivo). Fora: `\N{nome}` (Plano 12) e a flag `L` (é de padrão em bytes) |
 | QR Code | `ps_qr.c/.h`, `ps_qr_tables.h` | ISO/IEC 18004 em modo byte, versões 1 a 40, níveis L/M/Q/H, Reed-Solomon, escolha de máscara pelas 4 regras de penalidade; o PNG sai pela libpng |
 | pacotes | `ps_pkg.c/.h` | `jpkg`: `~/.jinga` (ou `$JINGA_HOME`, ou `$POOLSCRIPT_HOME`) com `commands/`, `libs/` e `bin/` (shims; no Windows, `.cmd` e PATH por `setx`); `installed.json` é reescrito a partir do disco; `config.json` guarda o `registry_url`; download por HTTPS com sha256 opcional. Uma `~/.poolscript` antiga é movida para `~/.jinga` com aviso |
 | inteiro grande | `ps_gmp_min.h` | a interface `mpz` da GMP declarada à mão (símbolos `__gmpz_*`), ligada a `libgmp.so.10` no Linux e a `-lgmp` do Homebrew no macOS |
 | Unicode | `ps_unicode.c/.h`, `ps_unicode_tab.inc` | caixa e classes de caractere dos métodos de texto (`upper`, `lower`, `title`, `capitalize`, `swapcase`, `casefold`, `isalpha`, `isdigit`, `isdecimal`, `isnumeric`, `isalnum`, `isspace`, `isprintable`, `isupper`, `islower`, `istitle`, o branco do `split`/`strip`) pela tabela do Unicode inteira. Nome no código não passa por aqui (a regra do lexer, doc 1.4) |
 
-**As tabelas do Unicode.** O `vm/ps_unicode_tab.inc` é GERADO por
+**As tabelas do Unicode.** O `libs/ps_unicode_tab.inc` é GERADO por
 `scripts/gera_unicode.pr` a partir dos arquivos oficiais do Unicode
 (UnicodeData, SpecialCasing, CaseFolding, PropList, DerivedCoreProperties e
 `extracted/DerivedNumericType`). Hoje: UCD 15.1.0, com 4.228 faixas de
@@ -1685,7 +1685,7 @@ Pra trocar de versão do Unicode:
 
 ```bash
 apt-get install unicode-data            # /usr/share/unicode (ou o UCD.zip de unicode.org, descompactado)
-jinga scripts/gera_unicode.pr /usr/share/unicode vm/ps_unicode_tab.inc
+jinga scripts/gera_unicode.pr /usr/share/unicode libs/ps_unicode_tab.inc
 make pool
 ```
 
@@ -1919,8 +1919,8 @@ O `-o` embute **fonte**, e o executável compila e roda na partida. O JIT atua d
 | `ps_http.h` | 60 | `PSHttpResp` e `ps_http_request` |
 | `ps_mail.c` | 1030 | SMTP, IMAP e MIME sobre socket mais OpenSSL |
 | `ps_mail.h` | 61 | API de mail (o comentário sobre TLS está desatualizado; ver 3.14) |
-| `ps_hash.c` | 468 | SHA-2, HMAC, PBKDF2 e base64 |
-| `ps_hash.h` | 57 | API de hash |
+| `libs/ps_hash.c` | 468 | SHA-2, HMAC, PBKDF2 e base64 |
+| `libs/ps_hash.h` | 57 | API de hash |
 | `ps_regex.c` | 1064 | motor de regex por backtracking |
 | `ps_regex.h` | 61 | API e escopo suportado do regex |
 | `ps_qr.c` | 589 | gerador de QR Code e PNG |
