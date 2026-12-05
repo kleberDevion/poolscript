@@ -1,4 +1,4 @@
-# Gera `teste/casos_robustez.c`: cada método do motor chamado com ARIDADE
+# Gera `teste/ClangFILES/casos_robustez.c`: cada método do motor chamado com ARIDADE
 # errada — argumento a mais, e obrigatório a menos.
 #
 # O contrato não precisa de oráculo — "aridade errada tem que reclamar" é
@@ -13,12 +13,12 @@
 # REGREDIU — método que hoje levanta e passou a aceitar calado. Consertar um
 # método da dívida não muda a saída: fica verde.
 #
-# Rodar:  ./pool teste/geradores/robustez.pr
+# Rodar:  ./pool teste/jingaFILES/robustez.pr
 import os
 import sys
 import json
 
-SAIDA = "teste/casos_robustez.c"
+SAIDA = "teste/ClangFILES/casos_robustez.c"
 TMP = "/tmp/ps_gera_robustez"
 
 # receptores construíveis sem I/O. Lista de pares, não dict: a ORDEM decide a
@@ -211,7 +211,7 @@ if __name__ == "main" {
     meta = json.parse(os.run([sys.executable, "--metadata"], capture=True))
 
     out = ["/*",
-           " * GERADO por teste/geradores/robustez.pr — nao edite na mao.",
+           " * GERADO por teste/jingaFILES/robustez.pr — nao edite na mao.",
            " *",
            " * Aridade errada (argumento a mais, obrigatorio a menos) em cada metodo",
            " * de cada tipo. O caso imprime so o que REGREDIU: metodo que levantava e",

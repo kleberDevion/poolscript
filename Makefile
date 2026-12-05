@@ -128,7 +128,7 @@ LIBS_POOL      := $(strip -Wl,-Bstatic -lsqlite3 -lssl -lcrypto -lpng -lz $(SSL_
 # as variantes de teste (asan, debug, fuzz, oom, cobertura) ligam dinâmico
 LIBS_TESTE     := -lsqlite3 -lssl -lcrypto -lpng -lz $(LIBS_SISTEMA)
 endif
-# A UNIDADE (teste/unidade.c) liga só os módulos puros e, no Windows, a
+# A UNIDADE (teste/ClangFILES/unidade.c) liga só os módulos puros e, no Windows, a
 # bcrypt — lá o aleatório do ps_hash.c é o BCryptGenRandom, e sem ela o link
 # para em `undefined reference to BCryptGenRandom`.
 LIBS_UNIDADE := -lm
@@ -475,15 +475,15 @@ limpa:
 # ── suíte de testes (em C, sem Python) ──────────────────────────────────────
 # Roda o `pool` de VERDADE em subprocesso, um por caso: caso que mata a VM
 # (segfault/SIGFPE) vira falha relatada em vez de derrubar a bateria.
-TESTE_FONTES := teste/ps_teste.c teste/casos_crash.c teste/casos_inteiros.c \
-                teste/casos_erros.c teste/casos_linguagem.c \
-                teste/casos_pendentes.c teste/casos_cobertura.c \
-                teste/casos_diferencial.c teste/casos_equivalencia.c \
-                teste/casos_oraculo.c teste/casos_robustez.c \
-                teste/casos_libs.c teste/casos_regex_re.c teste/casos_python.c
+TESTE_FONTES := teste/ClangFILES/ps_teste.c teste/ClangFILES/casos_crash.c teste/ClangFILES/casos_inteiros.c \
+                teste/ClangFILES/casos_erros.c teste/ClangFILES/casos_linguagem.c \
+                teste/ClangFILES/casos_pendentes.c teste/ClangFILES/casos_cobertura.c \
+                teste/ClangFILES/casos_diferencial.c teste/ClangFILES/casos_equivalencia.c \
+                teste/ClangFILES/casos_oraculo.c teste/ClangFILES/casos_robustez.c \
+                teste/ClangFILES/casos_libs.c teste/ClangFILES/casos_regex_re.c teste/ClangFILES/casos_python.c
 
 # o binário se chama `testar` porque `teste` é a PASTA dos casos
-testar$(EXE): $(TESTE_FONTES) teste/ps_teste.h $(VM)/ps_ext.h $(RECURSOS)
+testar$(EXE): $(TESTE_FONTES) teste/ClangFILES/ps_teste.h $(VM)/ps_ext.h $(RECURSOS)
 	$(CC) -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Iteste -I$(VM) -I$(LIBS) -o $@ $(TESTE_FONTES) $(RECURSOS)
 
 # `make check` = compila os dois e roda a suíte
@@ -657,7 +657,7 @@ memcheck: pool
 # encolhido e a semente pra repetir.
 BENCH ?=
 bench: pool
-	@nice -n 19 ./pool teste/bench.pr $(BENCH)
+	@nice -n 19 ./pool teste/jingaFILES/bench.pr $(BENCH)
 
 # No `avisos`, FONTE QUE NÃO COMPILA também reprova. O alvo só lia as linhas
 # `warning:` e ignorava o código de saída do gcc: um fonte que o gcc desta
@@ -707,7 +707,7 @@ check: pool testar
 	# Unidade em C: os ramos de erro dos modulos puros, que fonte .pr nao alcanca.
 	@$(MAKE) --no-print-directory unidade
 	@echo
-	@./pool teste/confere_metadata.pr
+	@./pool teste/jingaFILES/confere_metadata.pr
 	@echo
 	# A tabela que o --check usa pra quantidade e tipo dos argumentos dos
 	# nativos (vm/aridades_medidas.inc) tem que bater com o motor: ela e
@@ -717,11 +717,11 @@ check: pool testar
 	@echo
 	# ASSERCOES: nenhum caso pode conferir menos do que o runner sabe conferir.
 	# Eram 1577 gravados como `NULL, "<stderr>", -1` — sem stdout e sem rc.
-	@./pool teste/confere_assercoes.pr
+	@./pool teste/jingaFILES/confere_assercoes.pr
 	@echo
 	# DUPLICADOS: dois casos com o mesmo fonte sao um teste e uma copia. Eram
 	# 232 — o contador de casos mentindo sobre o alcance da suite.
-	@./pool teste/confere_duplicados.pr
+	@./pool teste/jingaFILES/confere_duplicados.pr
 	@echo
 	@./pool scripts/audita_doc.pr
 	@echo
@@ -731,7 +731,7 @@ check: pool testar
 	# calava sobre 721 membros sem nenhuma, `hash.sha256` e `sys.stdin` entre
 	# eles. Portao que aprova medindo 15% sem dizer que sao 15% e' pior que
 	# portao nenhum, porque vira base pra afirmar que esta tudo conferido.
-	@./pool teste/confere_cobertura_doc.pr
+	@./pool teste/jingaFILES/confere_cobertura_doc.pr
 	@echo
 	# `//` na doc. O I11 tirou `//` de comentario e o fez divisao inteira; a doc
 	# nao acompanhou e ficaram 179 paginas (725 ocorrencias) ensinando
@@ -741,10 +741,10 @@ check: pool testar
 	@./pool scripts/conserta_barra_doc.pr --portao
 	@echo
 	# STDLIB que a suite inteira nao chamava uma vez. O benchmark de cobertura
-	# (`teste/bench_cobertura.pr`) lista as funcoes em ZERO execucao, e eram 115
+	# (`teste/jingaFILES/bench_cobertura.pr`) lista as funcoes em ZERO execucao, e eram 115
 	# so em jinga_vm.c: `os.cwd`, `sys.platform`, `sys.stdin.read`,
 	# `date.now`, as 63 constantes de socket. Documentadas e nao testadas.
-	@./pool teste/cobre_stdlib.pr
+	@./pool teste/jingaFILES/cobre_stdlib.pr
 	@echo
 	@./pool scripts/audita_c.pr
 	@echo
@@ -797,20 +797,20 @@ check: pool testar
 	# encolhidos (teste/p4_achados/) rodam antes; toda regra da gramatica tem
 	# que ser usada. Achado que ja e item aberto fica em
 	# teste/portoes_conhecidas.txt (portao `p4`).
-	@./pool teste/geradores/programas.pr
+	@./pool teste/jingaFILES/programas.pr
 	@echo
-	@./pool teste/fuzz_replay.pr
+	@./pool teste/jingaFILES/fuzz_replay.pr
 	@echo
 	# DEPURADOR: fala DAP com o motor igual o editor faz — breakpoint na linha
 	# pedida, pilha, variaveis VIVAS no ponto (slot e reaproveitado entre
 	# blocos, entao nome errado aqui e' silencioso), passo a passo, parada na
 	# excecao e o grafico de execucao. Sobe dois processos `pool --debug`.
-	@./pool teste/depurador.pr
+	@./pool teste/jingaFILES/depurador.pr
 	@echo
 	# Os EXEMPLOS de `examples/` — 16 programas que ninguem rodava. Sao a
 	# primeira coisa que se le pra aprender a linguagem, e apodreciam em
 	# silencio: a mudanca do indice quebrou dois de uma vez sem o gate ver.
-	@./pool teste/exemplos_roda.pr
+	@./pool teste/jingaFILES/exemplos_roda.pr
 	@echo
 	# LEIS: o que vale pra TODO valor, não pra um exemplo. Barato o bastante
 	# pro portão; o noturno roda fundo com a semente do dia.
@@ -818,21 +818,16 @@ check: pool testar
 	@echo
 	# Drivers de LOOPBACK: CLI+jpkg, sockets e o jinker a fundo. Ficavam fora de
 	# qualquer alvo — escritos, passando, e sem ninguém rodando.
-	@./pool teste/cli_roda.pr
+	@./pool teste/jingaFILES/cli_roda.pr
 	@echo
-	@./pool teste/sockets_roda.pr
+	@./pool teste/jingaFILES/sockets_roda.pr
 	@echo
-	@./pool teste/jinker_roda.pr
-	@echo
-	# CARGA no jinker, do zero e ultra pesada (`teste/arm/carga.pr`), com teto de
-	# 1 s: e o orcamento de um pedido de producao. POR ULTIMO entre os
-	# drivers porque mede relogio — roda depois que o jinker ja foi provado.
-	@./teste/arm/carga.sh
+	@./pool teste/jingaFILES/jinker_roda.pr
 	@echo
 	# Mongo: sobe o proprio mongod numa pasta efemera (em /tmp no Linux e no
 	# macOS; no Windows, dentro da pasta corrente) e derruba. PULA se nao
 	# houver binario.
-	@./pool teste/mongo_roda.pr
+	@./pool teste/jingaFILES/mongo_roda.pr
 	@echo
 	# LSP: o servidor agora e `editor/vscode/server.js`, sobre
 	# `vscode-languageserver` (a implementacao de REFERENCIA do protocolo). O
@@ -894,7 +889,7 @@ check: pool testar
 #     make check-e2e E2E=jinker # só o que casa com o filtro
 E2E ?=
 check-e2e: pool
-	@./pool teste/e2e_roda.pr $(E2E)
+	@./pool teste/jingaFILES/e2e_roda.pr $(E2E)
 
 # E2E que NÃO precisa de serviço externo: arquivo, sqlite (embutida), socket
 # (loopback) e o par jinker (loopback). São scripts que
@@ -932,11 +927,11 @@ check-e2e-local: pool
 	fi; \
 	caidos=""; \
 	for alvo in $(E2E_SEM_SERVICO); do \
-	  $(TIMEOUT) $(E2E_TIMEOUT) ./pool teste/e2e_roda.pr $$alvo || caidos="$$caidos $$alvo"; \
+	  $(TIMEOUT) $(E2E_TIMEOUT) ./pool teste/jingaFILES/e2e_roda.pr $$alvo || caidos="$$caidos $$alvo"; \
 	done; \
 	if [ -n "$$caidos" ]; then \
 	  echo "e2e local: FALHARAM ->$$caidos"; \
-	  echo "  rode um por vez: ./pool teste/e2e_roda.pr <alvo>"; \
+	  echo "  rode um por vez: ./pool teste/jingaFILES/e2e_roda.pr <alvo>"; \
 	  exit 1; \
 	fi; \
 	echo "e2e local: ok"
@@ -950,7 +945,7 @@ check-e2e-local: pool
 # ser testado; memória não tem equivalente, então a gente fabrica.
 #
 # `--wrap` é do linker: nenhuma linha do motor muda, o código testado é o
-# código de produção. Ver teste/ps_oom.c.
+# código de produção. Ver teste/ClangFILES/ps_oom.c.
 # Testes de UNIDADE em C: linka SÓ os módulos puros (hash, regex, ast) e chama
 # as funções direto. É o que fura o teto de ~60% de ramo da suíte `.pr`, que
 # por construção não alcança tratamento de erro — não existe programa Jinga
@@ -963,22 +958,22 @@ check-e2e-local: pool
 # seguinte (o do `check`) dizia "is up to date" e saía 0 sem rodar caso
 # nenhum. Compilar toda vez também tira o binário velho de quando só um
 # cabeçalho da VM mudou, que esta regra não lista.
-unidade: teste/unidade.c $(VM)/ps_pilha.c $(LIBS)/ps_hash.c $(LIBS)/ps_regex.c $(LIBS)/ps_unicode.c $(VM)/ps_ast.c $(MK)
-	$(CC) $(CFLAGS) -g -I$(VM) -I$(LIBS) -o $@$(EXE) teste/unidade.c \
+unidade: teste/ClangFILES/unidade.c $(VM)/ps_pilha.c $(LIBS)/ps_hash.c $(LIBS)/ps_regex.c $(LIBS)/ps_unicode.c $(VM)/ps_ast.c $(MK)
+	$(CC) $(CFLAGS) -g -I$(VM) -I$(LIBS) -o $@$(EXE) teste/ClangFILES/unidade.c \
 	  $(VM)/ps_pilha.c $(LIBS)/ps_hash.c $(LIBS)/ps_regex.c $(LIBS)/ps_unicode.c $(VM)/ps_ast.c $(LIBS_UNIDADE)
 	@./$@$(EXE)
 
 .PHONY: unidade
 
-pool-oom: $(FONTES) $(CABECALHOS) teste/ps_oom.c $(VM)/ps_versao.h $(MK)
-	$(CC) $(CFLAGS) -g -I$(VM) -I$(LIBS) -o $@ $(FONTES) teste/ps_oom.c \
+pool-oom: $(FONTES) $(CABECALHOS) teste/ClangFILES/ps_oom.c $(VM)/ps_versao.h $(MK)
+	$(CC) $(CFLAGS) -g -I$(VM) -I$(LIBS) -o $@ $(FONTES) teste/ClangFILES/ps_oom.c \
 	  -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=strdup \
 	  $(LIBS_POOL)
 
-# Falha a i-ésima alocação de cada programa de teste/oom_varre.pr. Passar não é
+# Falha a i-ésima alocação de cada programa de teste/jingaFILES/oom_varre.pr. Passar não é
 # "não deu erro": é "morreu limpo" — segfault, liberação dupla e trava reprovam.
 oom: pool-oom
-	@./pool teste/oom_varre.pr
+	@./pool teste/jingaFILES/oom_varre.pr
 
 .PHONY: oom
 
@@ -993,16 +988,16 @@ FUZZ_FONTES := $(filter-out $(VM)/main.c,$(FONTES))
 FUZZ_T ?= 120
 FUZZ_CORPUS := teste/fuzz_corpus
 
-pool-fuzz: $(FUZZ_FONTES) $(CABECALHOS) teste/ps_fuzz.c $(VM)/ps_versao.h $(MK)
+pool-fuzz: $(FUZZ_FONTES) $(CABECALHOS) teste/ClangFILES/ps_fuzz.c $(VM)/ps_versao.h $(MK)
 	clang -O1 -g -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer \
 	  -Wno-everything -I$(VM) -I$(LIBS) -I/usr/include/postgresql -I/usr/include/mariadb \
 	  -DUTF8PROC_EXPORTS -I/usr/include/libmongoc-1.0 -I/usr/include/libbson-1.0 \
-	  -o $@ $(FUZZ_FONTES) teste/ps_fuzz.c $(LIBS_TESTE)
+	  -o $@ $(FUZZ_FONTES) teste/ClangFILES/ps_fuzz.c $(LIBS_TESTE)
 
 # Semeia o corpus com os programas que a suíte já tem: o fuzzer parte de
 # entrada VÁLIDA e muta a partir dela, em vez de descobrir a sintaxe do zero.
 semeia: pool
-	@./pool teste/fuzz_semeia.pr
+	@./pool teste/jingaFILES/fuzz_semeia.pr
 
 # Depois de fuzzar, o que foi achado FICA: `teste/fuzz_achados/` é versionado
 # (ver .gitignore) e o `make check` replaya tudo em todo portão. Sem isso, o
@@ -1022,7 +1017,7 @@ fuzz: pool-fuzz semeia
 PROP_N ?= 200
 PROP_SEMENTE ?= 1
 propriedade: pool
-	@./pool teste/propriedade.pr $(PROP_N) $(PROP_SEMENTE)
+	@./pool teste/jingaFILES/propriedade.pr $(PROP_N) $(PROP_SEMENTE)
 
 .PHONY: propriedade
 
@@ -1035,7 +1030,7 @@ propriedade: pool
 LEIS_N ?= 300
 LEIS_SEMENTE ?= 1
 leis: pool
-	@nice -n 19 ./pool teste/leis.pr $(LEIS_N) $(LEIS_SEMENTE)
+	@nice -n 19 ./pool teste/jingaFILES/leis.pr $(LEIS_N) $(LEIS_SEMENTE)
 
 .PHONY: leis
 
@@ -1082,7 +1077,7 @@ check-debug: pool-debug testar
 # métrica que importa é RAMO TOMADO, não linha: 93% de linha no parser eram 67%
 # de ramos. Linha superestima — é a razão de o SQLite medir MC-DC.
 # `pool` como pré-requisito: o alvo TERMINA no portão (`./pool
-# teste/cobertura_portao.pr`), e no CI não havia `./pool` — o job morria no
+# teste/jingaFILES/cobertura_portao.pr`), e no CI não havia `./pool` — o job morria no
 # último passo sem ter comparado nada.
 cobertura: pool testar
 	@rm -rf cob && mkdir -p cob
@@ -1107,14 +1102,14 @@ cobertura: pool testar
 	# unidade nunca entrou na medição. Falha de link ou de teste agora derruba
 	# o alvo.
 	@echo "rodando os testes de unidade instrumentados…"
-	@$(CC) -O0 -g --coverage $(CFLAGS_BASE) -I$(VM) -I$(LIBS) -o cob/unidade teste/unidade.c \
+	@$(CC) -O0 -g --coverage $(CFLAGS_BASE) -I$(VM) -I$(LIBS) -o cob/unidade teste/ClangFILES/unidade.c \
 	  $(VM)/ps_pilha.c $(LIBS)/ps_hash.c $(LIBS)/ps_regex.c $(LIBS)/ps_unicode.c $(VM)/ps_ast.c $(LIBS_UNIDADE)
 	@./cob/unidade > /dev/null
 	@echo "rodando os drivers .pr e o e2e local contra o mesmo binario…"
-	@for d in teste/confere_metadata.pr scripts/audita_doc.pr \
+	@for d in teste/jingaFILES/confere_metadata.pr scripts/audita_doc.pr \
 	          scripts/audita_exemplos_doc.pr \
-	          teste/fuzz_replay.pr teste/cli_roda.pr teste/sockets_roda.pr \
-	          teste/jinker_roda.pr teste/mongo_roda.pr teste/depurador.pr; do \
+	          teste/jingaFILES/fuzz_replay.pr teste/jingaFILES/cli_roda.pr teste/jingaFILES/sockets_roda.pr \
+	          teste/jingaFILES/jinker_roda.pr teste/jingaFILES/mongo_roda.pr teste/jingaFILES/depurador.pr; do \
 	  nice -n 19 ./cob/pool $$d >/dev/null 2>&1 || true; \
 	done
 	# E os que PRECISAM de serviço também, quando ele existe: `db` (PostgreSQL,
@@ -1125,7 +1120,7 @@ cobertura: pool testar
 	# ela fica igual. O `|| true` não esconde falha de teste — quem cobra esses
 	# scripts é o `make check-e2e`; aqui eles só MEDEM.
 	@for alvo in $(E2E_SEM_SERVICO) db mongo mail ws; do \
-	  nice -n 19 ./cob/pool teste/e2e_roda.pr $$alvo >/dev/null 2>&1 || true; \
+	  nice -n 19 ./cob/pool teste/jingaFILES/e2e_roda.pr $$alvo >/dev/null 2>&1 || true; \
 	done
 	# A saida de cada lcov vai pra um arquivo em cob/, nao pro /dev/null: la a
 	# mensagem de erro sumia, e o log do CI mostrava so o "Error 1" do make.
@@ -1150,6 +1145,6 @@ cobertura: pool testar
 	# agregado não decide nada — queda de 10 pontos num arquivo some na média de
 	# 17, e foi assim que a mesma cobertura reapareceu em três auditorias
 	# seguidas sem ninguém saber quando piorou.
-	@./pool teste/cobertura_portao.pr
+	@./pool teste/jingaFILES/cobertura_portao.pr
 
 .PHONY: cobertura

@@ -11,12 +11,12 @@
 # divergente é RELATADA e fica de fora — teste não nasce verde escondendo
 # defeito. Sai com código 1 se houver divergente.
 #
-# Rodar:  ./pool teste/geradores/equivalencia.pr
+# Rodar:  ./pool teste/jingaFILES/equivalencia.pr
 import os
 import sys
 import para_chaves
 
-SAIDA = "teste/casos_equivalencia.c"
+SAIDA = "teste/ClangFILES/casos_equivalencia.c"
 TMP = "/tmp/ps_equiv"
 
 fam = []
@@ -314,7 +314,7 @@ if __name__ == "main" {
       " * interessa o que o Python faria. Foi assim que apareceu o bug de bloco `:`",
       " * dentro de bloco `{}`: cada peça passava sozinha, a combinação é que quebrava.",
       " *",
-      " * GERADO. Para adicionar uma família, edite teste/geradores/equivalencia.pr",
+      " * GERADO. Para adicionar uma família, edite teste/jingaFILES/equivalencia.pr",
       " * e rode o gerador de novo — não edite este arquivo.",
       " */",
       "#include \"ps_teste.h\"", "", "const Caso CASOS_EQUIVALENCIA[] = {"]
