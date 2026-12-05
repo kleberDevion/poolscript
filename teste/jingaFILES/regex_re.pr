@@ -1,4 +1,4 @@
-# Gera `teste/casos_regex_re.c`: cada caso é uma chamada do módulo `regex`
+# Gera `teste/ClangFILES/casos_regex_re.c`: cada caso é uma chamada do módulo `regex`
 # rodada no ./pool, com o resultado que ela dá hoje.
 #
 # O `re` do Python é o ORÁCULO. O `regex` da Jinga segue o `re` (os nomes, a
@@ -18,13 +18,13 @@
 # No JSON, `<BS>` é uma barra (onde o editor trocaria a barra, o `u` e quatro
 # dígitos pelo caractere) e `<<U160>>` é o caractere de código 160.
 #
-# Rodar:  ./pool teste/geradores/regex_re.pr
+# Rodar:  ./pool teste/jingaFILES/regex_re.pr
 import os
 import sys
 import json
 import regex
 
-str SAIDA = "teste/casos_regex_re.c"
+str SAIDA = "teste/ClangFILES/casos_regex_re.c"
 str DADOS = "teste/geradores/regex_re.json"
 str TMP = "/tmp/ps_regex_re"
 str SENT = "<<|>>"
@@ -229,7 +229,7 @@ if __name__ == "main" {
     }
 
     # ── o arquivo C ───────────────────────────────────────────────────────
-    list out = ["/*", " * GERADO por teste/geradores/regex_re.pr — nao edite na mao.",
+    list out = ["/*", " * GERADO por teste/jingaFILES/regex_re.pr — nao edite na mao.",
                 " *",
                 " * Cada caso e uma chamada do modulo `regex` rodada no ./pool, com o que a",
                 " * linguagem da hoje. O oraculo na geracao foi o `re` do " + versao + ": caso",

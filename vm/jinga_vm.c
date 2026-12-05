@@ -17308,7 +17308,7 @@ static void sk_aplica_timeout(PSSocket *s)
 #define SK_ERRNO(vm, quem, e) do { \
     (void)(quem); \
     if ((e) == EAGAIN || (e) == EWOULDBLOCK || (e) == EINPROGRESS || (e) == ETIMEDOUT) \
-        MERRO(vm, "RuntimeError", "timed out"); \
+        MERRO(vm, "TimeoutError", "timed out"); \
     MERRO(vm, "RuntimeError", "[Errno %d] %s", (e), strerror(e)); \
 } while (0)
 

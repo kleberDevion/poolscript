@@ -33,12 +33,12 @@ import bytes
 # Uma regra só pra desfazer o escape de C (bytes, pela regra do C11): a do
 # gerador do diferencial. A cópia que morava aqui era a mesma e errava junto
 # (`\?` e o octal).
-from "../teste/geradores/diferencial.pr" import des_c
+from "../teste/jingaFILES/diferencial.pr" import des_c
 
-ARQS = ["teste/casos_diferencial.c", "teste/casos_linguagem.c",
-        "teste/casos_erros.c", "teste/casos_crash.c",
-        "teste/casos_pendentes.c", "teste/casos_cobertura.c",
-        "teste/casos_libs.c", "teste/casos_inteiros.c"]
+ARQS = ["teste/ClangFILES/casos_diferencial.c", "teste/ClangFILES/casos_linguagem.c",
+        "teste/ClangFILES/casos_erros.c", "teste/ClangFILES/casos_crash.c",
+        "teste/ClangFILES/casos_pendentes.c", "teste/ClangFILES/casos_cobertura.c",
+        "teste/ClangFILES/casos_libs.c", "teste/ClangFILES/casos_inteiros.c"]
 
 TMP = "/tmp/ps_fortalece"
 
