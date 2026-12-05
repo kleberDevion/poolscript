@@ -1,0 +1,117 @@
+# Cliente: bate no jinker que `jinker_srv.pr` subiu. Exercita a lib `request`,
+# o tipo `Response` (12 membros) e, do outro lado, o `RequestProxy` (11).
+import os
+import request
+
+U = "http://127.0.0.1:28840"
+
+# Os arquivos que os dois lados trocam ficam na pasta de trabalho do servidor:
+# o MESMO nome do `PASTA` do jinker_srv.pr, relativo à pasta corrente — o
+# `teste/e2e_roda.pr` sobe os dois da raiz do repositório. O servidor a recria
+# VAZIA ao subir, então o que se lê aqui foi gravado NESTA rodada. Ao parar, no
+# Linux e no macOS, ele a apaga; no Windows ela sobra até a subida seguinte (ver
+# o fim do jinker_srv.pr). Era /tmp, e no Windows o motor é nativo:
+# "/tmp/x" é "<disco>:\tmp\x", na raiz do disco, fora do checkout — pasta que
+# só existia porque o `os.mkdir` do servidor a criava de carona.
+PASTA = "ps_e2e_jinker"
+
+r = request.get(U + "/oi")
+post("status_code ->", r.status_code)
+post("ok ->", r.ok)
+post("text ->", r.text)
+post("content ->", r.content)
+post("size ->", r.size)
+# content_type(esperado) AFIRMA o tipo e devolve a resposta pra encadear
+post("content_type ->", type(r.content_type("text/plain")))
+post("decode ->", r.decode())
+
+j = request.get(U + "/json")
+post("get_json ->", j.get_json())
+post("get(chave) ->", j.get("a"))
+post("json ->", j.json())
+
+# ── POST com corpo JSON: RequestProxy.get_json do outro lado ────────────────
+e = request.post(U + "/eco", body={"x": 42})
+post("eco ->", e.get_json())
+
+# ── path_param ──────────────────────────────────────────────────────────────
+post("path_param ->", request.get(U + "/param/ana").text)
+
+# ── header ──────────────────────────────────────────────────────────────────
+h = request.get(U + "/hdr", headers={"X-Teste": "valor"})
+post("header ->", h.get_json())
+
+# ── cada verbo chega como o método certo ────────────────────────────────────
+post("GET ->", request.get(U + "/metodo").text)
+post("POST ->", request.post(U + "/metodo").text)
+post("PUT ->", request.put(U + "/metodo").text)
+post("DELETE ->", request.delete(U + "/metodo").text)
+
+# ── HEAD: mesmos headers, sem corpo ─────────────────────────────────────────
+hd = request.head(U + "/oi")
+post("HEAD status ->", hd.status_code, "corpo vazio ->", len(hd.text) == 0)
+
+# ── JinkerResponse: status + header + json encadeados ───────────────────────
+s = request.get(U + "/status")
+post("status 418 ->", s.status_code, s.get_json())
+post("header da resposta ->", s.headers["X-Bule"])
+
+# ── formas de retorno que a rota converte sozinha ───────────────────────────
+t = request.get(U + "/tupla")
+post("tupla (corpo, status) ->", t.status_code, t.get_json())
+post("Null -> 204 ->", request.get(U + "/vazio").status_code)
+post("send ->", request.get(U + "/send").text)
+post("jsonify ->", request.get(U + "/jsonify").get_json())
+
+# ── rota inexistente ────────────────────────────────────────────────────────
+post("404 ->", request.get(U + "/nao-existe").status_code)
+
+# ── middleware: barra sem a chave, libera com ela ───────────────────────────
+post("middleware barra ->", request.get(U + "/protegida").status_code)
+ok = request.get(U + "/protegida", headers={"X-Chave": "abre"})
+post("middleware libera ->", ok.status_code, ok.get_json())
+
+# ── CorsConfig: options/origins/permiser ────────────────────────────────────
+post("cors ->", request.get(U + "/cors-info").get_json())
+
+# ── static_folder: arquivo servido da pasta, sem rota declarada ─────────────
+est = request.get(U + "/pagina.txt")
+post("static ->", est.status_code, est.text)
+
+# ── Response.filename: vem do Content-Disposition ───────────────────────────
+b = request.get(U + "/baixar")
+post("filename ->", b.filename, "| corpo ->", b.text.strip())
+
+# ── upload: PoolFileUpload atravessando de verdade ──────────────────────────
+alvo = PASTA + "/ps_e2e_envio.txt"
+using open(alvo, "w") as arq {
+    arq.write("conteudo enviado")
+}
+
+u = request.post(U + "/upload", file={"arq": alvo})
+post("upload ->", u.get_json())
+post("salvou no servidor ->", open(PASTA + "/ps_upload_recebido.txt").read())
+
+Object un = request.post(U + "/upload_nul", file={"arq": alvo})
+str erro_nul = un.get_json()["erro"]
+if not erro_nul.startswith("o destino tem o byte nulo \\x00 na posicao ") or os.exists(PASTA + "/ps_upload_nul") {
+    raise "PoolFileUpload.save com o byte nulo nao foi recusado: " + erro_nul
+}
+post("upload com o byte nulo -> recusado")
+
+str erro_ruim = request.post(U + "/upload_ruim", file={"arq": alvo}).get_json()["erro"]
+if erro_ruim != "OSError" {
+    raise "PoolFileUpload.save num destino impossivel nao deu o erro do sistema: " + erro_ruim
+}
+post("upload num destino impossivel -> erro do sistema")
+
+str erro_cheio = request.post(U + "/upload_cheio", file={"arq": alvo}).get_json()["erro"]
+if erro_cheio != "OSError" and erro_cheio != "sem /dev/full" {
+    raise "PoolFileUpload.save com o disco cheio nao deu erro: " + erro_cheio
+}
+post("upload com o disco cheio ->", erro_cheio)
+
+m = request.post(U + "/uploads", file={"fotos": {"name": alvo}})
+post("files(campo) ->", m.get_json())
+
+post("fim")
