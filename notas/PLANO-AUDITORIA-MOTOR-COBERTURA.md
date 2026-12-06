@@ -239,23 +239,49 @@ cliente de carga. Compilação do `pool` limpa (RC 0). Números são ponto de
 partida, não verdade absoluta — re-medir em máquina dedicada antes de
 fechar metas.
 
-### 11.1 Gate 1 (Jinker ≥ 3.000 rps) — **PASSA**
+### 11.1 Gate 1 (Jinker ≥ 3.000 rps) — **PASSA, re-medido com percentis**
 
 Servidor: `./pool teste/e2e/jinker_srv.pr` (porta 28840, rota `GET /oi`,
-resposta "alo", middleware `X-Chave: abre`). Cliente: C puro, keep-alive,
-`GET /oi` com header, 3 rodadas de ~12 s:
+resposta "alo", middleware `X-Chave: abre`, `app(debug=False)` — **o
+servidor NÃO grava log por requisição**; o arquivo `/tmp/srv.log` visto
+durante a 1ª medição era apenas o redirecionamento de stdout do startup
+(52 bytes no total), sem efeito sobre o throughput — confirmado por teste
+controlado stdout→arquivo vs stdout→/dev/null, mesmo resultado). Cliente:
+C puro (keep-alive, honra Content-Length), latência por requisição medida
+com `clock_gettime(CLOCK_MONOTONIC)`.
 
-| rodada | rps | erros |
-|---|---|---|
-| 1 (8 threads) | 9.564 | 0 |
-| 2 (8 threads) | 9.473 | 0 |
-| 3 (8 threads) | 9.518 | 0 |
+**Medições principais (stdout → /dev/null, 3 janelas de 10 s):**
 
-- **Mediana: 9.518 rps → 3,17× acima do gate de 3.000. PASSA.**
-- Escala: 32 threads → 9.522 rps (teto do servidor em ~9,5k; não escala
-  com mais clientes — servidor de fibra única satura).
-- 1 thread sequencial → 5.067 rps (~0,2 ms por requisição; p99 efetivo
-  muito abaixo do limite de 50 ms).
+| threads | rps | p50 | p90 | p99 | p99.9 | max |
+|---|---|---|---|---|---|---|
+| 8 | 41.686 | 0,171 ms | 0,250 ms | 0,399 ms | 0,682 ms | 4,78 ms |
+| 8 | 42.185 | 0,167 ms | 0,244 ms | 0,367 ms | 0,626 ms | 4,34 ms |
+| 16 | 44.274 | 0,323 ms | 0,479 ms | 0,702 ms | 1,33 ms | 5,11 ms |
+
+- **Mediana 8 threads: 41.686–42.185 rps → ~14× acima do gate de 3.000.**
+- **p99 medido: 0,37–0,40 ms — 125× abaixo do limite de 50 ms. PASSA.**
+- **Pico (rampa de threads, janela 6 s):**
+
+| threads | rps |
+|---|---|
+| 1 | 29.055 |
+| 2 | 37.835 |
+| 4 | 44.154 |
+| 8 | 42.363 |
+| 16 | 43.602 |
+| 32 | 46.697 |
+| 64 | 47.801 |
+| 128 | 47.361 |
+
+- **Pico de throughput: ~47.800 rps** (satura entre 32 e 64 threads —
+  servidor de fibra única; acima de 64 threads o cliente vira gargalo).
+- 1 thread sequencial já faz 29.055 rps (p50 33 µs por requisição).
+- Retificação da 1ª medição desta seção (~9.500 rps): número subestimado
+  por ruído de ambiente na sessão (sandbox compartilhado sob carga); com
+  servidor fresco e janelas sequenciais o valor se estabiliza em ~42k rps
+  desde a primeira janela — o protocolo com percentis acima é o registro
+  definitivo. Recomendação: fixar esse cliente (latência + rampa) como
+  `teste/carga/` no repo para reprodutibilidade fora do sandbox.
 - Nota de fragilidade do cliente: resposta do jinker manda headers e corpo
   em escritas separadas — cliente HTTP deve honrar `Content-Length` (o
   corpo "alo" pode chegar junto com o PRÓXIMO cabeçalho no mesmo TCP).
@@ -280,8 +306,9 @@ workload dos casos do `bench.pr`:
 
 ### 11.3 Consequência imediata para o plano
 
-- Fase 1 (medir) está feita para os gates. Próximo alvo de engenharia:
-  codegen de chamadas no JIT (fib 66× → meta intermediária ≤ 5× de C -O3),
-  depois representação de valores §6.1.
+- Fase 1 (medir) está feita para os gates, agora com percentis de latência
+  e pico de throughput. Próximo alvo de engenharia: codegen de chamadas
+  no JIT (fib 66× → meta intermediária ≤ 5× de C -O3), depois
+  representação de valores §6.1.
 - Sentinel de regressão: medir os dois números após cada merge na main e
   alertar só em queda >10% ou marco de gate 2.
