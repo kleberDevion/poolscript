@@ -1,0 +1,184 @@
+# Plano de auditoria profunda do motor — cobertura e performance
+
+Data: 2026-12-06. Base: `main` pós-merge da PR #11 (restauração de
+`scripts/ci_anota.sh` + `build_bundle.sh`).
+
+## 1. Por que este documento
+
+A suíte está verde (10.403 casos ×2, portões P1–P4, e2e local), mas verde
+não significa auditado. Este plano define como auditar o motor a fundo e
+usar cobertura de teste como instrumento da otimização — com a ambição
+declarada: **deixar o compilador/VM tão otimizado quanto um compilador Rust**.
+
+A antiga régua histórica (notas/AUDITORIA-ENGENHARIA.md §9) sumiu na
+limpeza do commit 7d16592528; as metas sobreviveram copiadas no dicionário
+META de `teste/jingaFILES/cobertura_portao.pr` — são a referência inicial.
+
+## 2. Estado da casa (baseline de 2026-12-06)
+
+- Suíte C: 10.403 casos, nativo + JIT=0, OK. ASan/UBSan/LSan limpos.
+- 2 UB conhecidos em `vm/jinga_vm.c`: `:1542` (memcpy com len 0 de ponteiro
+  que pode ser NULL) e `:16172` (`nova_string` com buffer NULL). Passam no
+  sanitizer por sorte de alinhamento, não por garantia. Alvo #1 da
+  auditoria — viram reprodutor mínimo na suíte C, não waiver.
+- 24 avisos de `gcc -fanalyzer` mapeados como falsos positivos (posse via
+  struct; labels gcc 12). Waivers em `ANALISA_ACEITOS` (agora `libdb.c:`),
+  nunca silêncio.
+- `jinga_vm.c` tem ~33.4k linhas e OOMa o cc1 com -fanalyzer acima de
+  ~2.6 GB de heap — o arquivo-god é ele mesmo o objeto central da auditoria
+  (ver §5.4).
+
+## 3. Infra de medição que o repo JÁ tem (não reinventar)
+
+- `make cobertura` → binário instrumentado em `cob/pool` (gcov/lcov,
+  `-O0 -g --coverage -fprofile-update=atomic`), termina no portão
+  `teste/jingaFILES/cobertura_portao.pr`.
+- Catraca: `BASE = teste/cobertura_base.txt` — **ainda não existe no
+  repo**. O primeiro `make cobertura` reprova por inexistência. Adotar com
+  `./pool teste/jingaFILES/cobertura_portao.pr --grava` (grava piso E meta;
+  cair abaixo depois reprova com o nome do arquivo). Baixar número na mão
+  é desligar o portão.
+- META (régua da migração, dentro do próprio script), formato linha%/ramo%:
+  jinga_vm.c 82.0/53.4 · libdb.c 71.5/48.9 · libjinker.c 74.0/52.1 ·
+  libmongo.c 81.7/40.8 · ps_pkg.c 61.2/41.8 · libhttp.c 80.5/64.2 ·
+  libhash.c 95.4/76.9 · libregex.c 85.3/64.9 · main.c 70.8/52.6 ·
+  libqr.c 90.7/69.0 · ps_compiler.c 93.3/72.5 · ps_parser.c 93.6/67.1 ·
+  ps_lexer.c 75.6/67.5.
+- FOLGA = 1.5 p.p. — oscilação de compilador não vira alarme falso.
+- Portões complementares: `make analisa` (fanalyzer), `make avisos`,
+  `make oom` (falha de alocação), `make fuzz` + `fuzz_replay`,
+  `make leis` (24.900 casos), `make propriedade`, `programas.pr` (gerador
+  diferencial, 2000 programas), `bench.pr --portao`.
+- Portões que NASCERAM de dívida real (precedente a seguir): libmongo.c em
+  0% → `mongo_roda.pr`; libmail.c em 0.6% → `mail_local.pr` +
+  `teste/e2e/mail_local.pr`. Portão que nasce de buraco medido, não de
+  achismo.
+
+## 4. Como ler este plano
+
+Cobertura aqui é meio, não fim. Cada buraco de ramo mapeado vira:
+(a) teste novo, (b) código morto deletado, ou (c) waiver documentado.
+Toda mudança de performance é medida com `bench.pr --portao` ANTES e
+DEPOIS — a catraca já existe e trava regressão no CI.
+
+## 5. Auditoria por camadas (ordem = dependência)
+
+### 5.1 Lexer (ps_lexer.c) — régua 75.6/67.5
+- Tokens nunca emitidos pela suíte: cruzar tabela de tokens × casos.
+- Fuzz direcionado: utf8 quebrado no meio de token, CRLF, BOM, EOF em cada
+  ponto do loop de leitura.
+- É o alimentador de tudo — cobertura dele é a mais barata do plano.
+
+### 5.2 Parser + AST (ps_parser.c, ps_ast.c) — régua 93.6/67.1
+- 67% de ramo é a segunda maior dívida da régua antiga.
+- Gramática já tem `confere_gramatica`; o gap é caminho de ERRO: corpus de
+  programas quase-válidos (deletar 1 token de programas do gerador) com
+  diagnóstico estável.
+- ps_ast.c: casar alloc/free por arena com o ASan do `check-asan`.
+
+### 5.3 Compilador bytecode (ps_compiler.c) — régua 93.3/72.5
+- Já é o mais coberto. Auditoria aqui é de INVARIANTE: constant folding e
+  padrões (bench compara contra Python), e bytecode linear conferível
+  (verificador, se ainda não existir).
+- Onde o compilador gera código ruim é tema do §6, não de teste.
+
+### 5.4 VM (jinga_vm.c, ~33.4k linhas) — régua 82.0/53.4
+Antes de cobrir, FATIAR para medir:
+1. Superfície: ~547 nativos medidos em `vm/aridades_medidas.inc` — é a
+   fonte da verdade do que a VM expõe.
+2. Calor: o `.info` do lcov tem SF absoluto — produzir relatório top-20 de
+   regiões mortas por faixa de linha (provável: drivers db/mongo/mail,
+   jinker, QR, GMP).
+3. Cruzar com drivers existentes: se o make check já cobre com serviço no
+   CI (mongo_roda, mail_local), contar como coberto; se não, escrever driver
+   — seguindo o precedente do §3.
+4. Os 2 UB (:1542, :16172) entram como casos de suíte C diretos.
+5. Decisão estrutural registrada: split do arquivo em módulos de compilação
+   separados destrava -fanalyzer (OOM >2.6 GB) e cobertura granular. Fora
+   do escopo de execução deste plano, mas é o desbloqueio maior.
+
+### 5.5 JIT x64
+- Bench hoje: 1.14×. Auditoria: inventário de opcodes/padrões com código
+  nativo vs fallback (contador sob flag de debug existente, check-debug).
+- Critério: nenhum hot loop da suíte pode cair em fallback por opcode não
+  implementado; onde cair, ou implementa ou documenta.
+
+### 5.6 Libs (libdb, libhttp, libmail, libmongo, libqr, libregex, libhash,
+###     libjinker, tbunicode)
+- Cada uma tem portão nascido da dívida (§3). Auditoria = SUBIR a régua:
+  ramo ≥ 80% em libdb/libhttp/libmail (hoje 48.9/64.2/~desconhecido),
+  mantendo drivers com serviço real no CI.
+- libregex.c e libqr.c são algoritmos puros — propriedade + fuzz já rodam;
+  a dívida restante é ramo de erro (injeção deliberada).
+
+## 6. "Tão otimizado quanto Rust" — o que significa em engenharia
+
+Rust vence por backend LLVM + posse estática. Uma VM de bytecode não vira
+rustc da noite pro dia, mas os ganhos que Rust tira do LLVM são os mesmos
+que um JIT moderno tira em tempo de execução. Eixo por ROI:
+
+1. **Representação de valores.** Medir a atual. NaN-boxing 64-bit (dobro +
+   payload) corta alocação e teste de tipo no dispatch. Critério: microbench
+   de dispatch + memória do `bench.pr --portao`.
+2. **Alocação.** Arena/bump para strings curtas e frames; `make oom` já é a
+   malha de falha — a auditoria diz onde o motor aloca sem caminho de
+   liberação (LSan é a rede).
+3. **Inline caches** nos sites de dispatch (547 nativos → cache de aridade
+   por site de chamada na interpretada; o JIT x64 já especializa).
+4. **Superinstruções** para padrões quentes medidos pelo próprio perfil
+   (hot path do dispatch no lcov = candidato).
+5. **Não copiar do Rust**: borrow checker (irrelevante sem tipagem estática)
+   e monomorfização (o JIT já especializa em runtime). O norte é: zero
+   alocação no caminho quente, dispatch de custo constante, e codegen
+   x64 para os 20% de opcode que executam 80% do tempo.
+
+Cada item: medida antes → hipótese → mudança → medida depois, com a
+catraca `bench --portao` travando regressão.
+
+## 7. Metas quantitativas (entram na catraca após a auditoria)
+
+- **Fase 1 — medir**: adotar `cobertura_base.txt` via `--grava`; relatório
+  de calor por faixa. Nenhuma meta nova ainda.
+- **Fase 2 — buracos quentes**: ramo ≥ 90% em ps_compiler.c, ps_parser.c,
+  ps_lexer.c; jinga_vm.c ≥ 65% de ramo (régua hoje 53.4).
+- **Fase 3 — libs**: todas ≥ 75% ramo; libdb/libhttp/libmail ≥ 85% com
+  drivers com serviço.
+- **Fase 4 — performance**: JIT ≥ 1.5× no bench --portao; RSS do hello
+  −10%; fallback de JIT zerado nos opcodes quentes.
+- Meta que entrar no `cobertura_portao.pr` entra como piso (regressão
+  reprova). Queda legítima (código deletado) só via `--grava` de propósito.
+
+## 8. Ordem de execução (fases com critério de saída)
+
+1. Adotar base de cobertura + commitar `teste/cobertura_base.txt`.
+   Saída: job "cobertura" do CI verde (hoje reprova por base ausente).
+2. Relatório de calor de jinga_vm.c (faixas mortas × drivers existentes).
+   Saída: lista priorizada de 20 regiões.
+3. UB :1542 e :16172 → reprodutores na suíte C. Saída: casos no `testar`.
+4. Drivers das libs (estendendo os que existem). Saída: libdb/libmail/
+   libhttp na meta da fase 3.
+5. Parser: corpus quase-válidos. Saída: ramo do parser ≥ 75%.
+6. JIT: inventário de fallback. Saída: relatório + plano IC/superinstrução.
+7. Representação de valores/arena: só DEPOIS de 1–6 — mudança estrutural com
+   catraca de cobertura alta; medir sem teste é cegueira.
+
+## 9. Riscos e portões
+
+- Toda fase passa pela cadeia `make check` inteira localmente antes do
+  push; a CI (ci.yml "portão" + build) é a segunda catraca.
+- Flaky conhecido: P1 de doc tem timeout de 10s que falha sob carga — rodar
+  em máquina quieta; `jinker_roda` difere mimetypes entre Python 3.12 e
+  3.15 (ambiente, não código).
+- `make cobertura` roda -O0: ramos oscilam ±FOLGA com a versão do gcc —
+  nunca perseguir 0.1%.
+- OOM do cc1 no -fanalyzer de jinga_vm.c persiste até o split (§5.4.5); o
+  portão analisa com filtro — não é desculpa, é registro.
+
+## 10. Quick wins (primeiras 2 semanas)
+
+1. `cobertura_base.txt` adotado → CI cobertura verde (1 alvo, 0 risco).
+2. Casos de suíte para os 2 UB (1 dia cada).
+3. Script de relatório de calor: lê `cob/vm.info`, cruza com portões/drivers
+   existentes.
+4. Corpus quase-válido do parser: o gerador `programas.pr` já existe —
+   deletar tokens e conferir erro estável.
