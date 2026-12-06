@@ -304,11 +304,38 @@ workload dos casos do `bench.pr`:
 - Re-registrar o bench do repo: `teste/bench_base.txt` não existe — o
   próprio bench avisa "sem referência ainda — rode --grava".
 
-### 11.3 Consequência imediata para o plano
+### 11.3 Memória do servidor Jinker — medida em 2026-12-06 (resposta a
+"acima de 15 MB é lixo")
 
-- Fase 1 (medir) está feita para os gates, agora com percentis de latência
-  e pico de throughput. Próximo alvo de engenharia: codegen de chamadas
-  no JIT (fib 66× → meta intermediária ≤ 5× de C -O3), depois
+`./pool teste/e2e/jinker_srv.pr` (mesmo binário -O2, mesma sandbox):
+
+| momento | VmHWM (pico RSS) |
+|---|---|
+| recém-subido | 3.108 kB |
+| aquecido (idle) | 5.328 kB |
+| **sob carga plena (48.474 rps, 32 threads)** | **6.660 kB** |
+| após a carga | 6.480 kB |
+
+- **Pico de RSS do servidor: ~6,5 MB** — menos da metade do teto de 15 MB
+  e estável (não cresce com a carga; ~1,4 MB de heap anônimo, ~1,8 MB do
+  binário, ~1 MB de libc; drivers db/mongo NÃO entram em RAM porque são
+  dlopen sob demanda — só entram se o script usar).
+- O número de ~116 MB que circulava nos relatórios era do interpretador
+  rodando a SUÍTE INTEIRA (`make check`, 10.403 casos, todas as libs
+  carregadas) — não do servidor. Servidor real: ~6,5 MB no pior caso.
+- Sobressalente em disco (§11.4): o spool `.ps_resposta_*` da lib http —
+  arquivo temporário do MOTOR para corpo de resposta de download; o GC e o
+  exit() o apagam. Sobra no disco se o processo for morto por SINAL
+  (SIGKILL/SIGTERM/crash) com Response temporário vivo — `rm -f
+  .ps_resposta_*` limpa.
+
+### 11.4 Consequência imediata para o plano
+
+- Fase 1 (medir) está feita para os gates, agora com percentis de latência,
+  pico de throughput e pico de RSS. Próximo alvo de engenharia: codegen de
+  chamadas no JIT (fib 66× → meta intermediária ≤ 5× de C -O3), depois
   representação de valores §6.1.
-- Sentinel de regressão: medir os dois números após cada merge na main e
-  alertar só em queda >10% ou marco de gate 2.
+- Vigia de regressão criado em 2026-12-06 **e removido a pedido do
+  mantenedor no mesmo dia** (não queria o check diário agendado). Quando
+  voltar a fazer sentido, re-criar medindo: rps + percentis, fib/arit,
+  e VmHWM do servidor — os 3 registrados acima são as referências.
