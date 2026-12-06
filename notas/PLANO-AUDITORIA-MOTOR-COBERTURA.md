@@ -231,3 +231,57 @@ catraca `bench --portao` travando regressão.
    existentes.
 5. Corpus quase-válido do parser: o gerador `programas.pr` já existe —
    deletar tokens e conferir erro estável.
+
+## 11. BASELINES MEDIDOS — 2026-12-06 (mesma sessão, sandbox Linux x86_64)
+
+Máquina: sandbox compartilhado (carga variável), `nproc` alto, gcc -O2
+cliente de carga. Compilação do `pool` limpa (RC 0). Números são ponto de
+partida, não verdade absoluta — re-medir em máquina dedicada antes de
+fechar metas.
+
+### 11.1 Gate 1 (Jinker ≥ 3.000 rps) — **PASSA**
+
+Servidor: `./pool teste/e2e/jinker_srv.pr` (porta 28840, rota `GET /oi`,
+resposta "alo", middleware `X-Chave: abre`). Cliente: C puro, keep-alive,
+`GET /oi` com header, 3 rodadas de ~12 s:
+
+| rodada | rps | erros |
+|---|---|---|
+| 1 (8 threads) | 9.564 | 0 |
+| 2 (8 threads) | 9.473 | 0 |
+| 3 (8 threads) | 9.518 | 0 |
+
+- **Mediana: 9.518 rps → 3,17× acima do gate de 3.000. PASSA.**
+- Escala: 32 threads → 9.522 rps (teto do servidor em ~9,5k; não escala
+  com mais clientes — servidor de fibra única satura).
+- 1 thread sequencial → 5.067 rps (~0,2 ms por requisição; p99 efetivo
+  muito abaixo do limite de 50 ms).
+- Nota de fragilidade do cliente: resposta do jinker manda headers e corpo
+  em escritas separadas — cliente HTTP deve honrar `Content-Length` (o
+  corpo "alo" pode chegar junto com o PRÓXIMO cabeçalho no mesmo TCP).
+
+### 11.2 Gate 2 (binário ≥ Rust) — **NÃO PASSA (gap quantificado)**
+
+`rustc` ausente no sandbox; referência: C `gcc -O3` (em workload numérico
+Rust -O ≈ C -O3; refazer comparação nominal quando houver rustc). Mesmo
+workload dos casos do `bench.pr`:
+
+| caso | pool JIT | pool interp (JINGA_JIT=0) | C -O3 | JIT vs C -O3 |
+|---|---|---|---|---|
+| aritmetica (3M iters `s=s+i*2-1`) | 18,3 ms | 81,1 ms | 1,67 ms | **11,0× mais lento** |
+| fib(27) | 14,6 ms | 20,7 ms | 0,22 ms | **66× mais lento** |
+
+- JIT interno hoje: 4,4× (aritmética) / 1,4× (fib) sobre o interpretador.
+- Diagnóstico #1: o JIT acelera loop plano mas **quase nada chamada
+  recursiva** (fib 1,4×) — codegen de call/retorno/deftype é o gargalo
+  principal rumo ao gate 2. Loop aritmético puro: caminho promissor.
+- Re-registrar o bench do repo: `teste/bench_base.txt` não existe — o
+  próprio bench avisa "sem referência ainda — rode --grava".
+
+### 11.3 Consequência imediata para o plano
+
+- Fase 1 (medir) está feita para os gates. Próximo alvo de engenharia:
+  codegen de chamadas no JIT (fib 66× → meta intermediária ≤ 5× de C -O3),
+  depois representação de valores §6.1.
+- Sentinel de regressão: medir os dois números após cada merge na main e
+  alertar só em queda >10% ou marco de gate 2.
