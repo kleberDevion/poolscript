@@ -19426,7 +19426,14 @@ static int request_comum(VM *vm, const char *nome, const char *metodo, Value *ar
                 memcpy(pasta, save_cam, l); pasta[l] = '\0';
             } else snprintf(pasta, sizeof pasta, "%s", barra ? "/" : ".");
             dirs[nd++] = pasta;
-        } else if (getcwd(pasta, sizeof pasta)) dirs[nd++] = pasta;
+        }
+        /* Sem `save=`, o spool do motor NUNCA vai pra pasta corrente: vai
+         * pra $TMPDIR / padrão do sistema, como o tempfile de qualquer
+         * framework. Antes, com cwd como 1a candidata, cada download sem
+         * save= deixava `.ps_resposta_*` na pasta do projeto — sobrando pra
+         * sempre quando o processo era morto por sinal, porque finalizador
+         * de GC e exit() nao rodam. Em /tmp o SO limpa. `.save()` depois:
+         * rename cross-device ja cai em copia+apaga (copia_ou_erro). */
         /* O recuo pra $TMPDIR / padrão do sistema é só do arquivo do MOTOR. O
          * do usuário nasce na pasta que ele pediu ou não nasce: pasta que não
          * existe é erro AGORA, com o caminho dele, antes de mandar um byte. */

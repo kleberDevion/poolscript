@@ -28,8 +28,8 @@ O motor **nunca guarda o corpo na memória**. Toda resposta desce da rede direto
 pra um arquivo, pedaço a pedaço:
 
 - com `save="caminho"`, o arquivo é **esse**, e é **seu** — o motor não o apaga;
-- sem `save=`, é um arquivo do motor (`.ps_resposta_…` na pasta corrente), que
-  **some junto com o `Response`**.
+- sem `save=`, é um arquivo do motor (`.ps_resposta_…` no diretório temporário
+  do sistema: `$TMPDIR` ou `/tmp`), que **some junto com o `Response`**.
 
 `.size` diz quantos bytes chegaram sem abrir nada. `.save()` **move** o arquivo
 (`rename`, sem cópia). O corpo só ocupa memória se o **programa pedir** —
