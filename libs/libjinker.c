@@ -547,12 +547,20 @@ int ps_jk_responde(PSJkConn *c, int status, const char *ctype,
                    const char *corpo, size_t ncorpo,
                    const char *extra, int keep_alive)
 {
-    /* Date no formato do email.utils.formatdate(usegmt=True) do wrapper */
+    /* Date no formato do email.utils.formatdate(usegmt=True) do wrapper.
+     * Cache de 1 segundo: strftime por resposta era um dos maiores custos
+     * do caminho quente (gprof). Segundo igual, string igual. */
     char data[64];
     time_t t = time(NULL);
-    struct tm gm;
-    gmtime_r(&t, &gm);
-    strftime(data, sizeof(data), "%a, %d %b %Y %H:%M:%S GMT", &gm);
+    static time_t data_t = 0;
+    static char data_cache[64];
+    if (t != data_t) {
+        struct tm gm;
+        gmtime_r(&t, &gm);
+        strftime(data_cache, sizeof(data_cache), "%a, %d %b %Y %H:%M:%S GMT", &gm);
+        data_t = t;
+    }
+    snprintf(data, sizeof(data), "%s", data_cache);
 
     char cab[4096];
     const char *ex = extra ? extra : "";
@@ -577,7 +585,36 @@ int ps_jk_responde(PSJkConn *c, int status, const char *ctype,
      * linha dele. É o "o que o handler não retorna não sai" ao contrário: se
      * ele retornou, o valor é o dele, uma vez só.
      * `base` = onde o handler começa (logo depois do que a lib montou). */
+    int pode_colidir = 0;
     if (ex[0]) {
+        /* A poda existe pra um header do handler sobrescrever um da lib. Os
+         * da lib tem nome fixo e conhecido. Se o extra nao contem NENHUM
+         * deles — o caso de 99,99% das respostas (o extra tipico e o bloco
+         * CORS) — a varredura O(linhas^2) com fins[]/memmove/strncasecmp nao
+         * roda. */
+        static const char *const nomes_lib[] = {
+            "Server:", "Date:", "Content-Type:", "Content-Length:", "Connection:"
+        };
+        const char *linha = ex;
+        while (*linha && !pode_colidir) {
+            const char *fim = strstr(linha, "\r\n");
+            if (!fim) fim = linha + strlen(linha);
+            const char *dois_pontos = memchr(linha, ':', (size_t)(fim - linha));
+            if (dois_pontos) {
+                size_t nome_len = (size_t)(dois_pontos - linha) + 1;
+                for (size_t i = 0; i < sizeof(nomes_lib) / sizeof(nomes_lib[0]); i++) {
+                    if (strlen(nomes_lib[i]) == nome_len
+                        && strncasecmp(linha, nomes_lib[i], nome_len) == 0) {
+                        pode_colidir = 1;
+                        break;
+                    }
+                }
+            }
+            if (!*fim) break;
+            linha = fim + 2;
+        }
+    }
+    if (pode_colidir) {
         /* o formato termina em "%s\r\n" com %s = ex: o extra começa em
          * n - len(ex) - 2. A cisão em linhas e a poda nos BUFFERS do resultado
          * (índices), que não se movem. */
@@ -613,8 +650,18 @@ int ps_jk_responde(PSJkConn *c, int status, const char *ctype,
     }
     n = (int)strlen(cab);
     if (n >= (int)sizeof(cab)) return -1;
+    if (c->sem_corpo) {                   /* HEAD: headers sim, corpo não */
+        if (conn_escreve(c, cab, (size_t)n) != 0) return -1;
+        return 0;
+    }
+    /* Corpo pequeno junto do cabecalho: 1 syscall e 1 segmento TCP em vez
+     * de 2+2 (com Nagle off, os dois writes viravam dois segmentos). */
+    if (ncorpo && ncorpo <= 2048 && (size_t)n + ncorpo < sizeof(cab)) {
+        memcpy(cab + n, corpo, ncorpo);
+        if (conn_escreve(c, cab, (size_t)n + ncorpo) != 0) return -1;
+        return 0;
+    }
     if (conn_escreve(c, cab, (size_t)n) != 0) return -1;
-    if (c->sem_corpo) return 0;          /* HEAD: headers sim, corpo não */
     if (ncorpo && conn_escreve(c, corpo, ncorpo) != 0) return -1;
     return 0;
 }
