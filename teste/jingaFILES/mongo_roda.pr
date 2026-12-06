@@ -1,6 +1,6 @@
 # MongoDB de ponta a ponta, subindo o `mongod` sozinho.
 #
-# POR QUE ESTE ARQUIVO EXISTE: `libs/ps_mongo.c` estava em **0,0% de cobertura** —
+# POR QUE ESTE ARQUIVO EXISTE: `libs/libmongo.c` estava em **0,0% de cobertura** —
 # o driver inteiro, sem uma linha executada. O e2e que existia
 # (`teste/e2e/mongo.pr`) supõe um `mongod` já rodando numa porta fixa e diz
 # PULOU quando não acha: na prática, nunca rodava.

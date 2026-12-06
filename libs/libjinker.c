@@ -42,8 +42,8 @@
 #include <openssl/x509v3.h>
 #include <openssl/pem.h>
 
-#include "ps_jinker.h"      /* os tipos desta lib */
-#include "ps_hash.h"        /* ps_random_bytes, ps_base64_encode (WebSocket/TLS) */
+#include "h_jinker.h"      /* os tipos desta lib */
+#include "h_hash.h"        /* ps_random_bytes, ps_base64_encode (WebSocket/TLS) */
 
 
 /* corpo de requisição no máximo 64 MB — teto de sanidade, não de contrato */

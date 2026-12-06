@@ -15,8 +15,8 @@
  *
  * Só entram módulos com header público e SEM dependência da VM:
  *
- *   ps_hash.c    SHA-256/384/512, HMAC, PBKDF2, base64, comparação constante
- *   ps_regex.c   compilação e casamento
+ *   libhash.c    SHA-256/384/512, HMAC, PBKDF2, base64, comparação constante
+ *   libregex.c   compilação e casamento
  *   ps_ast.c     arena e nós
  *
  * O resto do motor é `static` dentro de `jinga_vm.c` e não tem como ser
@@ -32,8 +32,8 @@
 #include <stddef.h>
 #include <errno.h>
 
-#include "ps_hash.h"
-#include "ps_regex.h"
+#include "h_hash.h"
+#include "h_regex.h"
 #include "ps_ast.h"
 #include "ps_pilha.h"
 
@@ -69,7 +69,7 @@ static void hex(const unsigned char *d, size_t n, char *out)
     out[n*2] = '\0';
 }
 
-/* ── ps_hash.c ───────────────────────────────────────────────────────────── */
+/* ── libhash.c ───────────────────────────────────────────────────────────── */
 
 static void teste_sha(void)
 {
@@ -284,7 +284,7 @@ static void teste_util(void)
     CONF(ps_random_bytes(r1, 0) == 0, "ps_random_bytes(0) devia ser sucesso trivial");
 }
 
-/* ── ps_regex.c ──────────────────────────────────────────────────────────── */
+/* ── libregex.c ──────────────────────────────────────────────────────────── */
 
 static void teste_regex(void)
 {
