@@ -8,7 +8,7 @@
  * pro "漢". Agora a régua é a do Unicode inteiro.
  */
 #include <stddef.h>
-#include "ps_unicode.h"
+#include "h_unicode.h"
 
 typedef struct { uint32_t primeiro, ultimo; int32_t d_maiu, d_minu, d_tit; } UniCaixa;
 typedef struct { uint32_t cp; uint32_t minu[3], tit[3], maiu[3]; } UniEspecial;

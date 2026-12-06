@@ -186,7 +186,7 @@ done
 
 # E os clientes de banco, que a `jinga` abre só no primeiro `connect` do driver
 # (vm/ps_dl.h) — por isso o `ldd` acima não os vê. Os nomes são os primeiros
-# de PG_NOMES, MY_NOMES, OD_NOMES (libs/ps_db.c) e MG_NOMES (libs/ps_mongo.c). Cada
+# de PG_NOMES, MY_NOMES, OD_NOMES (libs/libdb.c) e MG_NOMES (libs/libmongo.c). Cada
 # um vai com o que ELE arrasta (Kerberos, LDAP, gnutls...). Faltando um nesta
 # máquina, o bundle sairia sem aquele driver: para aqui em vez de sair capenga.
 # O do Mongo muda com a série do driver com que o `pool` compilou
@@ -194,7 +194,7 @@ done
 # próprio binário, que guarda o MG_NOMES da série dele. Fixo no 1.x, o bundle
 # parava no forky dizendo que faltava a libmongoc-1.0.so.0.
 MONGO_SO=$(grep -aoE 'libmongoc(-1\.0|2)\.so\.[0-9]+' pool | head -1)
-[ -n "$MONGO_SO" ] || { echo "o pool nao cita a libmongoc (MG_NOMES, libs/ps_mongo.c)" >&2; exit 1; }
+[ -n "$MONGO_SO" ] || { echo "o pool nao cita a libmongoc (MG_NOMES, libs/libmongo.c)" >&2; exit 1; }
 # Quem diz onde cada uma mora é o ldconfig, e no Debian ele fica em /usr/sbin,
 # fora do PATH de quem não é root: sem achá-lo, o `ldconfig -p` vinha vazio e o
 # bundle dizia que faltava a libpq.so.5, instalada (motor-40). O /sbin/ldconfig

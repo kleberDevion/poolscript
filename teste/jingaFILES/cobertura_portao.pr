@@ -39,15 +39,15 @@ FOLGA = 1.5        # pontos percentuais
 # Fonte: notas/AUDITORIA-ENGENHARIA.md §9, medido com o mesmo lcov.
 META = {
     "jinga_vm.c":      [82.0, 53.4],
-    "ps_db.c":         [71.5, 48.9],
-    "ps_jinker.c":     [74.0, 52.1],
-    "ps_mongo.c":      [81.7, 40.8],
+    "libdb.c":         [71.5, 48.9],
+    "libjinker.c":     [74.0, 52.1],
+    "libmongo.c":      [81.7, 40.8],
     "ps_pkg.c":        [61.2, 41.8],
     "ps_http.c":       [80.5, 64.2],
-    "ps_hash.c":       [95.4, 76.9],
-    "ps_regex.c":      [85.3, 64.9],
+    "libhash.c":       [95.4, 76.9],
+    "libregex.c":      [85.3, 64.9],
     "main.c":          [70.8, 52.6],
-    "ps_qr.c":         [90.7, 69.0],
+    "libqr.c":         [90.7, 69.0],
     "ps_compiler.c":   [93.3, 72.5],
     "ps_parser.c":     [93.6, 67.1],
     "ps_lexer.c":      [75.6, 67.5],
@@ -183,7 +183,7 @@ funct grava_base(atual) {
 # arquivos — não só pros que têm número histórico.
 #
 # A primeira versão só listava quem estava em META, e com isso `ps_ast.c`,
-# `ps_mail.c` sumia do relatório: eles não tinham coluna na
+# `libmail.c` sumia do relatório: eles não tinham coluna na
 # medição do Python (estavam em zero lá também), então a ausência de meta os
 # tornava invisíveis justamente por serem os PIORES. Relatório que esconde o
 # pior arquivo é relatório que ensina a ignorá-lo.

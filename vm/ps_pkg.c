@@ -28,9 +28,9 @@
 #else
 #  define PKG_PATH_SEP  ':'
 #endif
-#include "ps_http.h"
+#include "h_http.h"
 #include "ps_ext.h"
-#include "ps_hash.h"
+#include "h_hash.h"
 
 /* ── caminhos ───────────────────────────────────────────────────────────── */
 

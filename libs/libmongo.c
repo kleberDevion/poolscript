@@ -7,7 +7,7 @@
 
 #include <mongoc/mongoc.h>
 
-#include "ps_mongo.h"
+#include "h_mongo.h"
 #include "ps_dl.h"
 
 /* O cliente do Mongo NÃO é ligado ao executável: abre no primeiro `connect`
