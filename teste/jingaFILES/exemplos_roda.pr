@@ -15,7 +15,7 @@
 # saída deles seria a fotografia que a suíte já tem demais. O que se cobra é o
 # mínimo que não pode faltar: o exemplo da doc funciona.
 #
-#     ./pool teste/exemplos_roda.pr
+#     ./pool teste/jingaFILES/exemplos_roda.pr
 import os
 import sys
 import date

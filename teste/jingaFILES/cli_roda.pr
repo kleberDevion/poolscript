@@ -10,7 +10,7 @@
 # O registry é servido pelo PRÓPRIO jinker em loopback — a linguagem servindo o
 # pacote que ela mesma instala. Nada de rede externa, nada de mock.
 #
-#     ./pool teste/cli_roda.pr
+#     ./pool teste/jingaFILES/cli_roda.pr
 #
 # Reprova com rc != 0 e a lista do que falhou.
 import os

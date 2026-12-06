@@ -933,7 +933,7 @@ if __name__ == "main" {
 }
 '''
 
-# `W` é o par de eco do WebSocket (`teste/ws_par.pr`), que o `mede_jinker`
+# `W` é o par de eco do WebSocket (`teste/jingaFILES/ws_par.pr`), que o `mede_jinker`
 # sobe junto: o servidor de WebSocket saiu da jinker no 19.0.0, e o cliente
 # (`request.ws_connect`) ficou.
 CLIENTE_PREP = '''import request
@@ -1011,11 +1011,11 @@ funct mede_jinker() {
     }
     os.writeFile(TMP + "/srv.pr", troca(ANOTA) + troca(fonte))
     os.cmd("cd '" + TMP + "' && setsid timeout 120 '" + POOL + "' '" + TMP + "/srv.pr' > '" + TMP + "/srv.out' 2>&1 &")
-    os.cmd("cd '" + TMP + "' && setsid timeout 120 '" + POOL + "' '" + REPO + "/teste/ws_par.pr' "
+    os.cmd("cd '" + TMP + "' && setsid timeout 120 '" + POOL + "' '" + REPO + "/teste/jingaFILES/ws_par.pr' "
            + str(PORTA_WEB + 1) + " > '" + TMP + "/par.out' 2>&1 &")
     saida = roda_programa("cliente", troca(ANOTA) + troca(CLIENTE_PREP) + "\n" + bloco(CLIENTE) + "\n", "", "/dev/null")
     os.cmd("pkill -f '" + TMP + "/srv.pr'")
-    os.cmd("pkill -f '" + REPO + "/teste/ws_par.pr'")
+    os.cmd("pkill -f '" + REPO + "/teste/jingaFILES/ws_par.pr'")
     conta = esperadas(CLIENTE, conta)
     srv_saida = ""
     if os.exists(TMP + "/srv.out") {
@@ -1054,7 +1054,7 @@ funct mede_mail() {
     global ERROS
     os.cmd("openssl req -x509 -newkey rsa:2048 -keyout '" + CHAVE + "' -out '" + CERT
            + "' -days 2 -nodes -subj '/CN=localhost' > /dev/null 2>&1")
-    porta = sobe_mail("teste/smtp_falso.py")
+    porta = sobe_mail("teste/pyFILES/smtp_falso.py")
     if porta == 0 {
         addEnd(ERROS, "mail: o SMTP falso nao subiu")
         return 0
@@ -1076,7 +1076,7 @@ funct mede_mail() {
         ]
     })
     os.cmd("pkill -f '" + CAIXA + "'")
-    porta = sobe_mail("teste/imap_falso.py")
+    porta = sobe_mail("teste/pyFILES/imap_falso.py")
     if porta == 0 {
         addEnd(ERROS, "mail: o IMAP falso nao subiu")
         return 0

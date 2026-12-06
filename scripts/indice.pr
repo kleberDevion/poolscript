@@ -3,7 +3,7 @@
 #   - cada seção dos .md de docs/ e do JINGA-TUDO.md (cortada pelos títulos,
 #     e em pedaços de até MAX caracteres quando a seção é grande);
 #   - cada caso de teste escrito à mão (nome, programa, saída esperada), dos
-#     teste/casos_*.c — menos o diferencial, que repete os outros, e os
+#     teste/ClangFILES/casos_*.c — menos o diferencial, que repete os outros, e os
 #     pendentes, que descrevem o que o motor ainda não faz;
 #   - cada .pr de examples/ que está no git.
 # A busca é por palavra, com a pontuação BM25.
@@ -16,11 +16,11 @@ import os
 import sys
 import json
 from "./comum.pr" import palavras
-from "../../teste/geradores/diferencial.pr" import tokens, sem_comentario, des_c, texto_de
+from "../../teste/jingaFILES/diferencial.pr" import tokens, sem_comentario, des_c, texto_de
 
 int MAX = 1600
-list ARQS_CASOS = ["teste/casos_linguagem.c", "teste/casos_erros.c", "teste/casos_crash.c",
-                   "teste/casos_cobertura.c", "teste/casos_libs.c", "teste/casos_inteiros.c"]
+list ARQS_CASOS = ["teste/ClangFILES/casos_linguagem.c", "teste/ClangFILES/casos_erros.c", "teste/ClangFILES/casos_crash.c",
+                   "teste/ClangFILES/casos_cobertura.c", "teste/ClangFILES/casos_libs.c", "teste/ClangFILES/casos_inteiros.c"]
 
 # Guarda `texto` como um ou mais trechos de até MAX caracteres, cortando
 # entre parágrafos; parágrafo maior que 2·MAX (código longo) é cortado seco.
@@ -103,9 +103,9 @@ str funct campo_texto(list toks) {
     return texto_de(bs)
 }
 
-# Os casos de um teste/casos_*.c, cada um com nome, programa, saída, erro,
+# Os casos de um teste/ClangFILES/casos_*.c, cada um com nome, programa, saída, erro,
 # rc e o sistema em que vale. A leitura é a do gerador do diferencial
-# (teste/geradores/diferencial.pr): campos separados pelas vírgulas de fora
+# (teste/jingaFILES/diferencial.pr): campos separados pelas vírgulas de fora
 # dos literais, literais vizinhos concatenados como em C.
 list funct casos_de_arquivo(str arq) {
     list ls = sem_comentario(os.readFile(arq)).split("\n")

@@ -15,7 +15,7 @@
 # cliente WebSocket, 404/405 e requisição TORTA (Content-Length inválido, TE+CL,
 # chunked, cabeçalho sem ':').
 #
-#     ./pool teste/jinker_roda.pr
+#     ./pool teste/jingaFILES/jinker_roda.pr
 import os
 import sys
 import date
@@ -145,7 +145,7 @@ funct saida_de(p)
 # `setsid` nao existe no macOS. O `Process` devolvido e quem mata (`kill`) e
 # guarda a saida no cano; `close()` fecha a entrada, como o `< /dev/null`.
 os.mkdir(PASTA, exist_ok=True)
-srv_alvo = os.run([sys.executable, "teste/jinker_alvo.pr"], capture="live")
+srv_alvo = os.run([sys.executable, "teste/jingaFILES/jinker_alvo.pr"], capture="live")
 srv_alvo.close()
 
 if espera_porta(100) == False
@@ -416,7 +416,7 @@ VETORES = [
     "/estatico/link_pasta/",
     "/estatico/link_pasta",
     "/estatico/.env",
-    # /static/ fixo (teste/static/) -> teste/jinker_alvo.pr, o proprio servidor
+    # /static/ fixo (teste/static/) -> teste/jingaFILES/jinker_alvo.pr, o proprio servidor
     "/static/../jinker_alvo.pr",
     "/static/%2e%2e/jinker_alvo.pr",
     "/static/..%2fjinker_alvo.pr",
@@ -551,7 +551,7 @@ confere("o .avif sai image/avif", cab_cru(pede("GET", "/estatico/foto.avif", "")
 confere("extensao desconhecida sai application/octet-stream", cab_cru(pede("GET", "/estatico/coisa.extensaoinventada", ""), "Content-Type") == "application/octet-stream")
 confere("o .txt continua text/plain", cab_cru(pede("GET", "/estatico/pagina.txt", ""), "Content-Type") == "text/plain")
 # A tabela inteira do `mimetypes` do Python 3.15 (teste/jinker_tipos.txt, gerada
-# pelo teste/geradores/python_doc.pr): o tipo de cada extensão, e o que o
+# pelo teste/jingaFILES/python_doc.pr): o tipo de cada extensão, e o que o
 # `guess_type` dá com outra caixa e com extensão desconhecida.
 list tipos_errados = []
 int tipos_vistos = 0
@@ -654,13 +654,13 @@ confere("Allow junta os verbos de TODAS as rotas do path", "Allow: GET, POST, PU
 
 # ── o cliente WebSocket (`request.ws_connect`) ──────────────────────────────
 # O servidor de WebSocket saiu da jinker no 19.0.0, e o cliente ficou: ele
-# conversa com o par de teste (`teste/ws_par.pr`, um servidor de eco em Jinga
+# conversa com o par de teste (`teste/jingaFILES/ws_par.pr`, um servidor de eco em Jinga
 # sobre a lib `sockets`), que anota cada frame que recebe. `on_message`
 # REGISTRA um callback e devolve Null — não é um `recv` que bloqueia. Quem lê
 # a mensagem é o callback, e por isso precisa do `sleep`: a mensagem tem que
 # chegar DURANTE a espera, não no `close`.
 int WS_PAR = 28960
-Object par_ws = os.run([sys.executable, "teste/ws_par.pr", str(WS_PAR)], capture="live")
+Object par_ws = os.run([sys.executable, "teste/jingaFILES/ws_par.pr", str(WS_PAR)], capture="live")
 par_ws.close()
 bool par_subiu = False
 int k_par = 0
@@ -717,10 +717,10 @@ r = get(RAIZ + "/cors-info")
 confere("cors.local() e True no modo padrao", r.get_json("local") == True)
 
 # ── modo estrito: cors(app, ..., local=False) ───────────────────────────────
-# Servidor A PARTE (teste/jinker_alvo_estrito.pr): a config e do servidor
+# Servidor A PARTE (teste/jingaFILES/jinker_alvo_estrito.pr): a config e do servidor
 # inteiro. So a lista vale — nem localhost, nem cliente sem Origin.
 ESTRITO = 28962
-srv_estrito = os.run([sys.executable, "teste/jinker_alvo_estrito.pr"], capture="live")
+srv_estrito = os.run([sys.executable, "teste/jingaFILES/jinker_alvo_estrito.pr"], capture="live")
 srv_estrito.close()
 estrito_subiu = False
 i = 0
@@ -1288,7 +1288,7 @@ confere("o close do cliente WebSocket sai mascarado", "frame 8 mascarado" in sai
 
 # ── TLS: o mesmo servidor, agora em HTTPS ───────────────────────────────────
 #
-# O benchmark de cobertura (`teste/bench_cobertura.pr`) mostrou as três funções
+# O benchmark de cobertura (`teste/jingaFILES/bench_cobertura.pr`) mostrou as três funções
 # de TLS de `ps_jinker.c` em ZERO execução: `ps_jk_tls_autogera` (chave RSA,
 # X509, subjectAltName, assinatura, PEM no disco), `ps_jk_tls_ctx` e
 # `ps_jk_tls_ctx_solta`. Nenhum teste subia o jinker com `tls` — 36 ramos que a
@@ -1316,7 +1316,7 @@ if not tem_curl
 }
 else
 {
-    # A pasta e a do `teste/jinker_alvo_tls.pr`, e o certificado tem que nascer
+    # A pasta e a do `teste/jingaFILES/jinker_alvo_tls.pr`, e o certificado tem que nascer
     # nesta rodada. Sai pelo `os.rmdir`, nao pelo `rm`: no Windows o `/tmp` do
     # motor e `<disco>:\tmp`, e o `rm` do MSYS2 le `/tmp` como o dele.
     PASTA_TLS = "/tmp/ps_jinker_tls"
@@ -1324,7 +1324,7 @@ else
     {
         os.rmdir(PASTA_TLS, force=True)
     }
-    srv_tls = os.run([sys.executable, "teste/jinker_alvo_tls.pr"], capture="live")
+    srv_tls = os.run([sys.executable, "teste/jingaFILES/jinker_alvo_tls.pr"], capture="live")
     srv_tls.close()
 
     subiu = False

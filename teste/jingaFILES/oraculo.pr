@@ -1,4 +1,4 @@
-# Gera `teste/casos_oraculo.c` a partir do produto (receptor x método x args)
+# Gera `teste/ClangFILES/casos_oraculo.c` a partir do produto (receptor x método x args)
 # pra str/list/dict/tup/bytes e builtins.
 #
 # O Python é o ORÁCULO: estes métodos têm o nome e o papel dos do Python, e a
@@ -18,13 +18,13 @@
 # seria), não como código do projeto: o driver que faz o `eval` é escrito em
 # /tmp na hora e apagado com o resto — não existe .py versionado aqui.
 #
-# Rodar:  ./pool teste/geradores/oraculo.pr
+# Rodar:  ./pool teste/jingaFILES/oraculo.pr
 import os
 import sys
 import regex
 import json
 
-SAIDA = "teste/casos_oraculo.c"
+SAIDA = "teste/ClangFILES/casos_oraculo.c"
 TMP = "/tmp/ps_oraculo"
 SENT = "<<|>>"
 
@@ -576,7 +576,7 @@ if __name__ == "main" {
     # ── 6. o arquivo C ──────────────────────────────────────────────────────
     resumo = " * expressoes: " + str(len(uniq)) + "  |  batem com o Python: " + str(len(iguais))
     resumo = resumo + "  |  divergem: " + str(len(difere)) + "  |  sem oraculo: " + str(len(sem_or))
-    out = ["/*", " * GERADO por teste/geradores/oraculo.pr — nao edite na mao.",
+    out = ["/*", " * GERADO por teste/jingaFILES/oraculo.pr — nao edite na mao.",
            " *",
            " * Cada caso e uma expressao rodada no ./pool, com o valor que a linguagem",
            " * produz hoje. O Python foi o oraculo na geracao: caso marcado DIVERGE tem",

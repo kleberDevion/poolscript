@@ -1,4 +1,4 @@
-# Gera `teste/casos_diferencial.c` DO ZERO.
+# Gera `teste/ClangFILES/casos_diferencial.c` DO ZERO.
 #
 # O diferencial da linguagem é o comportamento dela CONTRA ELA MESMA no tempo:
 # cada programa do corpus com a saída que o motor produz HOJE. Qualquer mudança
@@ -13,7 +13,7 @@
 #
 # NÃO edite o `.c` à mão. Mudou o comportamento de propósito? Regera:
 #
-#     ./pool teste/geradores/diferencial.pr
+#     ./pool teste/jingaFILES/diferencial.pr
 #
 # e o `git diff` mostra exatamente quais casos mudaram.
 import os
@@ -21,10 +21,10 @@ import sys
 import json
 import bytes
 
-ARQS = ["teste/casos_linguagem.c", "teste/casos_erros.c", "teste/casos_crash.c",
-        "teste/casos_pendentes.c", "teste/casos_cobertura.c",
-        "teste/casos_libs.c", "teste/casos_inteiros.c"]
-SAIDA = "teste/casos_diferencial.c"
+ARQS = ["teste/ClangFILES/casos_linguagem.c", "teste/ClangFILES/casos_erros.c", "teste/ClangFILES/casos_crash.c",
+        "teste/ClangFILES/casos_pendentes.c", "teste/ClangFILES/casos_cobertura.c",
+        "teste/ClangFILES/casos_libs.c", "teste/ClangFILES/casos_inteiros.c"]
+SAIDA = "teste/ClangFILES/casos_diferencial.c"
 TMP = "/tmp/ps_dif_gera"
 
 # Programa que depende do que está do outro lado (rede, banco, entrada) não é
@@ -339,7 +339,7 @@ list funct casos_do_runner() {
     os.rmdir(pasta, force=True)
     list casos = []
     for each arq in ARQS {
-        str grupo = arq.replace("teste/casos_", "").replace(".c", "")
+        str grupo = arq.replace("teste/ClangFILES/casos_", "").replace(".c", "")
         for each x in por_grupo.get(grupo, []) {
             addEnd(casos, x)
         }
@@ -348,7 +348,7 @@ list funct casos_do_runner() {
 }
 
 
-# O caso vale neste sistema? A regra do runner (`so_ok` em teste/ps_teste.c):
+# O caso vale neste sistema? A regra do runner (`so_ok` em teste/ClangFILES/ps_teste.c):
 # sem sistema vale em todos, e "unix" é todo sistema menos o Windows. Antes
 # só valia o nome igual ao `sys.platform()`, e os casos "unix" saíam daqui
 # calados, sem entrar em nenhuma conta.
@@ -438,7 +438,7 @@ funct principal() {
     addEnd(linhas, "/*")
     addEnd(linhas, " * DIFERENCIAL — antes x depois, o corpus inteiro.")
     addEnd(linhas, " *")
-    addEnd(linhas, " * GERADO por `teste/geradores/diferencial.pr`. NAO edite a mao: mudou o")
+    addEnd(linhas, " * GERADO por `teste/jingaFILES/diferencial.pr`. NAO edite a mao: mudou o")
     addEnd(linhas, " * comportamento de proposito, regera e o diff mostra quais casos mudaram.")
     addEnd(linhas, " *")
     addEnd(linhas, " * Cada programa vem dos outros `casos_*.c` e traz a saida que a VM produz")

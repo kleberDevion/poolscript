@@ -8,15 +8,15 @@
 #   - `next`/`stepIn`/`stepOut`/`continue` andam como se espera;
 #   - o gráfico de execução registra por onde passou.
 #
-# Rodar: pool teste/depurador.pr
+# Rodar: pool teste/jingaFILES/depurador.pr
 import sockets
 import json
 import os
 import sys
-from '../scripts/enquadramento.pr' import manda_mensagem, le_mensagem as le_quadro
+from '../../scripts/enquadramento.pr' import manda_mensagem, le_mensagem as le_quadro
 
 PORTA = 47119
-ALVO  = "teste/alvo_debug.pr"
+ALVO  = "teste/jingaFILES/alvo_debug.pr"
 
 falhas = []
 passou = 0
@@ -317,7 +317,7 @@ eventos = []
 proximo_seq = 0
 post("")
 post("segunda sessao: alvo que quebra")
-os.run([sys.executable, "--debug", str(PORTA2), "teste/alvo_debug_erro.pr"])
+os.run([sys.executable, "--debug", str(PORTA2), "teste/jingaFILES/alvo_debug_erro.pr"])
 
 sock = Null
 tentativa = 0
@@ -335,7 +335,7 @@ if sock == Null {
 }
 
 pede(sock, "initialize", { "adapterID": "jinga" })
-pede(sock, "setBreakpoints", { "source": { "path": "teste/alvo_debug_erro.pr" },
+pede(sock, "setBreakpoints", { "source": { "path": "teste/jingaFILES/alvo_debug_erro.pr" },
                                "breakpoints": [] })
 pede(sock, "configurationDone", {})
 
@@ -427,7 +427,7 @@ sock = conecta(PORTA3)
 pede(sock, "initialize", { "adapterID": "jinga" })
 # O caminho do breakpoint como o editor manda: absoluto e com o separador do
 # sistema (no Windows `C:\...\teste\alvo_debug.pr`), enquanto o motor guarda
-# o da linha de comando (`teste/alvo_debug.pr`).
+# o da linha de comando (`teste/jingaFILES/alvo_debug.pr`).
 caminho_bp = os.cwd() + "/" + ALVO
 if sys.platform() == "windows" {
     caminho_bp = caminho_bp.replace("/", "\\")
@@ -479,7 +479,7 @@ sock.close()
 # tem que ser zerada na entrada da chamada, senão a segunda chamada de f()
 # herdaria a linha da primeira e o breakpoint dela não pararia.
 PORTA4 = 47125
-ALVO4 = "teste/alvo_debug_laco.pr"
+ALVO4 = "teste/jingaFILES/alvo_debug_laco.pr"
 eventos = []
 proximo_seq = 0
 post("")
