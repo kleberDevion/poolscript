@@ -91,9 +91,9 @@ const Caso CASOS_LIBS[] = {
 { "save= exige str",
   "import request\nrequest.get(\"http://127.0.0.1:1/x\", save=7)\n",
   "", "save must be str, not int", 1 },
-/* Sem save=, o motor cria o arquivo do corpo ANTES de conectar (mkstemp na
- * pasta corrente). Conexao recusada tem que apaga-lo: o runner roda cada caso
- * numa pasta nova, entao a contagem so pode ser zero. */
+/* Sem save=, o motor cria o arquivo do corpo ANTES de conectar (mkstemp no
+ * diretório temporário do sistema). Conexao recusada tem que apaga-lo: o
+ * runner roda cada caso numa pasta nova, entao a contagem so pode ser zero. */
 { "sem save=, conexao recusada nao deixa arquivo do motor na pasta",
   "import os\nimport request\n"
   "try { request.get(\"http://127.0.0.1:1/x\") } catch (e) { pass }\n"
