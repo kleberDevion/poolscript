@@ -5,7 +5,7 @@
 #include <bcrypt.h>
 #endif
 
-#include "ps_hash.h"
+#include "h_hash.h"
 
 /* ── SHA-256 (RFC 6234) ─────────────────────────────────────────────────── */
 

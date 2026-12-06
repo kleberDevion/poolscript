@@ -13,7 +13,7 @@ import sys
 int MAX_CP = 1114112
 
 # categoria geral: a posição na lista é o número gravado na tabela (os 5 bits
-# de baixo); a ordem casa com o enum de libs/ps_unicode.h
+# de baixo); a ordem casa com o enum de libs/h_unicode.h
 list CATS = ["Cn", "Lu", "Ll", "Lt", "Lm", "Lo", "Mn", "Mc", "Me", "Nd", "Nl", "No",
              "Pc", "Pd", "Ps", "Pe", "Pi", "Pf", "Po", "Sm", "Sc", "Sk", "So",
              "Zs", "Zl", "Zp", "Cc", "Cf", "Cs", "Co"]
