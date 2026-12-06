@@ -24,8 +24,8 @@
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 
-#include "ps_hash.h"
-#include "ps_mail.h"
+#include "h_hash.h"
+#include "h_mail.h"
 
 struct PSMailConn {
     int      fd;
