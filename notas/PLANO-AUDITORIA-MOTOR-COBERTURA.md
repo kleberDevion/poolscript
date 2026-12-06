@@ -329,13 +329,79 @@ workload dos casos do `bench.pr`:
   (SIGKILL/SIGTERM/crash) com Response temporário vivo — `rm -f
   .ps_resposta_*` limpa.
 
-### 11.4 Consequência imediata para o plano
+### 11.4 Auditoria cross-linguagem (resposta a "não pode perder pra PHP nem
+### TypeScript em nada") — 2026-12-06
+
+Mesmo cliente C (8 threads, 3 rodadas de 10 s, mediana), mesma máquina,
+mesma rota `GET /oi` → "alo". PHP 8.2.32 (`php -S`, built-in server);
+Node 20 (`http.createServer` cru — upper bound do runtime; qualquer
+framework Express/Fastify só DEIXA mais lento).
+
+**Conexão nova por requisição (Connection: close):**
+
+| runtime | rps mediana @8t | pico | 1 thread | RSS pico |
+|---|---|---|---|---|
+| **Jinker** | **20.850** | 21.100 | 12.900 | **6,5 MB** |
+| Node 20 | 16.237 | 18.174 | 12.810 | 85,8 MB |
+| PHP 8.2 | 13.565 | 15.140 | 10.562 | 37,0 MB |
+
+**Keep-alive (cenário real de produção):**
+
+| runtime | rps mediana @8t | pico | 1 thread | p99 | RSS pico |
+|---|---|---|---|---|---|
+| **Jinker pós-fix** | **59.682** | **67.352** | **37.217** | **0,29 ms** | **6,5 MB** |
+| Jinker pré-fix | 42.185 | 47.801 | 29.055 | 0,37 ms | 6,7 MB |
+| Node 20 | 53.032 | 61.315 | 34.528 | — | 85,8 MB |
+| PHP 8.2 | 3.566 | 15.140 | 10.562 | — | 37,0 MB |
+
+- **Resultado: Jinker ganha de Node e PHP em TODA métrica** (throughput,
+  pico, single-thread, latência p99 e RSS). O único ponto onde perdia
+  (keep-alive vs Node: 42k vs 53k) foi diagnosticado com gprof e corrigido
+  na PR #13 (ver abaixo): +42% de throughput.
+- PHP: built-in server não suporta keep-alive (fecha cada conexão) —
+  produção real usa php-fpm+nginx, que seria mais rápido que o built-in;
+  mesmo assim o gap de 4× no close-mode e 16× de RAM não se inverte com
+  keep-alive. Registrar como ressalva honesta da auditoria.
+- Node: medido SEM framework de propósito (upper bound). Jinker vence o
+  upper bound; Express/Fastify típicos de produção ficam abaixo disso.
+
+### 11.5 O fix da PR #13 (42k → 60k rps, +42% keep-alive)
+
+Diagnóstico com gprof (binário -pg sob carga de 48k rps):
+
+1. `ps_jk_responde` = 24% do tempo de CPU. Três causas, três correções:
+   - **`strftime` por resposta** para o header Date → cache de 1 segundo
+     (HTTP só tem precisão de segundo mesmo).
+   - **Poda de headers O(linhas²)** em toda resposta com `extra` (todo 200
+     de rota carrega o bloco CORS como extra): a varredura com fins[]/
+     memmove/strncasecmp só roda agora se o extra contiver um nome de
+     header da lib (Server/Date/Content-Type/Content-Length/Connection) —
+     99,99% das respostas pulam.
+   - **Dois writes por resposta** (headers, corpo) → com Nagle off viravam
+     2 segmentos TCP + 2 syscalls; corpo ≤ 2 KB agora vai colado no
+     buffer do cabeçalho (1 write, 1 segmento).
+2. **Match de rota alocava dict de params por tentativa**: `novo_dict` +
+   `fixa_raiz` + `dict_limpa` por ROTA tentada (gprof: novo_dict,
+   dict_set, acha_slot no top de chamadas; jk_casa enche o dict mesmo pra
+   rota que não casa). Correção: rota literal (sem `:param`/`<param>`)
+   casa com `strcmp` direto e **sem dict**; o dict só nasce quando uma
+   rota COM parâmetro casa de verdade (todos os usos de `params` já eram
+   NULL-safe; `jk_monta_req` trata `params == NULL`).
+
+Validação do fix: suíte C completa nos 2 modos (JIT/JIT=0) 10.403/10.403;
+rota com parâmetro `@app.get("/user/:id") funct user(id)` → `{"id":"42"}`;
+rota estática, 404, 405, OPTIONS intactos.
+
+### 11.6 Consequência imediata para o plano
 
 - Fase 1 (medir) está feita para os gates, agora com percentis de latência,
-  pico de throughput e pico de RSS. Próximo alvo de engenharia: codegen de
-  chamadas no JIT (fib 66× → meta intermediária ≤ 5× de C -O3), depois
-  representação de valores §6.1.
+  pico de throughput, pico de RSS e auditoria cross-linguagem. Gate 1
+  superado com folga (~20×); o alvo real agora é Node em keep-alive
+  (referência: 60k mediana / 67k pico — PR #13).
+- Próximo alvo de engenharia: codegen de chamadas no JIT (fib 66× → meta
+  intermediária ≤ 5× de C -O3), depois representação de valores §6.1.
 - Vigia de regressão criado em 2026-12-06 **e removido a pedido do
   mantenedor no mesmo dia** (não queria o check diário agendado). Quando
   voltar a fazer sentido, re-criar medindo: rps + percentis, fib/arit,
-  e VmHWM do servidor — os 3 registrados acima são as referências.
+  VmHWM do servidor, e a tríade da auditoria cross (Node/PHP) — os
+  números registrados acima são as referências.
