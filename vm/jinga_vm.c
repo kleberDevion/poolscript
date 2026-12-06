@@ -22622,9 +22622,14 @@ static int jk_serve_uma(VM *vm, PSJinker *j, PhJkConn *c, PhJkReq *hr, const cha
     }
 
     /* Tier 1: rota de API */
-    PSDict *params = novo_dict(vm, 2);
-    Value pv = params ? MK_OBJ(params) : MK_NULL();
-    if (params && fixa_raiz(vm, pv) != 0) return 0;
+    /* Caminho rapido pra rota LITERAL (sem `:param` nem `<param>`): strcmp
+     * direto, SEM dict. O dict de params era criado + enraizado + limpo por
+     * TENTATIVA de rota — alocacao e varredura de hash por requisicao no
+     * caminho quente (gprof: novo_dict, dict_set, acha_slot no top). So
+     * existe quando uma rota COM parametro casa; rota literal entrega
+     * params NULL e o jk_monta_req trata (params ? MK_OBJ : MK_NULL). */
+    PSDict *params = NULL;
+    Value pv = MK_NULL();
     JkRota *rota = NULL;
     /* HEAD é atendido pela rota de GET (RFC 9110: mesmos headers, sem corpo).
      * Uma rota que declare HEAD explicitamente casa na 1ª volta. */
@@ -22639,8 +22644,17 @@ static int jk_serve_uma(VM *vm, PSJinker *j, PhJkConn *c, PhJkReq *hr, const cha
             for (int k = 0; k < j->rotas[i].nmetodos; k++)
                 if (strcasecmp(j->rotas[i].metodos[k], met) == 0) { mok = 1; break; }
             if (!mok) continue;
-            if (params) dict_limpa(params);
-            if (jk_casa(vm, j->rotas[i].path, hr->path, params)) { rota = &j->rotas[i]; break; }
+            const char *pat = j->rotas[i].path;
+            if (!strchr(pat, ':') && !strchr(pat, '<')) {
+                if (strcmp(pat, hr->path) == 0) { rota = &j->rotas[i]; break; }
+                continue;
+            }
+            if (!params) {
+                params = novo_dict(vm, 2);
+                pv = params ? MK_OBJ(params) : MK_NULL();
+                if (params && fixa_raiz(vm, pv) != 0) return 0;
+            } else dict_limpa(params);
+            if (jk_casa(vm, pat, hr->path, params)) { rota = &j->rotas[i]; break; }
         }
     }
 
@@ -22657,8 +22671,17 @@ static int jk_serve_uma(VM *vm, PSJinker *j, PhJkConn *c, PhJkReq *hr, const cha
     if (!rota && j->nrotas > 0) {
         char permitidos[256]; int wp = 0; permitidos[0] = '\0';
         for (int i = 0; i < j->nrotas; i++) {
-            if (params) dict_limpa(params);
-            if (!jk_casa(vm, j->rotas[i].path, hr->path, params)) continue;
+            const char *pat = j->rotas[i].path;
+            if (!strchr(pat, ':') && !strchr(pat, '<')) {
+                if (strcmp(pat, hr->path) != 0) continue;
+            } else {
+                if (!params) {
+                    params = novo_dict(vm, 2);
+                    pv = params ? MK_OBJ(params) : MK_NULL();
+                    if (params && fixa_raiz(vm, pv) != 0) return 0;
+                } else dict_limpa(params);
+                if (!jk_casa(vm, pat, hr->path, params)) continue;
+            }
             for (int k = 0; k < j->rotas[i].nmetodos; k++) {
                 const char *m = j->rotas[i].metodos[k];
                 /* sem repetir: `GET` de duas rotas no mesmo path entra uma vez */
