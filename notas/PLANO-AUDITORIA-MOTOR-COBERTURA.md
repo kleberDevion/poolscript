@@ -2,6 +2,38 @@
 
 Data: 2026-12-06. Base: `main` pós-merge da PR #11 (restauração de
 `scripts/ci_anota.sh` + `build_bundle.sh`).
+Última revisão: 2026-12-06 — **gates de conclusão definidos pelo
+mantenedor (seção 0).**
+
+## 0. GATES DE CONCLUSÃO (definidos pelo mantenedor em 2026-12-06)
+
+O trabalho SÓ se considera terminado quando AMBOS os números abaixo forem
+medidos e reproduzíveis na mesma máquina de referência (Linux x86_64,
+mesmo bench, 3 rodadas, mediana):
+
+1. **Jinker: ≥ 3.000 requisições/segundo sustentadas.**
+   Medição: servidor Jinker local (loopback, 1 worker por núcleo), carga
+   gerada por cliente do próprio repo (`wrk`/`ab` ou `jinker_cli` em
+   loop), payload fixo pequeno (ex.: resposta "ok"), conexões keep-alive,
+   janela de 30 s descartando os primeiros 5 s. Rigor: mediana das 3
+   rodadas ≥ 3.000 rps com p99 de latência < 50 ms e zero timeouts.
+   Baseline de hoje: desconhecido — primeira medição estabelece o ponto
+   de partida e entra neste arquivo.
+2. **Binário compilado: otimização ≥ Rust.**
+   Protocolo de comparação (para não virar disputa de opinião):
+   - mesmo programa de benchmark (CPU-bound: loops, strings, chamadas de
+     função, coleções) escrito em PoolScript, em Rust (rustc -O, LLVM) e,
+     como referência adicional, em C (gcc -O3);
+   - `pool arquivo.pr --O` (otimizado/JIT) vs binário Rust vs C -O3;
+   - métrica: tempo de execução mediano + pico de RSS, 10 repetições;
+   - **gate atingido quando**: PoolScript ≤ 1,10× o tempo do Rust (paridade
+     dentro de 10%) **OU** PoolScript < C -O3;
+   - programas de I/O e concorrência ficam fora do gate (ecossistema
+     diferente); o gate é codegen puro.
+
+Até os dois gates passarem, as seções 1–10 continuam valendo como rota.
+Cada avanço de fase que aproximar um gate é registrado aqui com data e
+número.
 
 ## 1. Por que este documento
 
@@ -102,6 +134,8 @@ Antes de cobrir, FATIAR para medir:
   nativo vs fallback (contador sob flag de debug existente, check-debug).
 - Critério: nenhum hot loop da suíte pode cair em fallback por opcode não
   implementado; onde cair, ou implementa ou documenta.
+- **Sub-gate ligado ao gate 2 (§0):** o JIT precisa chegar a ≥1,5× no
+  bench --portao como condição intermediária do gate 2.
 
 ### 5.6 Libs (libdb, libhttp, libmail, libmongo, libqr, libregex, libhash,
 ###     libjinker, tbunicode)
@@ -110,6 +144,9 @@ Antes de cobrir, FATIAR para medir:
   mantendo drivers com serviço real no CI.
 - libregex.c e libqr.c são algoritmos puros — propriedade + fuzz já rodam;
   a dívida restante é ramo de erro (injeção deliberada).
+- **libjinker é o alvo do gate 1 (§0):** antes de subir rps, medir onde o
+  tempo vai (perfil de 3.000 rps-alvo: aceite de conexão, parse de request,
+  dispatch, serialize de resposta). Otimização sem perfil é adivinhação.
 
 ## 6. "Tão otimizado quanto Rust" — o que significa em engenharia
 
@@ -138,29 +175,36 @@ catraca `bench --portao` travando regressão.
 ## 7. Metas quantitativas (entram na catraca após a auditoria)
 
 - **Fase 1 — medir**: adotar `cobertura_base.txt` via `--grava`; relatório
-  de calor por faixa. Nenhuma meta nova ainda.
+  de calor por faixa; baseline Jinker rps e baseline gate-2 registrados
+  neste arquivo. Nenhuma meta nova ainda.
 - **Fase 2 — buracos quentes**: ramo ≥ 90% em ps_compiler.c, ps_parser.c,
   ps_lexer.c; jinga_vm.c ≥ 65% de ramo (régua hoje 53.4).
 - **Fase 3 — libs**: todas ≥ 75% ramo; libdb/libhttp/libmail ≥ 85% com
   drivers com serviço.
-- **Fase 4 — performance**: JIT ≥ 1.5× no bench --portao; RSS do hello
-  −10%; fallback de JIT zerado nos opcodes quentes.
+- **Fase 4 — performance**: JIT ≥ 1.5× no bench --portao (condição
+  intermediária do gate 2); RSS do hello −10%; fallback de JIT zerado nos
+  opcodes quentes.
 - Meta que entrar no `cobertura_portao.pr` entra como piso (regressão
   reprova). Queda legítima (código deletado) só via `--grava` de propósito.
 
 ## 8. Ordem de execução (fases com critério de saída)
 
+0. **Registrar baselines dos 2 gates (§0)** — sem número de hoje não há
+   como provar avanço depois. Saída: seção "Baselines" preenchida.
 1. Adotar base de cobertura + commitar `teste/cobertura_base.txt`.
    Saída: job "cobertura" do CI verde (hoje reprova por base ausente).
 2. Relatório de calor de jinga_vm.c (faixas mortas × drivers existentes).
    Saída: lista priorizada de 20 regiões.
 3. UB :1542 e :16172 → reprodutores na suíte C. Saída: casos no `testar`.
-4. Drivers das libs (estendendo os que existem). Saída: libdb/libmail/
+4. Perfil do Jinker em carga (gate 1): onde vão os ms até 3.000 rps.
+   Saída: relatório de perfil + hipóteses ordenadas por ROI.
+5. Drivers das libs (estendendo os que existem). Saída: libdb/libmail/
    libhttp na meta da fase 3.
-5. Parser: corpus quase-válidos. Saída: ramo do parser ≥ 75%.
-6. JIT: inventário de fallback. Saída: relatório + plano IC/superinstrução.
-7. Representação de valores/arena: só DEPOIS de 1–6 — mudança estrutural com
-   catraca de cobertura alta; medir sem teste é cegueira.
+6. Parser: corpus quase-válidos. Saída: ramo do parser ≥ 75%.
+7. JIT: inventário de fallback + itens §6.1–§6.4 na ordem de ROI medido.
+   Saída: avanço verificável rumo ao gate 2 (JIT ≥ 1,5× intermediário).
+8. Representação de valores/arena: só DEPOIS de 1–7 — mudança estrutural
+   com catraca de cobertura alta; medir sem teste é cegueira.
 
 ## 9. Riscos e portões
 
@@ -173,12 +217,17 @@ catraca `bench --portao` travando regressão.
   nunca perseguir 0.1%.
 - OOM do cc1 no -fanalyzer de jinga_vm.c persiste até o split (§5.4.5); o
   portão analisa com filtro — não é desculpa, é registro.
+- Os gates de §0 são de longo prazo (semanas/meses de trabalho de motor);
+  o vigia de progresso acompanha e só interrompe o silêncio quando um gate
+  passa ou quando um marco numerado deste plano é alcançado.
 
 ## 10. Quick wins (primeiras 2 semanas)
 
 1. `cobertura_base.txt` adotado → CI cobertura verde (1 alvo, 0 risco).
 2. Casos de suíte para os 2 UB (1 dia cada).
-3. Script de relatório de calor: lê `cob/vm.info`, cruza com portões/drivers
+3. Baselines dos gates 1 e 2 medidos e registrados (sem isso, nenhuma
+   otimização futura é comprovável).
+4. Script de relatório de calor: lê `cob/vm.info`, cruza com portões/drivers
    existentes.
-4. Corpus quase-válido do parser: o gerador `programas.pr` já existe —
+5. Corpus quase-válido do parser: o gerador `programas.pr` já existe —
    deletar tokens e conferir erro estável.
