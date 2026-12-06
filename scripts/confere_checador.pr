@@ -760,7 +760,7 @@ list funct roda_par(str trab, list prefixo, dict mb, list cs, list indices, bool
     grava(pasta + "/srv.pr", servidor(mb, cs, indices, pasta, porta))
     grava(pasta + "/o.pr", cliente(mb, cs, indices, pasta, porta))
     if mb["dono"] == "WsConnection" {
-        grava(pasta + "/par.pr", os.readFile("teste/ws_par.pr"))
+        grava(pasta + "/par.pr", os.readFile("teste/jingaFILES/ws_par.pr"))
     }
     grava(pasta + "/entrada.txt", "")
     str volta = os.cwd()

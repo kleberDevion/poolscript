@@ -196,10 +196,10 @@ Object funct sobe_http(int porta) {
 }
 
 
-# O par de eco do WebSocket (`teste/ws_par.pr`): o servidor de WebSocket saiu
+# O par de eco do WebSocket (`teste/jingaFILES/ws_par.pr`): o servidor de WebSocket saiu
 # da jinker no 19.0.0, e o cliente ficou.
 Object funct sobe_ws(int porta) {
-    os.writeFile(TMP + "/par.pr", os.readFile("teste/ws_par.pr"))
+    os.writeFile(TMP + "/par.pr", os.readFile("teste/jingaFILES/ws_par.pr"))
     Object p = os.run([POOL, TMP + "/par.pr", str(porta)], capture="live")
     espera_porta(porta)
     return p

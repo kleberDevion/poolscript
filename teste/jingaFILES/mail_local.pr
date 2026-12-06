@@ -5,7 +5,7 @@
 # quando não há `MAIL_USER`/`MAIL_PASS` — ou seja, na máquina de quem
 # desenvolve ele nunca roda. O SMTP inteiro nunca tinha sido exercitado.
 #
-# O servidor é `teste/smtp_falso.py`: STARTTLS de verdade, com certificado
+# O servidor é `teste/pyFILES/smtp_falso.py`: STARTTLS de verdade, com certificado
 # auto-assinado. Isso é o que permite o teste que mais importa e que nenhum
 # outro alcança — **conectar SEM `PS_MAIL_TLS_INSEGURO=1` tem que FALHAR**,
 # porque o certificado não é confiável. É a única prova executável de que o
@@ -36,7 +36,7 @@ LOG_SRV = PASTA + "/ps_smtp_srv.log"
 CASO = PASTA + "/ps_mail_caso.pr"
 ANEXO = PASTA + "/ps_mail_anexo.txt"
 PASTA_COMO_ANEXO = PASTA + "/ps_mail_pasta"
-SRV = "teste/smtp_falso.py"
+SRV = "teste/pyFILES/smtp_falso.py"
 WINDOWS = sys.platform() == "windows"
 
 # O prazo de cada caso, em segundos: o `timeout 25` de antes (ver `executa`).
@@ -486,7 +486,7 @@ if __name__ == "main" {
     # O motor usa `AUTH PLAIN` quando o EHLO o anuncia e `AUTH LOGIN` quando
     # não. Todos os casos acima passam pelo PLAIN; o LOGIN — três trocas, com
     # usuário e senha em base64 em linhas separadas — nunca tinha rodado.
-    porta = sobe_com("teste/smtp_falso.py", "SMTP_FALSO_AUTH=login")
+    porta = sobe_com("teste/pyFILES/smtp_falso.py", "SMTP_FALSO_AUTH=login")
     r = roda("import mail\n"
              + "s = mail.MailServer()\n"
              + "s.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
@@ -509,7 +509,7 @@ if __name__ == "main" {
     erros = erros + conf("autenticou pelo caminho do LOGIN", "LOGIN_OK" in caixa, caixa)
 
     # senha errada pelo caminho do LOGIN é um 535 em OUTRO ponto do código
-    porta = sobe_com("teste/smtp_falso.py", "SMTP_FALSO_AUTH=login")
+    porta = sobe_com("teste/pyFILES/smtp_falso.py", "SMTP_FALSO_AUTH=login")
     r = roda("import mail\n"
              + "s = mail.MailServer()\n"
              + "s.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
@@ -550,7 +550,7 @@ if __name__ == "main" {
     # ── 6. IMAP: a metade LEITORA, que nunca tinha rodado ───────────────────
     #
     # Texto puro e o padrao tambem aqui: `tls=False` pula o TLS IMPLICITO.
-    porta = sobe_com("teste/imap_falso.py", "IMAP_FALSO_SEM_TLS=1")
+    porta = sobe_com("teste/pyFILES/imap_falso.py", "IMAP_FALSO_SEM_TLS=1")
     if porta == 0 {
         post("ERRO: o IMAP falso sem TLS nao subiu —", os.readFile(LOG_SRV))
         encerra(1)
@@ -580,7 +580,7 @@ if __name__ == "main" {
     # (`ps_imap_conecta` chama `liga_tls` logo depois do `connect`, sem
     # STARTTLS), então a verificação de certificado acontece em outro ponto do
     # código — e por isso é testada de novo, não é repetição do caso 1.
-    porta = sobe("teste/imap_falso.py")
+    porta = sobe("teste/pyFILES/imap_falso.py")
     if porta == 0 {
         post("ERRO: o IMAP falso nao subiu —", os.readFile(LOG_SRV))
         encerra(1)
@@ -594,7 +594,7 @@ if __name__ == "main" {
                          "certificado TLS invalido" in r[1], r[1])
 
     # fluxo completo com o escape
-    porta = sobe("teste/imap_falso.py")
+    porta = sobe("teste/pyFILES/imap_falso.py")
     r = roda("import mail\n"
              + "r = mail.MailReader()\n"
              + "r.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
@@ -627,7 +627,7 @@ if __name__ == "main" {
                          "CLOSE" in caixa and "LOGOUT" in caixa, caixa)
 
     # readonly=False tem que mandar SELECT
-    porta = sobe("teste/imap_falso.py")
+    porta = sobe("teste/pyFILES/imap_falso.py")
     r = roda("import mail\n"
              + "r = mail.MailReader()\n"
              + "r.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
@@ -652,7 +652,7 @@ if __name__ == "main" {
     # O segundo é o único jeito de procurar por "relatório", e é um caminho de
     # código inteiro à parte (`imap_cmd_literal`). Testar só o primeiro deixaria
     # ele descoberto — foi o que aconteceu no primeiro rascunho deste teste.
-    porta = sobe("teste/imap_falso.py")
+    porta = sobe("teste/pyFILES/imap_falso.py")
     r = roda("import mail\n"
              + "r = mail.MailReader()\n"
              + "r.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
@@ -669,7 +669,7 @@ if __name__ == "main" {
                          and not "SEARCH_LITERAL" in caixa, caixa)
     erros = erros + conf("IMAP: busca com termo ASCII acha a caixa", "ASCII 7" in r[1], r[1])
 
-    porta = sobe("teste/imap_falso.py")
+    porta = sobe("teste/pyFILES/imap_falso.py")
     r = roda("import mail\n"
              + "r = mail.MailReader()\n"
              + "r.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
@@ -694,7 +694,7 @@ if __name__ == "main" {
     # se o assunto chega legível. Cada caso aciona um caminho diferente, e os
     # esperados foram conferidos contra o que o Python entrega
     # (`email.header.decode_header`).
-    porta = sobe("teste/imap_falso.py")
+    porta = sobe("teste/pyFILES/imap_falso.py")
     r = roda("import mail\n"
              + "r = mail.MailReader()\n"
              + "r.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
@@ -724,7 +724,7 @@ if __name__ == "main" {
                          "C6 corpo em base64" in r[1], r[1])
 
     # senha errada e mensagem inexistente: os dois viram erro na linguagem
-    porta = sobe("teste/imap_falso.py")
+    porta = sobe("teste/pyFILES/imap_falso.py")
     r = roda("import mail\n"
              + "r = mail.MailReader()\n"
              + "r.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
@@ -732,7 +732,7 @@ if __name__ == "main" {
              + "post(\"LOGOU\")\n", "PS_MAIL_TLS_INSEGURO=1")
     erros = erros + conf("IMAP: senha errada falha", r[0] != 0 and not "LOGOU" in r[1], r[1])
 
-    porta = sobe("teste/imap_falso.py")
+    porta = sobe("teste/pyFILES/imap_falso.py")
     r = roda("import mail\n"
              + "r = mail.MailReader()\n"
              + "r.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
@@ -831,7 +831,7 @@ if __name__ == "main" {
     #     válido de tamanho zero, e o `le_bytes` escrevia nele sem parar. Heap
     #     corrompido, SIGABRT. Servidor hostil (ou MITM, ou servidor com bug)
     #     derrubava o processo inteiro — num jinker, todas as requisições.
-    porta = sobe_com("teste/imap_falso.py", "IMAP_FALSO_HOSTIL=literal_negativo")
+    porta = sobe_com("teste/pyFILES/imap_falso.py", "IMAP_FALSO_HOSTIL=literal_negativo")
     r = roda("import mail\n"
              + "r = mail.MailReader()\n"
              + "r.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
@@ -847,7 +847,7 @@ if __name__ == "main" {
     #     estrito, devolvia -1, e o -1 virava `ncru = 0` — o corpo INTEIRO
     #     sumia, sem erro e sem aviso. O Python descarta o byte inválido e
     #     decodifica o resto; o esperado abaixo é o que ele entrega.
-    porta = sobe("teste/imap_falso.py")
+    porta = sobe("teste/pyFILES/imap_falso.py")
     r = roda("import mail\n"
              + "r = mail.MailReader()\n"
              + "r.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
@@ -863,7 +863,7 @@ if __name__ == "main" {
     # 7.7 CR/LF no argumento de um comando IMAP vira OUTRO comando: o
     #     `imap_aspas` escapava `"` e `\` e ignorava justo os dois bytes que
     #     quebram a linha. Uma pasta vinda de dado de usuário virava DELETE.
-    porta = sobe("teste/imap_falso.py")
+    porta = sobe("teste/pyFILES/imap_falso.py")
     r = roda("import mail\n"
              + "r = mail.MailReader()\n"
              + "r.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"

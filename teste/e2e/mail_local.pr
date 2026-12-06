@@ -1,0 +1,888 @@
+# mail contra um SMTP local — sem Gmail, sem credencial, sem rede.
+#
+# POR QUE ISTO EXISTE: `libs/ps_mail.c` são 943 linhas em **0,6% de cobertura**.
+# O outro teste (`teste/e2e/mail.pr`) fala com o Gmail de verdade e diz PULOU
+# quando não há `MAIL_USER`/`MAIL_PASS` — ou seja, na máquina de quem
+# desenvolve ele nunca roda. O SMTP inteiro nunca tinha sido exercitado.
+#
+# O servidor é `teste/pyFILES/smtp_falso.py`: STARTTLS de verdade, com certificado
+# auto-assinado. Isso é o que permite o teste que mais importa e que nenhum
+# outro alcança — **conectar SEM `PS_MAIL_TLS_INSEGURO=1` tem que FALHAR**,
+# porque o certificado não é confiável. É a única prova executável de que o
+# `SSL_VERIFY_PEER` + `SSL_set1_host` do §3.4 fazem efeito; até aqui a
+# evidência era o diff.
+#
+# Precisa de `openssl` e `python3`. Sem eles, PULOU — nunca falso verde.
+import os
+import sys
+import date
+
+# Tudo mora numa pasta RELATIVA à corrente, criada aqui e apagada no fim pelo
+# próprio motor: o certificado, a caixa e o log do servidor falso, o programa
+# de cada caso e o anexo. Era tudo em /tmp, apagado com `rm` pelo `os.cmd`, e
+# isso só vale inteiro no Linux e no macOS: no Windows o motor é nativo,
+# "/tmp/x" é "<disco>:\tmp\x", na raiz do disco corrente, e o cmd.exe não tem
+# `rm`.
+#
+# Os caminhos vão com "/" nos três sistemas: o `attach` tira o nome do anexo
+# do que vem depois do último separador (`/`, e no Windows também `\`;
+# `met_mm_attach` em vm/jinga_vm.c, pela regra de vm/ps_caminho.h), e o caso
+# 5c confere esse nome na caixa.
+PASTA = "ps_e2e_mail_local"
+CERT = PASTA + "/ps_smtp_cert.pem"
+CHAVE = PASTA + "/ps_smtp_key.pem"
+CAIXA = PASTA + "/ps_smtp_caixa.txt"
+LOG_SRV = PASTA + "/ps_smtp_srv.log"
+CASO = PASTA + "/ps_mail_caso.pr"
+ANEXO = PASTA + "/ps_mail_anexo.txt"
+PASTA_COMO_ANEXO = PASTA + "/ps_mail_pasta"
+SRV = "teste/pyFILES/smtp_falso.py"
+WINDOWS = sys.platform() == "windows"
+
+# O prazo de cada caso, em segundos: o `timeout 25` de antes (ver `executa`).
+PRAZO = 25
+
+erros = 0
+
+# Quantos arquivos de comandos o `com_ambiente` já gravou (só no Windows).
+n_amb = 0
+
+
+# ── processos: sem shell, nos três sistemas ─────────────────────────────────
+#
+# Os casos e os servidores falsos rodam pelo `os.run([...], capture="live")`:
+# o `Process` que volta dá os dois canais, o código de saída e o `kill()`, sem
+# shell no meio. Antes era tudo linha de sh pelo `os.cmd` (`command -v`,
+# `timeout 25`, `setsid ... &`, `sleep 0.1`, `> arq 2>&1; echo $?`), e isso só
+# existe inteiro no Linux: no macOS não há `timeout` nem `setsid`; no Windows
+# o `os.cmd` é o cmd.exe, sem aspas simples, `;`, `&` no fim, `$?`, `VAR=x
+# prog` nem /dev/null.
+
+
+# Os dois canais são lidos JUNTOS, cada um numa tarefa: lendo o stdout até o
+# fim antes do stderr, um filho que enche o cano do stderr fica parado
+# esperando alguém ler, e o prazo o daria como travado sem ele ter travado.
+async funct junta_saida(p) {
+    texto = ""
+    parte = p.read()
+    while parte != "" {
+        texto = texto + parte
+        parte = p.read()
+    }
+    return texto
+}
+
+
+async funct junta_erro(p) {
+    texto = ""
+    parte = p.read_err()
+    while parte != "" {
+        texto = texto + parte
+        parte = p.read_err()
+    }
+    return texto
+}
+
+
+# Encerra `p` e o que ele disparou. No Linux e no macOS é o `kill()`, o sinal
+# 15 do `timeout` de antes, e `p` é o próprio programa (o `env` do
+# `com_ambiente` dá lugar a ele). No Windows, com variável de ambiente, `p` é
+# o cmd.exe do `com_ambiente`, e o `kill()` encerraria só ele: o programa
+# seguiria rodando, segurando os canais, e a leitura deles não acabaria. O
+# `taskkill /T` encerra a árvore inteira; o `kill()` depois garante o próprio
+# `p`.
+funct mata(p) {
+    if WINDOWS {
+        os.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture=True)
+    }
+    p.kill()
+}
+
+
+# O VIGIA de uma execução: acorda a cada 10 ms e, passado o PRAZO com o filho
+# ainda rodando, encerra o filho — a leitura dos canais chega ao fim e o
+# `wait` volta. Ninguém espera por ele: terminada a execução, ele vê `acabou`
+# na próxima vez que acorda e termina sozinho; o motor não espera tarefa
+# pendente no fim do programa.
+async funct vigia(p, estado) {
+    fim = date.monotonic() + PRAZO
+    while not estado["acabou"] {
+        if date.monotonic() >= fim {
+            estado["estourou"] = True
+            mata(p)
+            return
+        }
+        sleep(0.01)
+    }
+}
+
+
+# Roda `args` com a entrada fechada e o PRAZO, e devolve [rc, saida]. A saída
+# é o stdout seguido do stderr: o `> arq 2>&1` de antes juntava os dois num
+# arquivo só; aqui são dois canos, e toda conferência abaixo é de trecho
+# contido, que não depende da ordem entre um e outro.
+#
+# Travar continua sendo morte: passado o PRAZO, o filho é encerrado e o código
+# vira 124, o que o `timeout` devolvia. Morte por sinal sai como o shell
+# contava, 128 + sinal, no Linux e no macOS; o Windows não tem sinal, e lá o
+# código é o que o sistema deu ao processo (ver `abortou`).
+funct executa(args) {
+    using os.run(args, capture="live") as p {
+        p.close()
+        estado = {"acabou": False, "estourou": False}
+        vigia(p, estado)
+        canais = gather(junta_saida(p), junta_erro(p))
+        rc = p.wait()
+        estado["acabou"] = True
+    }
+    if estado["estourou"] {
+        rc = 124
+    }
+    elif rc < 0 and not WINDOWS {
+        rc = 128 - rc
+    }
+    return [rc, canais[0] + canais[1]]
+}
+
+
+# O programa `args` com a variável `env` ("NOME=valor") no ambiente dele, e só
+# no dele; com `env` vazio, o próprio `args`. O `os.run` não recebe ambiente.
+# No Linux e no macOS ela vai pelo `env` (`env NOME=valor prog args`, sem
+# shell), que dá lugar ao programa. No Windows é o `set "NOME=valor"` do
+# cmd.exe, num arquivo de comandos: na linha do `cmd /c` que o `os.run` monta,
+# a aspa de dentro chega como `\"`, que o cmd.exe não desfaz. O `exit /b`
+# devolve o código do programa como o do cmd.exe.
+#
+# Cada chamada grava o SEU arquivo: o servidor falso fica no ar depois do
+# caso, e o cmd.exe relê o arquivo de comandos a cada linha que executa —
+# regravá-lo embaixo dele trocaria o que ele roda quando o servidor sair.
+funct com_ambiente(args, env) {
+    global n_amb
+    if env == "" {
+        return args
+    }
+    if not WINDOWS {
+        return ["env", env] + args
+    }
+    n_amb = n_amb + 1
+    arq = PASTA + "/ambiente_" + str(n_amb) + ".cmd"
+    linha = "\"" + args[0].replace("/", "\\").replace("%", "%%") + "\""
+    for each a in args[1:] {
+        linha = linha + " \"" + a.replace("%", "%%") + "\""
+    }
+    os.writeFile(arq, "@echo off\r\n"
+                 + "set \"" + env.replace("%", "%%") + "\"\r\n"
+                 + linha + "\r\n"
+                 + "exit /b %errorlevel%\r\n")
+    return ["cmd.exe", "/d", "/c", arq.replace("/", "\\")]
+}
+
+
+# O filho morreu num abort, que é por onde saem a proteção da pilha e a do
+# heap. No Linux e no macOS é o SIGABRT: 134, que é 128 + 6, como o shell
+# contava (ver `executa`). O Windows não tem sinal: lá o abort e a proteção da
+# pilha saem pelo encerramento de emergência do sistema, com a exceção
+# 0xC0000409, e o heap corrompido com a 0xC0000374 — que o `wait()` devolve
+# como int de 32 bits com sinal.
+funct abortou(rc) {
+    if WINDOWS {
+        return rc == 0xC0000409 - 4294967296 or rc == 0xC0000374 - 4294967296
+    }
+    return rc == 134
+}
+
+
+# Sai apagando a pasta da rodada (o `rm` do fim, de antes). No Windows arquivo
+# aberto não se apaga, e a pasta com ele dentro também não: por isso tudo aqui
+# se lê pelo `os.readFile`, que fecha na hora, e não pelo `open(...).read()`,
+# que deixava o arquivo aberto até o coletor passar.
+funct encerra(codigo) {
+    if os.exists(PASTA) {
+        os.rmdir(PASTA, force=True)
+    }
+    sys.exit(codigo)
+}
+
+
+# O programa existe e roda? Era `command -v` pelo /bin/sh, com o `$?` gravado
+# num arquivo em /tmp. Agora quem responde é o próprio programa, sem shell: o
+# que não existe levanta IOError no `os.run`, e o que existe sai 0 com `arg`.
+# Sair 0 faz parte da resposta: no Windows, sem o Python instalado, `python3`
+# ainda acha o atalho que o sistema põe no PATH, que só avisa que falta
+# instalar e sai 9009.
+funct tem(cmd, arg) {
+    try {
+        return executa([cmd, arg])[0] == 0
+    } catch (IOError e) {
+        return False
+    }
+}
+
+
+funct conf(nome, cond, detalhe) {
+    if cond {
+        post("   ok  " + nome)
+        return 0
+    }
+    post("   ERRO " + nome + " — " + detalhe)
+    return 1
+}
+
+
+# Roda um .pr com o ambiente dado e devolve [rc, saida].
+funct roda(fonte, env) {
+    using open(CASO, "w") as f {
+        f.write(fonte)
+    }
+    return executa(com_ambiente([sys.executable, CASO], env))
+}
+
+
+# Sobe o servidor e devolve a PORTA que ele pegou (0 = não subiu).
+#
+# A porta é escolhida pelo sistema (`bind(0)`) e o servidor a anuncia na
+# primeira linha da caixa. Porta fixa colide com a sobra da rodada anterior —
+# o servidor anterior fica até 60 s no ar, e o teste reprovava por "não subiu"
+# sem ter nada a ver com mail.
+#
+# A espera é por SINAL (a linha `PRONTO` aparecer), não por `sleep` no escuro.
+funct sobe_servidor() {
+    return sobe(SRV)
+}
+
+
+# O mesmo, escolhendo o script: `smtp_falso.py` ou `imap_falso.py`. Os dois
+# falam o mesmo protocolo de arranque (porta 0, anuncia na 1ª linha da caixa).
+funct sobe(script) {
+    return sobe_com(script, "")
+}
+
+
+# O mesmo, com variáveis de ambiente pro servidor falso (ex.: anunciar só
+# `AUTH LOGIN` em vez de `PLAIN`).
+#
+# O servidor é um `Process` (ver `com_ambiente`), com canais próprios que
+# ninguém lê: ele só escreve se cair, e aí o que escreveu vai pro LOG_SRV (o
+# `> ps_smtp_srv.log 2>&1` de antes). Fica no ar depois do caso, como ficava
+# com o `setsid ... &`: sai sozinho em até 60 s.
+#
+# A caixa é ESVAZIADA, não apagada (era `rm -f`), e só depois que o servidor
+# ANTERIOR gravou o diálogo dele (a espera do `le_caixa`, logo abaixo). Essa
+# gravação vem quando o cliente dele sai, e nos casos que não conferem a caixa
+# ninguém a esperava: caindo na caixa já esvaziada, ela virava a primeira
+# linha — `CLARO EHLO ...` no lugar do `PRONTO` — e o `int("EHLO")` derrubava
+# o teste. Medido na VPS com a gravação do servidor atrasada de propósito:
+# caíam o original e o portado, e com atraso pequeno o portado caía primeiro
+# (o `os.writeFile` esvazia na hora; o `rm -f` pelo `os.cmd` ainda subia um
+# `sh`). Pelo mesmo motivo o sinal é a linha que COMEÇA com `PRONTO`, a que o
+# servidor novo escreve ao abrir a caixa do zero, e não qualquer linha com
+# duas palavras.
+funct sobe_com(script, env) {
+    if os.exists(CAIXA) {
+        le_caixa()
+    }
+    os.writeFile(CAIXA, "")
+    p = os.run(com_ambiente(["python3", script, "0", CERT, CHAVE, CAIXA], env),
+               capture="live")
+    p.close()
+    i = 0
+    while i < 100 {
+        prim = os.readFile(CAIXA).split("\n")[0].split()
+        if len(prim) > 1 and prim[0] == "PRONTO" {
+            return int(prim[1])
+        }
+        sleep(0.1)
+        i = i + 1
+    }
+    # não subiu: o log só está inteiro depois que ele sai
+    mata(p)
+    canais = gather(junta_saida(p), junta_erro(p))
+    os.writeFile(LOG_SRV, canais[0] + canais[1])
+    return 0
+}
+
+
+# A caixa DEPOIS que o servidor gravou o diálogo do caso.
+#
+# O servidor falso só escreve o que viu quando o diálogo acaba, e fecha com a
+# linha `--- fim do dialogo`. Essa escrita vem depois da resposta ao último
+# comando: o cliente sai, e o teste pode ler a caixa antes dela. A corrida já
+# existia com o `timeout` e o `sh` de antes, que só davam mais tempo ao
+# servidor; com o `executa` a leitura vem logo que o cliente sai, e na VPS a
+# caixa chegou a ser lida só com o `PRONTO <porta>`: a conferência de presença
+# reprovou sem defeito nenhum, e a de ausência (`not "DELETE" in caixa`) passa
+# sem ter visto o diálogo.
+#
+# A espera é pelo SINAL, como a da subida. O teto de 5 s é pro diálogo que não
+# houve (o cliente caiu antes de conectar): aí confere assim mesmo, e a caixa
+# sem a linha de fim aparece no detalhe do erro.
+funct le_caixa() {
+    i = 0
+    while i < 50 {
+        lido = os.readFile(CAIXA)
+        if "--- fim do dialogo" in lido {
+            return lido
+        }
+        sleep(0.1)
+        i = i + 1
+    }
+    return os.readFile(CAIXA)
+}
+
+
+if __name__ == "main" {
+    if not tem("openssl", "version") or not tem("python3", "--version") {
+        post("PULOU — falta openssl ou python3")
+        sys.exit(0)
+    }
+
+    # a rodada começa do ZERO: a sobra de uma que caiu no meio sai antes
+    if os.exists(PASTA) {
+        os.rmdir(PASTA, force=True)
+    }
+    os.mkdir(PASTA)
+
+    # certificado auto-assinado, válido por 2 dias. É de propósito que ele NÃO
+    # seja confiável: metade deste teste é o cliente recusá-lo. A saída do
+    # `openssl` não interessa (era o `> /dev/null 2>&1`): quem diz se deu certo
+    # é o arquivo existir.
+    executa(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-keyout", CHAVE,
+             "-out", CERT, "-days", "2", "-nodes", "-subj", "/CN=localhost"])
+    if not os.exists(CERT) {
+        post("PULOU — openssl nao gerou o certificado")
+        encerra(0)
+    }
+
+    # ── 0. texto puro: o padrao de conn() ───────────────────────────────────
+    #
+    # O STARTTLS era obrigatorio; agora `tls=False` e o padrao. O servidor
+    # falso sem TLS anuncia AUTH no EHLO e nao anuncia STARTTLS.
+    porta = sobe_com(SRV, "SMTP_FALSO_SEM_TLS=1")
+    if porta == 0 {
+        post("ERRO: o SMTP falso sem TLS nao subiu —", os.readFile(LOG_SRV))
+        encerra(1)
+    }
+    r = roda("import mail\n"
+             + "s = mail.MailServer()\n"
+             + "s.conn(\"127.0.0.1\", " + str(porta) + ")\n"
+             + "s.login(\"teste@local\", \"segredo123\")\n"
+             + "m = mail.MailMessage()\n"
+             + "m.fromAddress(\"teste@local\")\n"
+             + "m.toAddress(\"destino@local\")\n"
+             + "m.subject(\"sem TLS\")\n"
+             + "m.body(\"texto puro\")\n"
+             + "s.send(m)\n"
+             + "s.quit()\n"
+             + "post(\"ENVIOU\")\n", "")
+    erros = erros + conf("SMTP: texto puro e o padrao", r[0] == 0 and "ENVIOU" in r[1], r[1])
+    caixa = ""
+    if os.exists(CAIXA) {
+        caixa = le_caixa()
+    }
+    erros = erros + conf("SMTP: nao mandou STARTTLS",
+                         "CLARO EHLO" in caixa and not "STARTTLS" in caixa
+                         and not "TLS_OK" in caixa, caixa)
+    erros = erros + conf("SMTP: autenticou e enviou sem TLS",
+                         "LOGIN_OK teste@local" in caixa
+                         and "CLARO MAIL FROM:<teste@local>" in caixa, caixa)
+
+    # com tls=True o servidor sem STARTTLS tem que ser recusado
+    porta = sobe_com(SRV, "SMTP_FALSO_SEM_TLS=1")
+    r = roda("import mail\n"
+             + "s = mail.MailServer()\n"
+             + "s.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
+             + "post(\"CONECTOU\")\n", "")
+    erros = erros + conf("SMTP: tls=True exige STARTTLS",
+                         r[0] != 0 and not "CONECTOU" in r[1]
+                         and "nao anunciou STARTTLS" in r[1], r[1])
+
+    # ── 1. certificado nao confiavel: TEM que ser recusado ──────────────────
+    porta = sobe_servidor()
+    if porta == 0 {
+        post("ERRO: o SMTP falso nao subiu —", os.readFile(LOG_SRV))
+        encerra(1)
+    }
+    r = roda("import mail\n"
+             + "s = mail.MailServer()\n"
+             + "s.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
+             + "post(\"CONECTOU\")\n", "")
+    erros = erros + conf("cert auto-assinado é RECUSADO", r[0] != 0, r[1])
+    erros = erros + conf("e o erro diz o motivo e a saida",
+                         "certificado TLS invalido" in r[1] and "PS_MAIL_TLS_INSEGURO" in r[1],
+                         r[1])
+    caixa = ""
+    if os.exists(CAIXA) {
+        caixa = le_caixa()
+    }
+    erros = erros + conf("o servidor viu o handshake ser recusado",
+                         "HANDSHAKE_RECUSADO" in caixa, caixa)
+    erros = erros + conf("STARTTLS foi negociado antes do TLS",
+                         "CLARO STARTTLS" in caixa, caixa)
+
+    # ── 2. com o escape explicito: fluxo completo ───────────────────────────
+    porta = sobe_servidor()
+    if porta == 0 {
+        post("ERRO: o SMTP falso nao subiu (2)")
+        encerra(1)
+    }
+    r = roda("import mail\n"
+             + "s = mail.MailServer()\n"
+             + "s.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
+             + "s.login(\"teste@local\", \"segredo123\")\n"
+             + "m = mail.MailMessage()\n"
+             + "m.fromAddress(\"teste@local\")\n"
+             + "m.toAddress(\"destino@local\")\n"
+             + "m.subject(\"assunto do teste\")\n"
+             + "m.body(\"corpo da mensagem\")\n"
+             + "s.send(m)\n"
+             + "s.quit()\n"
+             + "post(\"ENVIOU\")\n", "PS_MAIL_TLS_INSEGURO=1")
+    erros = erros + conf("com o escape, o envio completa", r[0] == 0 and "ENVIOU" in r[1], r[1])
+    caixa = ""
+    if os.exists(CAIXA) {
+        caixa = le_caixa()
+    }
+    erros = erros + conf("TLS estabelecido", "TLS_OK" in caixa, caixa)
+    erros = erros + conf("autenticou", "LOGIN_OK teste@local" in caixa, caixa)
+    erros = erros + conf("mandou MAIL FROM", "MAIL FROM:<teste@local>" in caixa, caixa)
+    erros = erros + conf("mandou RCPT TO", "RCPT TO:<destino@local>" in caixa, caixa)
+    erros = erros + conf("o corpo chegou com o assunto",
+                         "Subject: assunto do teste" in caixa, caixa)
+    # o corpo vai em base64 dentro de multipart — conferir o MIME é conferir
+    # que a montagem da mensagem está certa, não só que "algo" chegou
+    erros = erros + conf("montou MIME multipart", "multipart/mixed" in caixa, caixa)
+    erros = erros + conf("corpo em base64", "Y29ycG8gZGEgbWVuc2FnZW0=" in caixa, caixa)
+    erros = erros + conf("encerrou com QUIT", "SEGURO QUIT" in caixa, caixa)
+
+    # ── 3. senha errada: o 535 tem que virar erro na linguagem ──────────────
+    porta = sobe_servidor()
+    if porta == 0 {
+        post("ERRO: o SMTP falso nao subiu (3)")
+        encerra(1)
+    }
+    r = roda("import mail\n"
+             + "s = mail.MailServer()\n"
+             + "s.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
+             + "s.login(\"teste@local\", \"senha ERRADA\")\n"
+             + "post(\"LOGOU\")\n", "PS_MAIL_TLS_INSEGURO=1")
+    erros = erros + conf("senha errada falha", r[0] != 0 and not "LOGOU" in r[1], r[1])
+
+    # ── 4. porta fechada: erro de conexao, nao trava nem crash ──────────────
+    r = roda("import mail\n"
+             + "s = mail.MailServer()\n"
+             + "s.conn(\"127.0.0.1\", 1, True)\n"
+             + "post(\"CONECTOU\")\n", "PS_MAIL_TLS_INSEGURO=1")
+    erros = erros + conf("porta fechada falha limpo", r[0] != 0 and not "CONECTOU" in r[1], r[1])
+
+    # ── 5. host que nao resolve ─────────────────────────────────────────────
+    r = roda("import mail\n"
+             + "s = mail.MailServer()\n"
+             + "s.conn(\"nao.existe.mesmo.invalido\", 587, True)\n"
+             + "post(\"CONECTOU\")\n", "PS_MAIL_TLS_INSEGURO=1")
+    erros = erros + conf("host inexistente falha limpo", r[0] != 0 and not "CONECTOU" in r[1], r[1])
+
+    # ── 5b. AUTH LOGIN: o outro ramo da autenticação ────────────────────────
+    #
+    # O motor usa `AUTH PLAIN` quando o EHLO o anuncia e `AUTH LOGIN` quando
+    # não. Todos os casos acima passam pelo PLAIN; o LOGIN — três trocas, com
+    # usuário e senha em base64 em linhas separadas — nunca tinha rodado.
+    porta = sobe_com("teste/pyFILES/smtp_falso.py", "SMTP_FALSO_AUTH=login")
+    r = roda("import mail\n"
+             + "s = mail.MailServer()\n"
+             + "s.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
+             + "s.login(\"teste@local\", \"segredo123\")\n"
+             + "m = mail.MailMessage()\n"
+             + "m.fromAddress(\"teste@local\")\n"
+             + "m.toAddress(\"destino@local\")\n"
+             + "m.subject(\"por login\")\n"
+             + "m.body(\"corpo\")\n"
+             + "s.send(m)\n"
+             + "s.quit()\n"
+             + "post(\"ENVIOU\")\n", "PS_MAIL_TLS_INSEGURO=1")
+    erros = erros + conf("AUTH LOGIN completa o envio", r[0] == 0 and "ENVIOU" in r[1], r[1])
+    caixa = ""
+    if os.exists(CAIXA) {
+        caixa = le_caixa()
+    }
+    erros = erros + conf("usou AUTH LOGIN, nao PLAIN",
+                         "SEGURO AUTH LOGIN" in caixa and not "AUTH PLAIN" in caixa, caixa)
+    erros = erros + conf("autenticou pelo caminho do LOGIN", "LOGIN_OK" in caixa, caixa)
+
+    # senha errada pelo caminho do LOGIN é um 535 em OUTRO ponto do código
+    porta = sobe_com("teste/pyFILES/smtp_falso.py", "SMTP_FALSO_AUTH=login")
+    r = roda("import mail\n"
+             + "s = mail.MailServer()\n"
+             + "s.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
+             + "s.login(\"teste@local\", \"ERRADA\")\n"
+             + "post(\"LOGOU\")\n", "PS_MAIL_TLS_INSEGURO=1")
+    erros = erros + conf("AUTH LOGIN com senha errada falha",
+                         r[0] != 0 and not "LOGOU" in r[1], r[1])
+
+    # ── 5c. anexo: outra montagem de MIME ───────────────────────────────────
+    porta = sobe_servidor()
+    using open(ANEXO, "w") as f {
+        f.write("conteudo do anexo")
+    }
+    r = roda("import mail\n"
+             + "s = mail.MailServer()\n"
+             + "s.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
+             + "s.login(\"teste@local\", \"segredo123\")\n"
+             + "m = mail.MailMessage()\n"
+             + "m.fromAddress(\"teste@local\")\n"
+             + "m.toAddress(\"destino@local\")\n"
+             + "m.subject(\"com anexo\")\n"
+             + "m.body(\"olha o anexo\")\n"
+             + "m.attach(\"" + ANEXO + "\")\n"
+             + "s.send(m)\n"
+             + "s.quit()\n"
+             + "post(\"ENVIOU\")\n", "PS_MAIL_TLS_INSEGURO=1")
+    erros = erros + conf("envio com anexo completa", r[0] == 0 and "ENVIOU" in r[1], r[1])
+    caixa = ""
+    if os.exists(CAIXA) {
+        caixa = le_caixa()
+    }
+    erros = erros + conf("o anexo entra como parte MIME própria",
+                         "ps_mail_anexo.txt" in caixa, caixa)
+    # "conteudo do anexo" em base64 — o anexo vai codificado, não cru
+    erros = erros + conf("anexo vai em base64",
+                         "Y29udGV1ZG8gZG8gYW5leG8=" in caixa, caixa)
+
+    # ── 6. IMAP: a metade LEITORA, que nunca tinha rodado ───────────────────
+    #
+    # Texto puro e o padrao tambem aqui: `tls=False` pula o TLS IMPLICITO.
+    porta = sobe_com("teste/pyFILES/imap_falso.py", "IMAP_FALSO_SEM_TLS=1")
+    if porta == 0 {
+        post("ERRO: o IMAP falso sem TLS nao subiu —", os.readFile(LOG_SRV))
+        encerra(1)
+    }
+    r = roda("import mail\n"
+             + "r = mail.MailReader()\n"
+             + "r.conn(\"127.0.0.1\", " + str(porta) + ")\n"
+             + "r.login(\"teste@local\", \"segredo123\")\n"
+             + "r.select(\"INBOX\")\n"
+             + "post(\"N\", len(r.search(\"ALL\")))\n"
+             + "r.close()\n", "")
+    erros = erros + conf("IMAP: texto puro e o padrao", r[0] == 0 and "N 7" in r[1], r[1])
+    caixa = ""
+    if os.exists(CAIXA) {
+        caixa = le_caixa()
+    }
+    erros = erros + conf("IMAP: sem TLS_OK no servidor", not "TLS_OK" in caixa, caixa)
+    erros = erros + conf("IMAP: autenticou em texto puro", "LOGIN_OK" in caixa, caixa)
+
+    #
+    # `ps_mail.c` são duas metades. A de enviar (SMTP) já está coberta acima; a
+    # de ler (`MailReader`) estava INTEIRA sem teste — conectar, login, select,
+    # search, fetch e close nunca tinham executado, porque o único teste de
+    # leitura fala com o Gmail e diz PULOU sem credencial.
+    #
+    # Diferença de protocolo que importa: o IMAP aqui usa TLS IMPLÍCITO
+    # (`ps_imap_conecta` chama `liga_tls` logo depois do `connect`, sem
+    # STARTTLS), então a verificação de certificado acontece em outro ponto do
+    # código — e por isso é testada de novo, não é repetição do caso 1.
+    porta = sobe("teste/pyFILES/imap_falso.py")
+    if porta == 0 {
+        post("ERRO: o IMAP falso nao subiu —", os.readFile(LOG_SRV))
+        encerra(1)
+    }
+    r = roda("import mail\n"
+             + "r = mail.MailReader()\n"
+             + "r.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
+             + "post(\"CONECTOU\")\n", "")
+    erros = erros + conf("IMAP: cert auto-assinado é RECUSADO", r[0] != 0, r[1])
+    erros = erros + conf("IMAP: o erro diz o motivo",
+                         "certificado TLS invalido" in r[1], r[1])
+
+    # fluxo completo com o escape
+    porta = sobe("teste/pyFILES/imap_falso.py")
+    r = roda("import mail\n"
+             + "r = mail.MailReader()\n"
+             + "r.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
+             + "r.login(\"teste@local\", \"segredo123\")\n"
+             + "r.select(\"INBOX\")\n"
+             + "ids = r.search(\"ALL\")\n"
+             + "post(\"N\", len(ids))\n"
+             + "post(\"ASSUNTO\", ids[0][\"subject\"])\n"
+             + "post(\"CORPO\", r.body(\"2\").strip())\n"
+             + "r.close()\n", "PS_MAIL_TLS_INSEGURO=1")
+    erros = erros + conf("IMAP: fluxo completo roda", r[0] == 0, r[1])
+    # 6 mensagens na caixa falsa, uma por caminho de decodificação
+    erros = erros + conf("IMAP: search devolve a caixa inteira", "N 7" in r[1], r[1])
+    # o search faz um FETCH do CABEÇALHO por id, e é de lá que sai o assunto
+    erros = erros + conf("IMAP: o assunto vem do FETCH do cabecalho",
+                         "ASSUNTO b64" in r[1], r[1])
+    # o corpo tem acento de propósito: o literal `{n}` do IMAP conta BYTES, e
+    # cortar por caractere entregaria a mensagem partida no meio de um UTF-8
+    erros = erros + conf("IMAP: corpo com acento chega inteiro",
+                         "corpo com ção e ê" in r[1], r[1])
+    caixa = ""
+    if os.exists(CAIXA) {
+        caixa = le_caixa()
+    }
+    erros = erros + conf("IMAP: autenticou", "LOGIN_OK" in caixa, caixa)
+    # `select(readonly=True)` é o padrão e vira EXAMINE, não SELECT
+    erros = erros + conf("IMAP: readonly padrao manda EXAMINE",
+                         "EXAMINE" in caixa, caixa)
+    erros = erros + conf("IMAP: encerrou com CLOSE e LOGOUT",
+                         "CLOSE" in caixa and "LOGOUT" in caixa, caixa)
+
+    # readonly=False tem que mandar SELECT
+    porta = sobe("teste/pyFILES/imap_falso.py")
+    r = roda("import mail\n"
+             + "r = mail.MailReader()\n"
+             + "r.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
+             + "r.login(\"teste@local\", \"segredo123\")\n"
+             + "r.select(\"INBOX\", readonly=False)\n"
+             + "r.close()\n"
+             + "post(\"OK\")\n", "PS_MAIL_TLS_INSEGURO=1")
+    caixa = ""
+    if os.exists(CAIXA) {
+        caixa = le_caixa()
+    }
+    erros = erros + conf("IMAP: readonly=False manda SELECT",
+                         "C A2 SELECT" in caixa, caixa)
+
+    # Busca com TERMO tem DOIS caminhos no motor, e quem escolhe é
+    # `tem_nao_ascii(termo)`:
+    #
+    #   termo ASCII   -> `SEARCH CHARSET UTF-8 SUBJECT "acentuada"` (entre aspas)
+    #   termo com acento -> `SEARCH CHARSET UTF-8 SUBJECT {n}`, o servidor
+    #                       responde `+`, e os BYTES crus vão na linha seguinte
+    #
+    # O segundo é o único jeito de procurar por "relatório", e é um caminho de
+    # código inteiro à parte (`imap_cmd_literal`). Testar só o primeiro deixaria
+    # ele descoberto — foi o que aconteceu no primeiro rascunho deste teste.
+    porta = sobe("teste/pyFILES/imap_falso.py")
+    r = roda("import mail\n"
+             + "r = mail.MailReader()\n"
+             + "r.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
+             + "r.login(\"teste@local\", \"segredo123\")\n"
+             + "r.select(\"INBOX\")\n"
+             + "post(\"ASCII\", len(r.search(\"SUBJECT\", \"acentuada\")))\n"
+             + "r.close()\n", "PS_MAIL_TLS_INSEGURO=1")
+    caixa = ""
+    if os.exists(CAIXA) {
+        caixa = le_caixa()
+    }
+    erros = erros + conf("IMAP: termo ASCII vai entre aspas, sem literal",
+                         "SEARCH CHARSET UTF-8 SUBJECT \"acentuada\"" in caixa
+                         and not "SEARCH_LITERAL" in caixa, caixa)
+    erros = erros + conf("IMAP: busca com termo ASCII acha a caixa", "ASCII 7" in r[1], r[1])
+
+    porta = sobe("teste/pyFILES/imap_falso.py")
+    r = roda("import mail\n"
+             + "r = mail.MailReader()\n"
+             + "r.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
+             + "r.login(\"teste@local\", \"segredo123\")\n"
+             + "r.select(\"INBOX\")\n"
+             + "post(\"ACENTO\", len(r.search(\"SUBJECT\", \"relatório\")))\n"
+             + "r.close()\n", "PS_MAIL_TLS_INSEGURO=1")
+    caixa = ""
+    if os.exists(CAIXA) {
+        caixa = le_caixa()
+    }
+    erros = erros + conf("IMAP: termo com acento usa LITERAL", "SEARCH_LITERAL" in caixa, caixa)
+    # o literal conta BYTES: "relatório" tem 9 caracteres e 10 bytes em UTF-8.
+    # Contar caractere aqui manda `{9}` e o servidor lê a mensagem cortada.
+    erros = erros + conf("IMAP: o literal declara 10 BYTES, nao 9 caracteres",
+                         "{10}" in caixa, caixa)
+    erros = erros + conf("IMAP: busca com acento acha 1", "ACENTO 1" in r[1], r[1])
+
+    # ── decodificação de cabeçalho e corpo (RFC 2047 / RFC 2045) ────────────
+    #
+    # É a maior região descoberta de `ps_mail.c` — 90 ramos — e é a que decide
+    # se o assunto chega legível. Cada caso aciona um caminho diferente, e os
+    # esperados foram conferidos contra o que o Python entrega
+    # (`email.header.decode_header`).
+    porta = sobe("teste/pyFILES/imap_falso.py")
+    r = roda("import mail\n"
+             + "r = mail.MailReader()\n"
+             + "r.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
+             + "r.login(\"teste@local\", \"segredo123\")\n"
+             + "r.select(\"INBOX\")\n"
+             + "for each m in r.search(\"ALL\") {\n"
+             + "    post(\"S\", m[\"id\"], m[\"subject\"])\n"
+             + "}\n"
+             + "post(\"C5\", r.body(\"5\").strip())\n"
+             + "post(\"C6\", r.body(\"6\").strip())\n"
+             + "r.close()\n", "PS_MAIL_TLS_INSEGURO=1")
+    erros = erros + conf("decodifica assunto rodou", r[0] == 0, r[1])
+    # `=?UTF-8?B?...?=` — base64 no cabeçalho
+    erros = erros + conf("assunto em base64 UTF-8 vira texto",
+                         "S 3 relatório de vendas" in r[1], r[1])
+    # `=?ISO-8859-1?Q?n=E3o_=E9_f=E1cil?=` — dois ramos numa linha só: o `_`
+    # que vira espaço (regra do RFC 2047, não do quoted-printable comum) e o
+    # latin-1, que exige reexpandir cada byte pra UTF-8
+    erros = erros + conf("assunto quoted-printable latin-1 vira texto",
+                         "S 4 não é fácil" in r[1], r[1])
+    # corpo MULTIPART: tem que entregar a parte de TEXTO, não o boundary cru
+    erros = erros + conf("corpo multipart entrega a parte de texto",
+                         "C5 parte de texto" in r[1], r[1])
+    erros = erros + conf("e não vaza o boundary", not "LIMITE" in r[1], r[1])
+    # `Content-Transfer-Encoding: base64` no corpo
+    erros = erros + conf("corpo em base64 é decodificado",
+                         "C6 corpo em base64" in r[1], r[1])
+
+    # senha errada e mensagem inexistente: os dois viram erro na linguagem
+    porta = sobe("teste/pyFILES/imap_falso.py")
+    r = roda("import mail\n"
+             + "r = mail.MailReader()\n"
+             + "r.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
+             + "r.login(\"teste@local\", \"ERRADA\")\n"
+             + "post(\"LOGOU\")\n", "PS_MAIL_TLS_INSEGURO=1")
+    erros = erros + conf("IMAP: senha errada falha", r[0] != 0 and not "LOGOU" in r[1], r[1])
+
+    porta = sobe("teste/pyFILES/imap_falso.py")
+    r = roda("import mail\n"
+             + "r = mail.MailReader()\n"
+             + "r.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
+             + "r.login(\"teste@local\", \"segredo123\")\n"
+             + "r.select(\"INBOX\")\n"
+             + "post(r.body(\"999\"))\n"
+             + "post(\"LEU\")\n", "PS_MAIL_TLS_INSEGURO=1")
+    erros = erros + conf("IMAP: mensagem inexistente falha", r[0] != 0 and not "LEU" in r[1], r[1])
+
+    # ── 7. os caminhos ESCUROS: entrada hostil e erro engolido ──────────────
+    #
+    # Tudo daqui pra baixo é regressão de defeito ACHADO, não teste de feature.
+    # Cada caso abaixo derrubava o processo, mandava dado pro fio que ninguém
+    # pediu, ou perdia dado calado. Nenhum deles aparecia lendo o código: só
+    # rodando o caminho de falha.
+
+    # 7.1 CR/LF em header vira header NOVO. `subject("Oi\r\nBcc: x@y")` saía
+    #     com um Bcc de verdade — e os dois ramos do sb_header discordavam: o
+    #     valor com acento ia blindado em RFC 2047 e o ASCII puro saía cru.
+    #     Não precisa de servidor: a mensagem se monta sozinha.
+    r = roda("import mail\n"
+             + "m = mail.MailMessage()\n"
+             + "m.subject(\"Oi\\r\\nBcc: oculto@atacante.com\")\n"
+             + "post(m.get_as_string())\n", "")
+    erros = erros + conf("header com CR/LF é RECUSADO", r[0] != 0, r[1])
+    # a mensagem nem chega a ser montada — o `Bcc: oculto` aparece na saída,
+    # sim, mas DENTRO do texto do erro (que cita o valor recusado, como o
+    # CPython faz); o que não pode existir é a mensagem MIME
+    erros = erros + conf("e a mensagem nem chega a ser montada",
+                         not "multipart/mixed" in r[1], r[1])
+    # a mensagem é a do CPython (email/header.py), palavra por palavra
+    erros = erros + conf("com a mensagem do CPython",
+                         "header value appears to contain an embedded header" in r[1], r[1])
+    # o mesmo vale pro destinatário, que vira `RCPT TO:` no fio
+    r = roda("import mail\n"
+             + "m = mail.MailMessage()\n"
+             + "m.toAddress(\"dest@x.com\\r\\nRCPT TO:vitima@oculta.com\")\n"
+             + "post(\"PASSOU\")\n", "")
+    erros = erros + conf("destinatário com CR/LF é RECUSADO",
+                         r[0] != 0 and not "PASSOU" in r[1], r[1])
+
+    # 7.2 `attach` de uma PASTA: no Linux o fopen SUCEDE e quem falha é o
+    #     fread (EISDIR). Ninguém olhava o ferror: o anexo saía com ZERO byte
+    #     e o método devolvia True. Relatório em anexo que ninguém confere
+    #     depois é exatamente onde isso passa despercebido.
+    os.mkdir(PASTA_COMO_ANEXO, exist_ok=True)
+    r = roda("import mail\n"
+             + "m = mail.MailMessage()\n"
+             + "post(\"attach:\", m.attach(\"" + PASTA_COMO_ANEXO + "\"))\n", "")
+    erros = erros + conf("attach de pasta FALHA, não anexa vazio",
+                         r[0] != 0 and not "attach: True" in r[1], r[1])
+    # O errno é EISDIR (21) nos três sistemas: o motor recusa a pasta antes de
+    # abrir, como no `open()` e no `os.readFile`. Era o do sistema (no Windows
+    # o abrir recusava com EACCES, 13), e o mesmo anexo dava dois erros.
+    erros = erros + conf("e diz o errno, como o CPython",
+                         "Errno 21" in r[1] and "Is a directory" in r[1], r[1])
+
+    # 7.3 A tabela de métodos declarava `send` com UM argumento, e o corpo
+    #     implementava `send(to, subject, body, html)` — código inalcançável.
+    #     A doc documenta as duas formas. Três lugares, três respostas.
+    porta = sobe_servidor()
+    r = roda("import mail\n"
+             + "s = mail.MailServer()\n"
+             + "s.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
+             + "s.login(\"teste@local\", \"segredo123\")\n"
+             + "s.send(\"destino@local\", \"assunto curto\", \"corpo curto\")\n"
+             + "s.quit()\n"
+             + "post(\"ENVIOU\")\n", "PS_MAIL_TLS_INSEGURO=1")
+    erros = erros + conf("send(to, assunto, corpo) — a forma da doc — envia",
+                         r[0] == 0 and "ENVIOU" in r[1], r[1])
+    caixa = ""
+    if os.exists(CAIXA) {
+        caixa = le_caixa()
+    }
+    erros = erros + conf("e o assunto do atalho chega",
+                         "Subject: assunto curto" in caixa, caixa)
+
+    # 7.4 AUTH com credencial longa: o `snprintf` truncava em cru[512] mas
+    #     DEVOLVIA o tamanho que a string TERIA, e esse número ia como tamanho
+    #     pro base64 — que lia fora de `cru` e escrevia fora de `b64`. Com
+    #     4000 chars, *** stack smashing detected ***, SIGABRT (rc=134). Com
+    #     1500, pior: não estourava o canário, só mandava pilha pro servidor.
+    #     Usuário longo vem de .env errado ou de campo de formulário.
+    porta = sobe_servidor()
+    r = roda("import mail\n"
+             + "s = mail.MailServer()\n"
+             + "s.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
+             + "try { s.login(\"a\"*4000 + \"@x.com\", \"senha\") }\n"
+             + "catch (e) { post(\"LEVANTOU\", e) }\n", "PS_MAIL_TLS_INSEGURO=1")
+    erros = erros + conf("AUTH com usuário de 4000 chars não estoura a pilha",
+                         not abortou(r[0]) and not "stack smashing" in r[1], r[1])
+    erros = erros + conf("e vira erro na linguagem", "LEVANTOU" in r[1], r[1])
+
+    # 7.5 Literal IMAP com tamanho NEGATIVO. O `{n}` vem do SERVIDOR e entrava
+    #     sem validação: `{-1}` virava (size_t)-1, `malloc(0)` devolvia bloco
+    #     válido de tamanho zero, e o `le_bytes` escrevia nele sem parar. Heap
+    #     corrompido, SIGABRT. Servidor hostil (ou MITM, ou servidor com bug)
+    #     derrubava o processo inteiro — num jinker, todas as requisições.
+    porta = sobe_com("teste/pyFILES/imap_falso.py", "IMAP_FALSO_HOSTIL=literal_negativo")
+    r = roda("import mail\n"
+             + "r = mail.MailReader()\n"
+             + "r.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
+             + "r.login(\"teste@local\", \"segredo123\")\n"
+             + "r.select(\"INBOX\")\n"
+             + "try { post(r.body(\"1\")) }\n"
+             + "catch (e) { post(\"LEVANTOU\", e) }\n", "PS_MAIL_TLS_INSEGURO=1")
+    erros = erros + conf("literal IMAP negativo não corrompe o heap",
+                         not abortou(r[0]) and not "buffer overflow" in r[1], r[1])
+    erros = erros + conf("literal negativo vira erro, não crash", "LEVANTOU" in r[1], r[1])
+
+    # 7.6 Corpo em base64 com UM byte fora do alfabeto: o decodificador é
+    #     estrito, devolvia -1, e o -1 virava `ncru = 0` — o corpo INTEIRO
+    #     sumia, sem erro e sem aviso. O Python descarta o byte inválido e
+    #     decodifica o resto; o esperado abaixo é o que ele entrega.
+    porta = sobe("teste/pyFILES/imap_falso.py")
+    r = roda("import mail\n"
+             + "r = mail.MailReader()\n"
+             + "r.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
+             + "r.login(\"teste@local\", \"segredo123\")\n"
+             + "r.select(\"INBOX\")\n"
+             + "post(\"C7 [\" + r.body(\"7\").strip() + \"]\")\n"
+             + "r.close()\n", "PS_MAIL_TLS_INSEGURO=1")
+    erros = erros + conf("base64 sujo não apaga o corpo inteiro",
+                         not "C7 []" in r[1], r[1])
+    erros = erros + conf("e decodifica o resto igual ao Python",
+                         "C7 [corpo em base64]" in r[1], r[1])
+
+    # 7.7 CR/LF no argumento de um comando IMAP vira OUTRO comando: o
+    #     `imap_aspas` escapava `"` e `\` e ignorava justo os dois bytes que
+    #     quebram a linha. Uma pasta vinda de dado de usuário virava DELETE.
+    porta = sobe("teste/pyFILES/imap_falso.py")
+    r = roda("import mail\n"
+             + "r = mail.MailReader()\n"
+             + "r.conn(\"127.0.0.1\", " + str(porta) + ", True)\n"
+             + "r.login(\"teste@local\", \"segredo123\")\n"
+             + "try { r.select(\"INBOX\\r\\nA99 DELETE INBOX\") }\n"
+             + "catch (e) { post(\"LEVANTOU\", e) }\n", "PS_MAIL_TLS_INSEGURO=1")
+    caixa = ""
+    if os.exists(CAIXA) {
+        caixa = le_caixa()
+    }
+    erros = erros + conf("CR/LF no argumento IMAP é recusado", "LEVANTOU" in r[1], r[1])
+    erros = erros + conf("e o DELETE nunca chega no servidor",
+                         not "DELETE" in caixa, caixa)
+
+    post("")
+    if erros > 0 {
+        post("mail local: FALHOU em", erros, "checagens")
+        encerra(1)
+    }
+    post("OK — SMTP completo offline, e o certificado invalido é recusado")
+    encerra(0)
+}

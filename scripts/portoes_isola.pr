@@ -200,6 +200,7 @@ Null funct executa(str pasta, list prefixo, str nome, str arquivo, bool jit, flo
                           + "echo $? > \"$n.rc_\"; mv \"$n.rc_\" \"$n.rc\"",
                           "sh", nome,
                           "env", "-i", "PATH=" + os.getenv("PATH", "/usr/bin:/bin"),
+                          "LD_LIBRARY_PATH=" + os.getenv("LD_LIBRARY_PATH", ""),
                           "HOME=" + pasta, "TMPDIR=" + pasta, modo, sys.executable, arquivo]
     # Disparado sem `capture`, o processo sai num grupo novo (`setsid`), à
     # frente do qual fica o `sh`: o número que volta é o do grupo. O programa
