@@ -69,7 +69,7 @@ else
 # (`/usr/include/mongoc-2.5.6`), que só o pkg-config sabe (`mongoc2`). Sem
 # ela, o `make pool` parava em `mongoc/mongoc.h` (motor-36). As pastas do 1.x
 # vêm antes: com os dois instalados, o motor compila com o 1.x, como sempre, e
-# o ps_mongo.c abre a biblioteca da série com que compilou. Com o 1.x só, o
+# o libmongo.c abre a biblioteca da série com que compilou. Com o 1.x só, o
 # `mongoc2` não existe e a variável sai vazia.
 MONGO2_INC := $(shell $(PKG_CONFIG) --cflags-only-I mongoc2 2>/dev/null)
 CFLAGS_BASE ?= -Wall -Wextra -Wno-unused-parameter -Wduplicated-branches \
@@ -129,7 +129,7 @@ LIBS_POOL      := $(strip -Wl,-Bstatic -lsqlite3 -lssl -lcrypto -lpng -lz $(SSL_
 LIBS_TESTE     := -lsqlite3 -lssl -lcrypto -lpng -lz $(LIBS_SISTEMA)
 endif
 # A UNIDADE (teste/ClangFILES/unidade.c) liga só os módulos puros e, no Windows, a
-# bcrypt — lá o aleatório do ps_hash.c é o BCryptGenRandom, e sem ela o link
+# bcrypt — lá o aleatório do libhash.c é o BCryptGenRandom, e sem ela o link
 # para em `undefined reference to BCryptGenRandom`.
 LIBS_UNIDADE := -lm
 ifeq ($(E_WIN),1)
@@ -154,7 +154,7 @@ HELPERS := $(VM)/helpers
 # contrato que a helpers/ps_helper.h existe pra manter.
 LIBS := libs
 FONTES  := $(VM)/ps_lexer.c $(VM)/ps_ast.c $(VM)/ps_parser.c \
-           $(VM)/ps_compiler.c $(VM)/ps_pilha.c $(LIBS)/ps_hash.c $(LIBS)/ps_regex.c $(LIBS)/ps_mail.c $(LIBS)/ps_http.c $(LIBS)/ps_qr.c $(LIBS)/ps_db.c $(LIBS)/ps_mongo.c $(LIBS)/ps_jinker.c $(VM)/ps_pkg.c $(VM)/ps_debug.c $(VM)/ps_retornos.c $(VM)/ps_so.c $(LIBS)/ps_unicode.c $(HELPERS)/ps_helper.c $(VM)/jinga_vm.c $(VM)/main.c
+           $(VM)/ps_compiler.c $(VM)/ps_pilha.c $(LIBS)/libhash.c $(LIBS)/libregex.c $(LIBS)/libmail.c $(LIBS)/libhttp.c $(LIBS)/libqr.c $(LIBS)/libdb.c $(LIBS)/libmongo.c $(LIBS)/libjinker.c $(VM)/ps_pkg.c $(VM)/ps_debug.c $(VM)/ps_retornos.c $(VM)/ps_so.c $(LIBS)/tbunicode.c $(HELPERS)/ps_helper.c $(VM)/jinga_vm.c $(VM)/main.c
 
 # A sqlite entra ESTÁTICA (libsqlite3.a): o binário continua rodando em
 # máquina que não tem libsqlite3.so. Ela é domínio público, sem custo de
@@ -193,7 +193,7 @@ $(VM)/ps_build.h: FORCE
 # não refazia o binário — o make olhava os `.c`, via tudo em dia, e o `pool`
 # seguia com o comportamento velho.
 # `ps_unicode_tab.inc` é GERADO (scripts/gera_unicode.pr) e incluído pelo
-# `ps_unicode.c`: na lista, regerar as tabelas recompila todos os alvos. O
+# `tbunicode.c`: na lista, regerar as tabelas recompila todos os alvos. O
 # mesmo vale pras tabelas medidas dos nativos que o `ps_retornos.c` inclui
 # (scripts/mede_retornos.pr e scripts/mede_aridades.pr).
 CABECALHOS := $(wildcard $(VM)/*.h) $(wildcard $(HELPERS)/*.h) $(wildcard $(LIBS)/*.h) $(LIBS)/ps_unicode_tab.inc $(VM)/retornos_medidos.inc $(VM)/aridades_medidas.inc
@@ -526,7 +526,7 @@ ANALISA_FORA := $(VM)/jinga_vm.c
 # verificada lendo o código; a alternativa (sair 0 pra tudo) é o portão que não
 # reprova, que foi o que este alvo já era uma vez.
 #
-#   ps_db.c    leak of `strdup` — `res->cols[i]` (res_col_nome); liberado em
+#   libdb.c    leak of `strdup` — `res->cols[i]` (res_col_nome); liberado em
 #                                 ps_db_res_libera
 #   ps_win.h   leak of file descriptor (só no Windows) — o `socket()` do Winsock
 #                                 devolve SOCKET e o `ps_w_socket` o entrega
@@ -542,7 +542,7 @@ ANALISA_FORA := $(VM)/jinga_vm.c
 #                                 analisador perde o vínculo e dá o vetor por
 #                                 perdido. Ele fica em `o->blocos` e sai no
 #                                 `ps_lexer_free` (`free(lista->blocos)`)
-#   ps_db.c    DOUBLE-free de `grande` — o analisador perde a distincao ao
+#   libdb.c    DOUBLE-free de `grande` — o analisador perde a distincao ao
 #                                 atravessar o `realloc` de `t->b` dentro de
 #                                 `tc_reserva` (chamada por
 #                                 `sql_varre_placeholders`): marca esse
@@ -560,10 +560,10 @@ ANALISA_FORA := $(VM)/jinga_vm.c
 # espaco e as aspas do gcc) casando ARQUIVO + MENSAGEM, nao arquivo:linha —
 # a linha anda a cada edicao e o portao reprovava o mesmo falso positivo de
 # antes, ja conferido, so porque o codigo acima dele cresceu (345 -> 357).
-ANALISA_ACEITOS := ps_db.c:[0-9]*:[0-9]*:.*leak.of..strdup \
+ANALISA_ACEITOS := libdb.c:[0-9]*:[0-9]*:.*leak.of..strdup \
                    ps_win.h:[0-9]*:[0-9]*:.*leak.of.file.descriptor \
                    ps_lexer.c:[0-9]*:[0-9]*:.*leak.of..nv. \
-                   ps_db.c:[0-9]*:[0-9]*:.*double-.free..of..grande
+                   libdb.c:[0-9]*:[0-9]*:.*double-.free..of..grande
 ANALISA_ALVO := $(if $(ANALISA_TUDO),$(FONTES),$(filter-out $(ANALISA_FORA),$(FONTES)))
 
 # O TETO não vale em todo sistema, e isso tem que aparecer. No macOS o kernel
@@ -863,7 +863,7 @@ check: pool testar
 	@$(MAKE) --no-print-directory check-debug
 	@echo
 	# E2E que nao precisa de servico externo. Ficou FORA do portao por um tempo,
-	# e o preco foi ps_jinker.c e ps_db.c em 0% de cobertura: nao por
+	# e o preco foi libjinker.c e libdb.c em 0% de cobertura: nao por
 	# falta de teste, mas porque o teste que os cobre nao entrava em portao nenhum.
 	@$(MAKE) --no-print-directory check-e2e-local
 	@echo
@@ -894,7 +894,7 @@ check-e2e: pool
 # E2E que NÃO precisa de serviço externo: arquivo, sqlite (embutida), socket
 # (loopback) e o par jinker (loopback). São scripts que
 # rodam em qualquer máquina, e são o caminho mais barato pra tirar
-# `ps_jinker.c` e `ps_db.c` dos 0% de cobertura — eles estão em
+# `libjinker.c` e `libdb.c` dos 0% de cobertura — eles estão em
 # zero não por serem código morto, mas porque só o e2e os toca e o e2e não
 # entrava em portão nenhum.
 #
@@ -958,9 +958,9 @@ check-e2e-local: pool
 # seguinte (o do `check`) dizia "is up to date" e saía 0 sem rodar caso
 # nenhum. Compilar toda vez também tira o binário velho de quando só um
 # cabeçalho da VM mudou, que esta regra não lista.
-unidade: teste/ClangFILES/unidade.c $(VM)/ps_pilha.c $(LIBS)/ps_hash.c $(LIBS)/ps_regex.c $(LIBS)/ps_unicode.c $(VM)/ps_ast.c $(MK)
+unidade: teste/ClangFILES/unidade.c $(VM)/ps_pilha.c $(LIBS)/libhash.c $(LIBS)/libregex.c $(LIBS)/tbunicode.c $(VM)/ps_ast.c $(MK)
 	$(CC) $(CFLAGS) -g -I$(VM) -I$(LIBS) -o $@$(EXE) teste/ClangFILES/unidade.c \
-	  $(VM)/ps_pilha.c $(LIBS)/ps_hash.c $(LIBS)/ps_regex.c $(LIBS)/ps_unicode.c $(VM)/ps_ast.c $(LIBS_UNIDADE)
+	  $(VM)/ps_pilha.c $(LIBS)/libhash.c $(LIBS)/libregex.c $(LIBS)/tbunicode.c $(VM)/ps_ast.c $(LIBS_UNIDADE)
 	@./$@$(EXE)
 
 .PHONY: unidade
@@ -1091,7 +1091,7 @@ cobertura: pool testar
 	@echo "rodando a suite contra o binario instrumentado…"
 	@PS_POOL=cob/pool nice -n 19 ./testar 2>&1 | tail -2
 	# O PORTÃO INTEIRO, não só o `testar`. Enquanto a medição rodava apenas a
-	# suíte, `ps_jinker.c`, `ps_db.c` e os 113 nativos de socket
+	# suíte, `libjinker.c`, `libdb.c` e os 113 nativos de socket
 	# apareciam em 0% — não por falta de teste, mas porque o teste que os cobre
 	# (e2e local, drivers .pr) rodava FORA da medição. Número que ignora metade
 	# do portão manda corrigir o que já está coberto.
@@ -1103,7 +1103,7 @@ cobertura: pool testar
 	# o alvo.
 	@echo "rodando os testes de unidade instrumentados…"
 	@$(CC) -O0 -g --coverage $(CFLAGS_BASE) -I$(VM) -I$(LIBS) -o cob/unidade teste/ClangFILES/unidade.c \
-	  $(VM)/ps_pilha.c $(LIBS)/ps_hash.c $(LIBS)/ps_regex.c $(LIBS)/ps_unicode.c $(VM)/ps_ast.c $(LIBS_UNIDADE)
+	  $(VM)/ps_pilha.c $(LIBS)/libhash.c $(LIBS)/libregex.c $(LIBS)/tbunicode.c $(VM)/ps_ast.c $(LIBS_UNIDADE)
 	@./cob/unidade > /dev/null
 	@echo "rodando os drivers .pr e o e2e local contra o mesmo binario…"
 	@for d in teste/jingaFILES/confere_metadata.pr scripts/audita_doc.pr \
@@ -1113,7 +1113,7 @@ cobertura: pool testar
 	  nice -n 19 ./cob/pool $$d >/dev/null 2>&1 || true; \
 	done
 	# E os que PRECISAM de serviço também, quando ele existe: `db` (PostgreSQL,
-	# MySQL) e `mongo` cobrem os drivers de `ps_db.c` e `ps_mongo.c` que o
+	# MySQL) e `mongo` cobrem os drivers de `libdb.c` e `libmongo.c` que o
 	# sqlite não alcança — pg_exec, a conversão de `?` pra `$1`, o mapa de
 	# SQLSTATE. Cada um imprime PULOU e sai 0 quando o serviço não está de pé,
 	# então isto é seguro: na máquina com banco a medição sobe, na CI sem banco

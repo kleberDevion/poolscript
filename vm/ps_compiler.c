@@ -16,7 +16,7 @@
 #include "ps_compiler.h"
 #include "ps_ext.h"
 #include "ps_tipos.h"
-#include "ps_regex.h"        /* `regex=` do campo de model: compilado aqui só pra validar */
+#include "h_regex.h"        /* `regex=` do campo de model: compilado aqui só pra validar */
 #include "ps_retornos.h"
 #include "ps_caminho.h"      /* nome do módulo a partir do caminho: `/` e, no Windows, `\` */
 

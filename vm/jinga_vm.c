@@ -50,11 +50,11 @@
 #include <time.h>
 #include <sqlite3.h>
 #include "ps_assert.h"
-#include "ps_mail.h"
-#include "ps_http.h"
-#include "ps_qr.h"
-#include "ps_db.h"
-#include "ps_mongo.h"
+#include "h_mail.h"
+#include "h_http.h"
+#include "h_qr.h"
+#include "h_db.h"
+#include "h_mongo.h"
 /* O motor usa o que ele precisa dos módulos por aqui; header de lib não entra
  * no jinga_vm.c. */
 #include "helpers/ps_helper.h"
@@ -62,7 +62,7 @@
 #include "ps_retornos.h"
 #include "ps_gmp_min.h"
 #include "ps_so.h"
-#include "ps_unicode.h"
+#include "h_unicode.h"
 #include <pthread.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -98,9 +98,9 @@
 #include "ps_ast.h"
 #include "ps_parser.h"
 #include "ps_compiler.h"
-#include "ps_regex.h"
+#include "h_regex.h"
 #include "ps_vm.h"
-#include "ps_hash.h"
+#include "h_hash.h"
 #include "ps_pilha.h"
 #include "ps_ext.h"
 
@@ -6043,7 +6043,7 @@ static int str_byte_de(PSString *s, int64_t cp)
 }
 
 /* Caixa e classes de caractere vêm da tabela do Unicode inteira
- * (vm/ps_unicode.c). Antes era aritmética por bloco — ASCII, Latin-1, Latin
+ * (libs/tbunicode.c). Antes era aritmética por bloco — ASCII, Latin-1, Latin
  * Estendido-A, grego básico e cirílico — e o resto passava intacto: o "ș"
  * romeno, o vietnamita, o armênio, o georgiano e as ligaduras (ﬁ) não mudavam
  * de caixa, e `"漢".isalpha()` dizia False. */
@@ -6068,7 +6068,7 @@ typedef struct { char *b; int n; int cap; } SBuf;
  *   - só pra buffer LOCAL cuja posse NUNCA sai da função (nova_string copia);
  *   - se a posse é transferida em algum ramo, zere: `b.b = NULL; b.n = 0;`
  *     logo após a transferência (free(NULL) é no-op no cleanup);
- *   - atenção: cleanup NÃO roda em longjmp (só o ps_qr.c/libpng usa, isolado). */
+ *   - atenção: cleanup NÃO roda em longjmp (só o libqr.c/libpng usa, isolado). */
 static void sb_solta(SBuf *s) { free(s->b); }
 #define SBUF_AUTO __attribute__((cleanup(sb_solta))) SBuf
 
@@ -16963,7 +16963,7 @@ static const MembroMod MOD_SQLITE3[] = {
 
 
 /* ── módulo mail ────────────────────────────────────────────────────────── */
-/* SMTP/IMAP/MIME em C (ps_mail.c). O `conn` recebe o HOST como está escrito,
+/* SMTP/IMAP/MIME em C (libmail.c). O `conn` recebe o HOST como está escrito,
  * sem tabela de provedores. Sem porta, usa a do modo: 25/143 em texto puro,
  * 587/993 com TLS. */
 #define MAIL_PORTA_SMTP 25
@@ -18808,7 +18808,7 @@ static const MembroMod MOD_MAIL[] = {
 
 
 /* ── módulo request ─────────────────────────────────────────────────────── */
-/* HTTP/HTTPS por ps_http.c (socket + OpenSSL, sem libcurl). O Response guarda
+/* HTTP/HTTPS por libhttp.c (socket + OpenSSL, sem libcurl). O Response guarda
  * status/headers/corpo; text/content/size/ok/filename são CAMPOS (sem
  * parêntese), como uma propriedade. */
 
@@ -19703,7 +19703,7 @@ static const MembroMod MOD_REQUEST[] = {
 
 
 /* ── módulo qrcode ──────────────────────────────────────────────────────── */
-/* Encoder próprio (ps_qr.c), byte mode. Os modos numérico/alfanumérico do
+/* Encoder próprio (libqr.c), byte mode. Os modos numérico/alfanumérico do
  * padrão dariam um QR um pouco menor pra dígitos/maiúsculas; o byte mode é
  * sempre válido e escaneável, só não é o mais compacto. */
 
@@ -20070,7 +20070,7 @@ static const MembroMod MOD_QRCODE[] = {
 
 
 /* ── módulo psodbc (db) ─────────────────────────────────────────────────── */
-/* Fachada única sobre sqlite/postgres/mysql/mssql (ps_db.c). DbConnection dá
+/* Fachada única sobre sqlite/postgres/mysql/mssql (libdb.c). DbConnection dá
  * cursor(); DbCursor executa e bufferiza; fetch* devolvem lista de dicts com
  * os tipos certos. */
 
@@ -20611,7 +20611,7 @@ static const MembroMod MOD_PSODBC[] = {
 };
 
 /* ── psodbc: MongoDB ────────────────────────────────────────────────────── */
-/* Ponte JSON (ps_mongo.c). MongoConnection.collection(nome) -> MongoCollection
+/* Ponte JSON (libmongo.c). MongoConnection.collection(nome) -> MongoCollection
  * com find/find_one/insert/insert_many/update/remove/count. */
 
 static PSMongoConn *novo_mongoconn(VM *vm, PSMongo *m)
@@ -20879,7 +20879,7 @@ static int mongo_connect(VM *vm, const char *host, int porta, const char *user,
 
 /* ── jinker — servidor HTTP ─────────────────────────────────────────────── */
 /* O transporte (socket/HTTP/TLS/multipart, e o cliente WebSocket) mora
- * em ps_jinker.c; aqui ficam os objetos da VM, o roteamento, a ponte com os
+ * em libjinker.c; aqui ficam os objetos da VM, o roteamento, a ponte com os
  * handlers via chama_valor e a montagem das respostas. Single-thread: o loop
  * roda na thread da VM, então o handler `.pr` reentra sem corrida nem GC
  * concorrente — o preço é uma requisição por vez, aceitável pro alvo. */
