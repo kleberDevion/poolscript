@@ -27,14 +27,14 @@ import os
 |---|---|---|
 | `p.pid` | `int` | o PID do filho (campo, sem parênteses) |
 | `p.returncode` | `Null` \| `int` | `Null` enquanto roda; depois, o código de saída (conferido na hora, sem esperar) |
-| `p.write(texto)` | `int` | escreve no stdin do filho; devolve quantos bytes foram |
-| `p.close()` | `bool` | fecha a entrada: o filho vê fim de arquivo |
-| `p.read(n=4096)` | `str` | até `n` bytes do que o filho já imprimiu |
-| `p.readline()` | `str` | uma linha do stdout, com a quebra |
-| `p.read_err(n=4096)` | `str` | o mesmo, do stderr |
-| `p.wait()` | `int` | espera o filho terminar e devolve o código |
-| `p.kill(sinal=15)` | `bool` | manda um sinal (15 = SIGTERM, 9 = SIGKILL) |
-| `p.resize(colunas, linhas)` | `bool` | muda o tamanho do terminal (só com `pty=True`) |
+| [`p.write(texto)`](write/write.md) | `int` | escreve no stdin do filho; devolve quantos bytes foram |
+| [`p.close()`](close/close.md) | `bool` | fecha a entrada: o filho vê fim de arquivo |
+| [`p.read(n=4096)`](read/read.md) | `str` | até `n` bytes do que o filho já imprimiu |
+| [`p.readline()`](readline/readline.md) | `str` | uma linha do stdout, com a quebra |
+| [`p.read_err(n=4096)`](read_err/read_err.md) | `str` | o mesmo, do stderr |
+| [`p.wait()`](wait/wait.md) | `int` | espera o filho terminar e devolve o código |
+| [`p.kill(sinal=15)`](kill/kill.md) | `bool` | manda um sinal (15 = SIGTERM, 9 = SIGKILL) |
+| [`p.resize(colunas, linhas)`](resize/resize.md) | `bool` | muda o tamanho do terminal (só com `pty=True`) |
 
 ---
 

@@ -34,9 +34,9 @@ Response resp = request.get("https://api.x.com/user/1")
 
 | Método | Devolve |
 |---|---|
-| `.json()` | o corpo parseado como dict/lista (`Null` se não for JSON válido) |
-| `.get_json(chave=Null)` | o JSON inteiro, ou só uma chave dele |
-| `.get(chave)` | um **header** (case-insensitive) **ou** uma chave do JSON |
+| [`.json()`](json/json.md) | o corpo parseado como dict/lista (`Null` se não for JSON válido) |
+| [`.get_json(chave=Null)`](get_json/get_json.md) | o JSON inteiro, ou só uma chave dele |
+| [`.get(chave)`](get/get.md) | um **header** (case-insensitive) **ou** uma chave do JSON |
 
 ### O que `.get(chave)` devolve
 
@@ -54,9 +54,9 @@ mandou `X-Dado`.
 
 | Método | O que faz |
 |---|---|
-| `.decode(encoding)` | corpo como texto num encoding específico — ex: `.decode("latin-1")` (o `.text` já assume UTF-8) |
-| `.content_type(esperado)` | valida o `Content-Type`: **erra** (cai no `try/catch`) se não bater. Encadeável — devolve o próprio `Response`. |
-| `.save(caminho)` | **move** o arquivo do corpo pro caminho (`rename`, sem passar pela memória) e devolve um [`PoolFile`](../../os/PoolFile/PoolFile.md) fechado — `.name`, `.size`, `.path()`, `.move()`, `.copy()`, `.delete()`; `.bytes()` lê do disco só se chamado. Se o corpo veio de `save=`, ou já foi salvo antes, **copia** e os dois ficam. Se `caminho` for uma pasta (`"."`, termina em `/`, ou já existe como dir), o nome vem do `.filename`; senão usa o caminho dado. |
+| [`.decode(encoding)`](decode/decode.md) | corpo como texto num encoding específico — ex: `.decode("latin-1")` (o `.text` já assume UTF-8) |
+| [`.content_type(esperado)`](content_type/content_type.md) | valida o `Content-Type`: **erra** (cai no `try/catch`) se não bater. Encadeável — devolve o próprio `Response`. |
+| [`.save(caminho)`](save/save.md) | **move** o arquivo do corpo pro caminho (`rename`, sem passar pela memória) e devolve um [`PoolFile`](../../os/PoolFile/PoolFile.md) fechado — `.name`, `.size`, `.path()`, `.move()`, `.copy()`, `.delete()`; `.bytes()` lê do disco só se chamado. Se o corpo veio de `save=`, ou já foi salvo antes, **copia** e os dois ficam. Se `caminho` for uma pasta (`"."`, termina em `/`, ou já existe como dir), o nome vem do `.filename`; senão usa o caminho dado. |
 
 ```ps sem-rodar: faz pedido HTTP a um servidor de fora
 # baixar um arquivo — nome vem do servidor

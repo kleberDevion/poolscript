@@ -25,9 +25,9 @@ padrão. Quem quiser o default, é o que está escrito aqui.
 
 | Acesso | O que faz |
 |---|---|
-| `.add_data(data)` |  |
-| `.clear()` |  |
-| `.make(fit=True)` |  |
-| `.make_image(fill_color='black', back_color='white', name='qrcode.png')` |  |
+| [`.add_data(data)`](add_data/add_data.md) |  |
+| [`.clear()`](clear/clear.md) |  |
+| [`.make(fit=True)`](make/make.md) |  |
+| [`.make_image(fill_color='black', back_color='white', name='qrcode.png')`](make_image/make_image.md) |  |
 
 [← índice](objetos-internos.md)

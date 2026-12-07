@@ -12,8 +12,8 @@ name pode ser customizado via gen(data, name="meu.png").
 
 | Acesso | O que faz |
 |---|---|
-| `.bytes()` |  |
-| `.save(caminho)` | o parâmetro se chama `caminho`, não `path` |
+| [`.bytes()`](bytes/bytes.md) |  |
+| [`.save(caminho)`](save/save.md) | o parâmetro se chama `caminho`, não `path` |
 | `.ext` | atributo — `.png` |
 | `.name` | atributo — `qrcode.png` |
 | `.size` | atributo — tamanho em bytes |

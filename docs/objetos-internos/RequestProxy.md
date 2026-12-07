@@ -17,18 +17,18 @@ mesmo servidor não embaralha as duas.
 
 | Acesso | O que faz |
 |---|---|
-| `.file(field, allowed=Null)` | request.file('campo', allowed=['.jpg', '.png']) → PoolFileUpload |
-| `.files(field, allowed=Null)` | request.files('campo') → lista de PoolFileUpload |
-| `.get(key)` |  |
-| `.get_json()` |  |
-| `.header(key)` | request.header('User-Agent') → valor do header (case-insensitive), |
-| `.cookie(nome)` | valor do cookie enviado pelo cliente — ver [cookie](../jinker/cookie/cookie.md) |
+| [`.file(field, allowed=Null)`](file/file.md) | request.file('campo', allowed=['.jpg', '.png']) → PoolFileUpload |
+| [`.files(field, allowed=Null)`](files/files.md) | request.files('campo') → lista de PoolFileUpload |
+| [`.get(key)`](get/get.md) |  |
+| [`.get_json()`](get_json/get_json.md) |  |
+| [`.header(key)`](header/header.md) | request.header('User-Agent') → valor do header (case-insensitive), |
+| [`.cookie(nome)`](cookie/cookie.md) | valor do cookie enviado pelo cliente — ver [cookie](../jinker/cookie/cookie.md) |
 | `.headers` |  |
-| `.json()` | Alias de get_json() — o corpo do POST como dict. O JinkerRequest usa |
+| [`.json()`](json/json.md) | Alias de get_json() — o corpo do POST como dict. O JinkerRequest usa |
 | `.method` |  |
 | `.path` |  |
-| `.path_param(key)` | request.path_param('id') → valor do parâmetro dinâmico da rota. |
-| `.text()` |  |
+| [`.path_param(key)`](path_param/path_param.md) | request.path_param('id') → valor do parâmetro dinâmico da rota. |
+| [`.text()`](text/text.md) |  |
 
 ### `.header(...)`
 

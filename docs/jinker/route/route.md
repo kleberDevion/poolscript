@@ -1,8 +1,11 @@
-# `@app.route(path, methods=Null, auth=Null, middleware=Null, model=Null)`
+# `Jinker.route(path, methods=Null, auth=Null, middleware=Null, model=Null)`
 
 Registra uma **rota**: liga um caminho de URL à `funct` declarada logo abaixo
 do decorador. Quando alguém acessa esse caminho, o jinker chama a funct e usa
 o que ela retorna como resposta.
+
+É o método por trás do `@app.route(...)`: `app` é um `Jinker`, e o decorador
+chama este `route` com a próxima `funct`.
 
 ```ps
 @app.route(path, methods=..., auth=..., middleware=...)
