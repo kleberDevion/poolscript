@@ -9,11 +9,14 @@ disco só se chamado.
 resp.save(caminho=Null) -> PoolFile
 ```
 
-O corpo **não passa pela memória**: ele já está num arquivo, e o `save`
-decide onde ele fica. Corpo em arquivo temporário do motor: **move**
-(`rename` atômico; entre sistemas de arquivo, copia e apaga). Corpo que
-você pediu com `save=` (ou já salvou antes): **copia** — mover apagaria o
-que você pediu explicitamente. Sem corpo, cria o arquivo vazio.
+O corpo já está em disco; o `save` só escolhe onde a cópia final fica.
+Nada é carregado na memória.
+
+- **Sem `save=`:** o motor guarda o corpo num arquivo anônimo, sem nome e
+  invisível na pasta. `.save()` cria o arquivo no destino pedido.
+- **Com `save=`:** o corpo já foi gravado no arquivo que você indicou.
+  Chamar `.save()` de novo cria outra cópia; o primeiro arquivo continua lá.
+- **Sem corpo:** `.save()` cria o arquivo vazio.
 
 O `caminho` segue a regra da pasta: `"."`, `".."`, terminar em `/` ou ser
 um diretório que já existe → o **nome** vem do `.filename` da resposta

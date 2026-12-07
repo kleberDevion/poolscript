@@ -74,7 +74,7 @@ const Caso CASOS_LIBS[] = {
   /* conta pelo os.ls, que ve arquivo oculto, sem depender de ls e grep */
   "sobras = 0\n"
   "for each item in os.ls(\".\") {\n"
-  "    if \"ps_resposta_\" in item[\"name\"] {\n"
+  "    if \"ps_resposta_\" in item[\"name\"] or \".jinga_save_\" in item[\"name\"] {\n"
   "        sobras = sobras + 1\n"
   "    }\n"
   "}\n"
@@ -91,15 +91,15 @@ const Caso CASOS_LIBS[] = {
 { "save= exige str",
   "import request\nrequest.get(\"http://127.0.0.1:1/x\", save=7)\n",
   "", "save must be str, not int", 1 },
-/* Sem save=, o motor cria o arquivo do corpo ANTES de conectar (mkstemp no
- * diretório temporário do sistema). Conexao recusada tem que apaga-lo: o
- * runner roda cada caso numa pasta nova, entao a contagem so pode ser zero. */
+/* Sem save=, o corpo mora num `tmpfile()` ANÔNIMO: nao existe nome na pasta,
+ * nem antes nem depois. O runner roda cada caso numa pasta nova, entao a
+ * contagem de sobras so pode ser zero. */
 { "sem save=, conexao recusada nao deixa arquivo do motor na pasta",
   "import os\nimport request\n"
   "try { request.get(\"http://127.0.0.1:1/x\") } catch (e) { pass }\n"
   "sobras = 0\n"
   "for each item in os.ls(\".\") {\n"
-  "    if \"ps_resposta_\" in item[\"name\"] {\n"
+  "    if \"ps_resposta_\" in item[\"name\"] or \".jinga_save_\" in item[\"name\"] {\n"
   "        sobras = sobras + 1\n"
   "    }\n"
   "}\n"

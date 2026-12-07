@@ -18,7 +18,7 @@ request.post(url, headers=Null, body=Null, timeout=30, stream=False, max_size=Nu
 | `max_size` | `Null` | o teto quando `stream=True`: bytes ou texto com unidade (`"500mb"`); `Null` = 100 MB. Ignorado sem `stream` |
 | `fields` | `Null` | **multipart**: dict com os campos simples do formulário — ver a seção abaixo |
 | `file` | `Null` | **multipart**: `{campo: {"name": caminho}}` — a lib lê o arquivo do disco e envia como parte binária |
-| `save` | `Null` | caminho de arquivo: o corpo da resposta vai direto pra ele, e o arquivo é **seu**. Sem `save=` vai pra um arquivo do motor, que some com o `Response` — ver [baixar arquivo](../download/download.md) |
+| `save` | `Null` | caminho de arquivo: o corpo da resposta vai direto pra ele, e o arquivo é **seu**. Sem `save=` vai pra um arquivo anônimo do motor, que some com o `Response` — ver [baixar arquivo](../download/download.md) |
 
 Os exemplos desta página pressupõem:
 
