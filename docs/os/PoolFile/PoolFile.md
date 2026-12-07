@@ -47,12 +47,12 @@ vira `PoolFile`; um `.png` só com texto volta `str`.
 | `.name` | nome do arquivo (`"foto.png"`) |
 | `.ext` | extensão em minúsculas (`".png"`) |
 | `.size` | tamanho em bytes |
-| `.path()` | caminho absoluto atual do arquivo |
-| `.bytes()` | os bytes crus do conteúdo |
-| `.save(path=Null)` | grava o conteúdo em disco — devolve um novo `PoolFile`. Sem `path`, salva **na pasta do script em execução** com o próprio `.name`; com `path`, salva lá (criando as pastas que faltarem) |
-| `.move(destino)` | move o arquivo pro destino — devolve um novo `PoolFile` |
-| `.copy(destino)` | copia pro destino — devolve um novo `PoolFile` |
-| `.delete()` | apaga o arquivo do disco. Arquivo que já não existe não é erro; o que existe e não sai (pasta sem permissão de escrita; no Windows, o arquivo aberto em outro programa) levanta `PermissionError` |
+| [`.path()`](path/path.md) | caminho absoluto atual do arquivo |
+| [`.bytes()`](bytes/bytes.md) | os bytes crus do conteúdo |
+| [`.save(path=Null)`](save/save.md) | grava o conteúdo em disco — devolve um novo `PoolFile`. Sem `path`, salva **na pasta do script em execução** com o próprio `.name`; com `path`, salva lá (criando as pastas que faltarem) |
+| [`.move(destino)`](move/move.md) | move o arquivo pro destino — devolve um novo `PoolFile` |
+| [`.copy(destino)`](copy/copy.md) | copia pro destino — devolve um novo `PoolFile` |
+| [`.delete()`](delete/delete.md) | apaga o arquivo do disco. Arquivo que já não existe não é erro; o que existe e não sai (pasta sem permissão de escrita; no Windows, o arquivo aberto em outro programa) levanta `PermissionError` |
 
 ```ps
 img = os.loadFile("temp/foto.png")
@@ -79,12 +79,12 @@ com os mesmos métodos, venha ele do `open()` ou do `loadFile()`.
 
 | Acesso | O que faz |
 |---|---|
-| `.read(n=-1)` | lê tudo (ou `n` caracteres) |
-| `.readline()` | a próxima linha; `Null` no fim |
-| `.readlines()` | todas as linhas, numa `list` |
-| `.write(conteudo)` | escreve `str` ou `bytes` |
-| `.writelines(linhas)` | escreve cada item da `list` |
-| `.close()` | fecha; o `using` faz sozinho |
+| [`.read(n=-1)`](read/read.md) | lê tudo (ou `n` caracteres) |
+| [`.readline()`](readline/readline.md) | a próxima linha; `""` no fim |
+| [`.readlines()`](readlines/readlines.md) | todas as linhas, numa `list` |
+| [`.write(conteudo)`](write/write.md) | escreve `str` ou `bytes` |
+| [`.writelines(linhas)`](writelines/writelines.md) | escreve cada item da `list` |
+| [`.close()`](close/close.md) | fecha; o `using` faz sozinho |
 
 `save` grava o **conteúdo que está em memória** — útil quando o `PoolFile`
 veio de uma lib (download, geração de áudio/imagem...) e ainda não existe no

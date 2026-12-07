@@ -1,8 +1,12 @@
-# `@app.middleware()` — verificação antes da rota
+# `Jinker.middleware()`
 
-Um **middleware** é uma verificação que roda **antes** da funct de uma rota —
-tipicamente pra checar autenticação. Se passar, a rota executa; se barrar, a
-requisição para no middleware com a resposta que ele devolver.
+Registra um **middleware**: a verificação que roda **antes** da funct de uma
+rota — tipicamente pra checar autenticação. Se passar, a rota executa; se
+barrar, a requisição para no middleware com a resposta que ele devolver.
+
+É o método por trás do `@app.middleware()`: o decorador registra a próxima
+`funct` como o middleware da aplicação, e a rota o aplica com
+`middleware=app.middleware` (sem parênteses — ver abaixo).
 
 ```ps
 @app.middleware()

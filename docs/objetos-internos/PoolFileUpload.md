@@ -10,9 +10,9 @@ Arquivo recebido via upload — vive em memória, sem path temporário.
 
 | Acesso | O que faz |
 |---|---|
-| `.bytes()` | Retorna os bytes brutos. |
-| `.move(destino)` | Alias de save() — semântica de mover da memória pro disco. |
-| `.save(destino)` | Salva os bytes em disco no caminho especificado. |
+| [`.bytes()`](bytes/bytes.md) | Retorna os bytes brutos. |
+| [`.move(destino)`](move/move.md) | Alias de save() — semântica de mover da memória pro disco. |
+| [`.save(destino)`](save/save.md) | Salva os bytes em disco no caminho especificado. |
 | `.content_type` | atributo |
 | `.ext` | atributo |
 | `.name` | atributo |
