@@ -17,7 +17,7 @@ request.get(url, headers=Null, body=Null, timeout=30, stream=False, max_size=Nul
 | `stream` | `False` | liga o teto do `max_size`, e só isso. O corpo nunca é carregado por conta do motor — ver [baixar arquivo](../download/download.md) |
 | `max_size` | `Null` | o teto quando `stream=True`: bytes ou texto com unidade (`"500mb"`); `Null` = 100 MB. Ignorado sem `stream` |
 | `fields` / `file` | `Null` | corpo **multipart/form-data** (formulário + arquivo) — ver a seção Multipart em [`request.post`](../post/post.md) |
-| `save` | `Null` | caminho de arquivo: o corpo vai direto pra ele, e o arquivo é **seu** (o motor não o apaga). Sem `save=` o corpo vai pra um arquivo do motor, que some junto com o `Response`. `.content` lê do arquivo salvo — ver [baixar arquivo](../download/download.md) |
+| `save` | `Null` | caminho de arquivo: o corpo vai direto pra ele, e o arquivo é **seu** (o motor não o apaga). Sem `save=` o corpo vai pra um arquivo anônimo do motor, que some junto com o `Response`. `.content` lê do arquivo salvo — ver [baixar arquivo](../download/download.md) |
 
 Os exemplos desta página pressupõem:
 

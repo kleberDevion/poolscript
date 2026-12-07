@@ -1036,9 +1036,9 @@ confere("domain= nomeado mantem o HttpOnly do default",
         "Set-Cookie: d_domain=1; Path=/; Domain=e.com; SameSite=Lax; HttpOnly\r\n" in bruto)
 
 # O CORPO NUNCA FICA NA MEMORIA DO MOTOR. Ele desce da rede direto pra um
-# arquivo — o do `save=` (do usuario) ou um do motor, `.pr_resposta_XXXXXX` na
-# pasta corrente, que some com o Response. `.content`/`.text` leem do arquivo
-# NA HORA em que o programa pede; `.size` e `.save()` nao tocam na memoria.
+# arquivo — o do `save=` (do usuario) ou um ANONIMO do motor (`tmpfile()`),
+# sem nome em pasta nenhuma. `.content`/`.text` leem do arquivo NA HORA em que
+# o programa pede; `.size` e `.save()` nao tocam na memoria.
 # O primeiro conserto tinha SIGSEGV: `ncorpo` guardava o total baixado com
 # `corpo` vazio, e o `.content` copiava dai — com corpo pequeno voltava heap do
 # proprio processo no lugar dos dados.
@@ -1049,7 +1049,7 @@ funct sobra_temp()
     n = 0
     for each item in os.ls(".")
     {
-        if "ps_resposta_" in item["name"]
+        if "ps_resposta_" in item["name"] or ".jinga_save_" in item["name"]
         {
             n = n + 1
         }

@@ -56,7 +56,7 @@ mandou `X-Dado`.
 |---|---|
 | [`.decode(encoding)`](decode/decode.md) | corpo como texto num encoding específico — ex: `.decode("latin-1")` (o `.text` já assume UTF-8) |
 | [`.content_type(esperado)`](content_type/content_type.md) | valida o `Content-Type`: **erra** (cai no `try/catch`) se não bater. Encadeável — devolve o próprio `Response`. |
-| [`.save(caminho)`](save/save.md) | **move** o arquivo do corpo pro caminho (`rename`, sem passar pela memória) e devolve um [`PoolFile`](../../os/PoolFile/PoolFile.md) fechado — `.name`, `.size`, `.path()`, `.move()`, `.copy()`, `.delete()`; `.bytes()` lê do disco só se chamado. Se o corpo veio de `save=`, ou já foi salvo antes, **copia** e os dois ficam. Se `caminho` for uma pasta (`"."`, termina em `/`, ou já existe como dir), o nome vem do `.filename`; senão usa o caminho dado. |
+| [`.save(caminho)`](save/save.md) | **grava** o corpo no caminho (sem passar pela memória) e devolve um [`PoolFile`](../../os/PoolFile/PoolFile.md) fechado — `.name`, `.size`, `.path()`, `.move()`, `.copy()`, `.delete()`; `.bytes()` lê do disco só se chamado. Se o corpo veio de `save=`, ou já foi salvo antes, **copia** e os dois ficam. Se `caminho` for uma pasta (`"."`, termina em `/`, ou já existe como dir), o nome vem do `.filename`; senão usa o caminho dado. |
 
 ```ps sem-rodar: faz pedido HTTP a um servidor de fora
 # baixar um arquivo — nome vem do servidor

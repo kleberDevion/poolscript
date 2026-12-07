@@ -565,15 +565,22 @@ typedef struct {
  * Antes o corpo era acumulado inteiro e depois COPIADO pra uma string da
  * linguagem: baixar 237 MB custava 480 MB de RSS, porque existia duas vezes, e
  * arquivo maior que a memória não baixava de jeito nenhum. `.size` e `.save()`
- * hoje nem tocam na memória — leem o tamanho e movem o arquivo. */
+ * hoje nem tocam na memória — leem o tamanho e movem o arquivo.
+ *
+ * SEM `save=` NÃO EXISTE CAMINHO. O corpo mora num arquivo ANÔNIMO do próprio
+ * processo (`tmpfile()`), sem nome em pasta nenhuma: não há o que aparecer num
+ * `os.ls`, nem o que sobrar se o processo morrer por sinal. `arquivo` só é
+ * preenchido quando o programa pediu para guardar (`save=`, `.save()`). */
 typedef struct {
     Obj    obj;
     long   status;
     Value  headers;   /* OBJ_DICT */
     Value  url;       /* OBJ_STRING */
     Value  corpo;     /* OBJ_BYTES — UNSET enquanto ninguém pediu */
-    char  *arquivo;   /* onde o corpo está (malloc); NULL = não há corpo */
-    int    temporario;/* 1 = criado pelo motor, apagar ao coletar */
+    char  *arquivo;   /* NOME do corpo em disco — só o do `save=` (malloc);
+                       * NULL = o corpo está no arquivo anônimo, ou não há */
+    FILE  *anon;      /* o `tmpfile()` do motor (NULL = sem corpo anônimo) */
+    int    temporario;/* 1 = arquivo do motor (`.save()`) que sai ao coletar */
     size_t nbytes;    /* tamanho do corpo, sem precisar lê-lo */
     /* Quem criou o arquivo. O jinker faz `fork()` e o filho herda o heap: sem
      * isto, um Response do pai seria finalizado no filho e o `unlink` apagaria
@@ -2367,7 +2374,9 @@ static void fin_mailrd(VM *vm, Obj *o) {
 static void fin_response(VM *vm, Obj *o) {
     PSResponse *r = (PSResponse *)o;
     /* o arquivo do corpo é do motor quando ele mesmo o criou: some junto com a
-     * resposta. O que o usuário pediu com `save=` é dele e fica. */
+     * resposta. O que o usuário pediu com `save=` é dele e fica. O corpo
+     * anônimo (`anon`) some no `fclose`, sem nome em disco nenhum. */
+    if (r->anon) { fclose(r->anon); r->anon = NULL; }
     if (r->arquivo) {
         if (r->temporario && r->dono == getpid()) unlink(r->arquivo);
         free(r->arquivo);
@@ -13859,6 +13868,7 @@ static void sai_agora(VM *vm, int codigo)
     for (Obj *o = vm->objetos; o; o = o->next)
         if (o->type == OBJ_RESPONSE) {
             PSResponse *r = (PSResponse *)o;
+            if (r->anon) { fclose(r->anon); r->anon = NULL; }
             if (r->arquivo && r->temporario && r->dono == getpid()) unlink(r->arquivo);
         }
     exit(codigo);
@@ -18865,7 +18875,7 @@ static void resp_filename(PSResponse *rp, char *saida, size_t cap)
 static PSString *resp_corpo(VM *vm, PSResponse *rp)
 {
     if (EH_BYTES(rp->corpo)) return COMO_BYTES(rp->corpo);
-    if (!rp->arquivo) {
+    if (!rp->arquivo && !rp->anon) {
         PSString *vazio = novo_bytes(vm, "", 0);
         if (vazio) rp->corpo = MK_OBJ(vazio);
         return vazio;
@@ -18877,13 +18887,25 @@ static PSString *resp_corpo(VM *vm, PSResponse *rp)
         snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "MemoryError");
         return NULL;
     }
-    FILE *f = fopen(rp->arquivo, "rb");
-    if (!f) { erro_sistema(vm, errno, rp->arquivo, NULL); return NULL; }
+    /* o corpo mora no arquivo do `save=` (nome) ou no anônimo do motor */
+    FILE *f;
+    int fecha = 0;
+    if (rp->arquivo) {
+        f = fopen(rp->arquivo, "rb");
+        if (!f) { erro_sistema(vm, errno, rp->arquivo, NULL); return NULL; }
+        fecha = 1;
+    } else {
+        f = rp->anon;
+        if (fseeko(f, 0, SEEK_SET) != 0) {
+            erro_sistema(vm, errno, "arquivo temporario", NULL);
+            return NULL;
+        }
+    }
     PSString *b = malloc(sizeof(PSString) + rp->nbytes + 1);
-    if (!b) { fclose(f); snprintf(vm->erro, sizeof(vm->erro), "sem memoria");
+    if (!b) { if (fecha) fclose(f); snprintf(vm->erro, sizeof(vm->erro), "sem memoria");
               snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "MemoryError"); return NULL; }
     size_t lidos = fread(b->chars, 1, rp->nbytes, f);
-    fclose(f);
+    if (fecha) fclose(f);
     b->obj.type = OBJ_BYTES; b->obj.marked = 0;
     b->obj.next = vm->objetos; vm->objetos = (Obj *)b;
     b->len = (int)lidos;
@@ -19050,9 +19072,22 @@ static int met_resp_save(VM *vm, Value alvo, Value *args, int n, Value *out)
      * Antes isto gravava do buffer e depois RELIA o arquivo inteiro pra
      * memória, duas vezes. */
     if (!rp->arquivo) {
+        /* Corpo anônimo (sem `save=`): o arquivo FINAL só passa a existir
+         * porque o programa chamou `.save()`. Escreve direto nele, de uma vez.
+         * Sem corpo nenhum, cria o arquivo vazio — `.save()` sempre produz um. */
         FILE *f = fopen(caminho, "wb");
         if (!f) return erro_sistema(vm, errno, caminho, NULL);
-        if (fclose(f) != 0) return erro_sistema(vm, errno, caminho, NULL);
+        int e = 0;
+        if (rp->anon) {
+            if (fseeko(rp->anon, 0, SEEK_SET) != 0) e = errno ? errno : EIO;
+            char buf[65536]; size_t lidos;
+            while (!e && (lidos = fread(buf, 1, sizeof buf, rp->anon)) > 0)
+                if (fwrite(buf, 1, lidos, f) != lidos) e = errno ? errno : EIO;
+            if (!e && ferror(rp->anon)) e = errno ? errno : EIO;
+        }
+        if (!e && fclose(f) != 0) e = errno ? errno : EIO;
+        else if (e) fclose(f);
+        if (e) return erro_sistema(vm, e, caminho, NULL);
     } else {
         char dest_abs[PS_CAMINHO_MAX];
         if (rp->temporario) {
@@ -19092,12 +19127,14 @@ static int met_resp_save(VM *vm, Value alvo, Value *args, int n, Value *out)
 }
 
 /* Constrói o Response a partir do que o ps_http devolveu. */
-static int monta_response(VM *vm, PSHttpResp *hr, const char *arquivo, int temporario, Value *out)
+static int monta_response(VM *vm, PSHttpResp *hr, const char *arquivo, int temporario,
+                          FILE *anon, Value *out)
 {
     PSResponse *rp = calloc(1, sizeof(PSResponse));
-    if (!rp) BERRO(vm, "MemoryError", "sem memoria");
+    if (!rp) { if (anon) fclose(anon); BERRO(vm, "MemoryError", "sem memoria"); }
     rp->obj.type = OBJ_RESPONSE; rp->obj.marked = 0;
     rp->obj.next = vm->objetos; vm->objetos = (Obj *)rp;
+    rp->anon = anon;   /* o Response é dono do fd anônimo a partir daqui */
     rp->status = hr->status;
     rp->headers = MK_NULL();
     rp->url = MK_NULL();
@@ -19401,16 +19438,15 @@ static int request_comum(VM *vm, const char *nome, const char *metodo, Value *ar
     int temporario = 0;
     const char *final = NULL;   /* `save=`: o caminho do usuário, ocupado só no fim */
     if (strcmp(metodo, "HEAD") != 0) {
-        /* O corpo desce SEMPRE num arquivo do motor, e só no sucesso ele vira o
-         * arquivo pedido (`rename`). Antes, com `save=`, o caminho do usuário
-         * era aberto com "wb" ANTES de conectar: nome que não resolvia, conexão
-         * recusada ou timeout no meio deixavam o arquivo dele zerado ou pela
-         * metade, e o erro levantado não dizia isso.
+        /* Com `save=`, o corpo desce num temporário NOMEADO na mesma pasta do
+         * destino e só no sucesso vira o arquivo pedido (`rename` atômico).
+         * Antes, com `save=`, o caminho do usuário era aberto com "wb" ANTES
+         * de conectar: nome que não resolvia, conexão recusada ou timeout no
+         * meio deixavam o arquivo dele zerado ou pela metade.
          *
-         * O temporário nasce na MESMA pasta do destino (o do usuário, ou a
-         * pasta corrente pro `.save()` sem caminho): no mesmo sistema de
-         * arquivos o `rename` é atômico — sem cópia, sem disco extra. Só cai
-         * em $TMPDIR / padrão do sistema se a pasta não for gravável. */
+         * SEM `save=`, o corpo desce num `tmpfile()` ANÔNIMO: sem nome em
+         * pasta nenhuma, nada aparece num `os.ls` e nada sobra se o processo
+         * for morto por sinal. */
         const char *dirs[3]; int nd = 0;
         char pasta[PS_CAMINHO_MAX];
         if (save_cam) {
@@ -19427,29 +19463,35 @@ static int request_comum(VM *vm, const char *nome, const char *metodo, Value *ar
             } else snprintf(pasta, sizeof pasta, "%s", barra ? "/" : ".");
             dirs[nd++] = pasta;
         }
-        /* Sem `save=`, o spool do motor NUNCA vai pra pasta corrente: vai
-         * pra $TMPDIR / padrão do sistema, como o tempfile de qualquer
-         * framework. Antes, com cwd como 1a candidata, cada download sem
-         * save= deixava `.ps_resposta_*` na pasta do projeto — sobrando pra
-         * sempre quando o processo era morto por sinal, porque finalizador
-         * de GC e exit() nao rodam. Em /tmp o SO limpa. `.save()` depois:
-         * rename cross-device ja cai em copia+apaga (copia_ou_erro). */
-        /* O recuo pra $TMPDIR / padrão do sistema é só do arquivo do MOTOR. O
-         * do usuário nasce na pasta que ele pediu ou não nasce: pasta que não
-         * existe é erro AGORA, com o caminho dele, antes de mandar um byte. */
-        if (!final) {
-            const char *td = getenv("TMPDIR");
-            if (td && *td) dirs[nd++] = td;
-            dirs[nd++] = P_tmpdir;
+        if (final) {
+            /* `save=`: o arquivo do usuário é publicado por `rename` no fim, e
+             * para isso o temporário precisa de NOME — vai pra mesma pasta do
+             * destino, no mesmo sistema de arquivos, para o `rename` ser
+             * atômico. Pedir isto é pedir um arquivo em disco: nada é
+             * baixado sem alguém ter dito onde. O nome NÃO é `.ps_resposta_`:
+             * esse padrão era o que aparecia na pasta por acidente. */
+            int fd = -1;
+            for (int i = 0; i < nd && fd < 0; i++)
+                if (junta_caminho(tmp, sizeof tmp, dirs[i], ".jinga_save_XXXXXX") == 0)
+                    fd = mkstemp(tmp);
+            if (fd < 0) { int e = errno; if (corpo_livre) free(corpo);
+                          return erro_sistema(vm, e, final, NULL); }
+            destino = fdopen(fd, "wb");
+            if (!destino) { int e = errno; close(fd); unlink(tmp); if (corpo_livre) free(corpo);
+                            return erro_sistema(vm, e, tmp, NULL); }
+        } else {
+            /* SEM `save=` NADA NASCE NO DISCO, em pasta nenhuma. `tmpfile()`
+             * devolve um arquivo anônimo (O_TMPFILE onde houver): não tem
+             * nome, não aparece em `os.ls`, e o SO o apaga quando o fd fecha —
+             * nem SIGKILL deixa sobra. Antes este ramo criava `.ps_resposta_*`
+             * com `mkstemp` e dependia de um `unlink` logo em seguida; era o
+             * que pingava um arquivo `.ps_resposta_XXXXXX` por `request.get()`
+             * no diretório do projeto e em $TMPDIR. */
+            destino = tmpfile();
+            if (destino) tmp[0] = '\0';    /* sem nome: nada a apagar depois */
         }
-        int fd = -1;
-        for (int i = 0; i < nd && fd < 0; i++)
-            if (junta_caminho(tmp, sizeof tmp, dirs[i], ".ps_resposta_XXXXXX") == 0) fd = mkstemp(tmp);
-        if (fd < 0) { int e = errno; if (corpo_livre) free(corpo);
-                      return erro_sistema(vm, e, final ? final : tmp, NULL); }
-        destino = fdopen(fd, "wb");
-        if (!destino) { int e = errno; close(fd); unlink(tmp); if (corpo_livre) free(corpo);
-                        return erro_sistema(vm, e, tmp, NULL); }
+        if (!destino) { int e = errno; if (corpo_livre) free(corpo);
+                        return erro_sistema(vm, e, final ? final : "arquivo temporario", NULL); }
         temporario = 1;
     }
     PSHttpResp hr;
@@ -19460,9 +19502,17 @@ static int request_comum(VM *vm, const char *nome, const char *metodo, Value *ar
     /* Disco cheio aparece no `fwrite` curto ou no flush do `fclose`. Ignorar os
      * dois era responder 200 com o arquivo truncado. */
     int e_io = 0;
+    FILE *anon = NULL;   /* corpo sem `save=`: o fd anônimo VIRA o Response */
+    int manter = 0;
     if (destino) {
         if (ferror(destino)) e_io = errno ? errno : EIO;
-        if (fclose(destino) != 0 && !e_io) e_io = errno ? errno : EIO;
+        if (!e_io && !final && rc == 0 && hr.nbaixado > 0) {
+            /* Sem `save=`, o `tmpfile()` NÃO é fechado: ele é o corpo. O
+             * `fflush` entrega os bytes e confere o disco cheio. */
+            if (fflush(destino) != 0) e_io = errno ? errno : EIO;
+            else { anon = destino; manter = 1; }
+        }
+        if (!manter && fclose(destino) != 0 && !e_io) e_io = errno ? errno : EIO;
     }
     if (corpo_livre) free(corpo);
     if (rc != 0) {
@@ -19471,15 +19521,17 @@ static int request_comum(VM *vm, const char *nome, const char *metodo, Value *ar
         char tp[32];
         snprintf(tp, sizeof(tp), "%s", hr.erro_tipo[0] ? hr.erro_tipo : "NetworkError");
         ps_http_resp_solta(&hr);
-        if (temporario) unlink(tmp);
+        if (anon) { fclose(anon); anon = NULL; }
+        if (temporario && tmp[0]) unlink(tmp);
         snprintf(vm->erro, sizeof(vm->erro), "%.240s", msg);
         snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "%.30s", tp);
         return -1;
     }
     if (e_io) {
         ps_http_resp_solta(&hr);
-        if (temporario) unlink(tmp);
-        return erro_sistema(vm, e_io, final ? final : tmp, NULL);
+        if (anon) { fclose(anon); anon = NULL; }
+        if (temporario && tmp[0]) unlink(tmp);
+        return erro_sistema(vm, e_io, final ? final : "arquivo temporario", NULL);
     }
     /* Sucesso com `save=`: agora sim o arquivo do usuário é tocado — de uma
      * vez, pelo `rename` (o mesmo de `met_resp_save`). Vale também pro corpo
@@ -19491,13 +19543,13 @@ static int request_comum(VM *vm, const char *nome, const char *metodo, Value *ar
             return erro_sistema(vm, e, final, NULL);
         }
         arq = final; temporario = 0;
-    } else if (temporario) {
-        /* sem corpo (204, 304, Content-Length 0): nada a guardar */
-        if (hr.nbaixado == 0) { unlink(tmp); temporario = 0; }
-        else arq = tmp;
+    } else {
+        /* Sem `save=`: o corpo é o `anon` (ou não há corpo). Nenhum nome em
+         * disco, nada pra renomear, nada pra apagar no coletor. */
+        temporario = 0;
     }
-    int mrc = monta_response(vm, &hr, arq, temporario, out);
-    if (mrc != 0 && temporario) unlink(tmp);
+    int mrc = monta_response(vm, &hr, arq, temporario, anon, out);
+    if (mrc != 0 && temporario && tmp[0]) unlink(tmp);
     ps_http_resp_solta(&hr);
     return mrc;
 }

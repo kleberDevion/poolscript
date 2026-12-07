@@ -15,7 +15,7 @@ str enc = "latin-1"
 
 ```assinatura
 resp = request.get(url)
-resp.save(destino)  -> PoolFile # move o arquivo do corpo pro destino
+resp.save(destino)  -> PoolFile # grava o corpo no destino
 resp.content        -> byte    # o corpo, lido do arquivo quando você pede
 resp.decode(enc)    -> str      # texto num encoding específico
 ```
@@ -28,11 +28,11 @@ O motor **nunca guarda o corpo na memória**. Toda resposta desce da rede direto
 pra um arquivo, pedaço a pedaço:
 
 - com `save="caminho"`, o arquivo é **esse**, e é **seu** — o motor não o apaga;
-- sem `save=`, é um arquivo do motor (`.ps_resposta_…` no diretório temporário
-  do sistema: `$TMPDIR` ou `/tmp`), que **some junto com o `Response`**.
+- sem `save=`, é um arquivo **anônimo** do motor (`tmpfile()`): não tem nome em
+  pasta nenhuma, não aparece num `os.ls` e **some junto com o `Response`**.
 
-`.size` diz quantos bytes chegaram sem abrir nada. `.save()` **move** o arquivo
-(`rename`, sem cópia). O corpo só ocupa memória se o **programa pedir** —
+`.size` diz quantos bytes chegaram sem abrir nada. `.save()` grava o corpo no
+destino sem passar pela memória. O corpo só ocupa memória se o **programa pedir** —
 `.content`, `.text`, `.json()` — e aí ele é lido do arquivo naquela hora.
 
 Medido no mesmo download de 237 MB:
@@ -65,7 +65,7 @@ está, não se você pode lê-lo.
 
 ## Jeito simples — `.save()`
 
-`.save()` move o arquivo do corpo pro destino e devolve um
+`.save()` grava o corpo no destino, sem passar pela memória, e devolve um
 [`PoolFile`](../../os/PoolFile/PoolFile.md) **fechado**: você tem `.name`,
 `.size`, `.path()`, `.move()`, `.copy()`, `.delete()`, e `.bytes()` lê do disco
 só se for chamado. Pra ler em pedaços, `open(f.path(), "rb")`.
