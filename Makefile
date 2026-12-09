@@ -72,6 +72,7 @@ else
 # o libmongo.c abre a biblioteca da série com que compilou. Com o 1.x só, o
 # `mongoc2` não existe e a variável sai vazia.
 MONGO2_INC := $(shell $(PKG_CONFIG) --cflags-only-I mongoc2 2>/dev/null)
+
 CFLAGS_BASE ?= -Wall -Wextra -Wno-unused-parameter -Wduplicated-branches \
            -I/usr/include/postgresql -I/usr/include/mariadb -DUTF8PROC_EXPORTS -I/usr/include/libmongoc-1.0 -I/usr/include/libbson-1.0 \
            $(MONGO2_INC)
@@ -161,6 +162,13 @@ BIN     := bin
 # motor só chega nelas pelos HELPERS — compilar contra libs/*.h direto é o
 # contrato que a helpers/ps_helper.h existe pra manter.
 LIBS := libs
+# AS MESMAS pastas do `pool`, numa variável só: o fuzz era o único alvo que
+# repetia a lista à mão, e com os cabeçalhos do mongoc 1.0 fixos — na máquina
+# que só tem o driver 2.x, `make fuzz` parava em `mongoc/mongoc.h` (ele nunca
+# tinha usado o `MONGO2_INC`). Agora quem não repete a lista não erra.
+INC_POOL := -I$(VM) -I$(LIBS) -I/usr/include/postgresql -I/usr/include/mariadb \
+            -DUTF8PROC_EXPORTS -I/usr/include/libmongoc-1.0 -I/usr/include/libbson-1.0 \
+            $(MONGO2_INC)
 FONTES  := $(VM)/ps_lexer.c $(VM)/ps_ast.c $(VM)/ps_parser.c \
            $(VM)/ps_compiler.c $(VM)/ps_pilha.c $(LIBS)/libhash.c $(LIBS)/libregex.c $(LIBS)/libmail.c $(LIBS)/libhttp.c $(LIBS)/libqr.c $(LIBS)/libdb.c $(LIBS)/libmongo.c $(LIBS)/libjinker.c $(VM)/ps_pkg.c $(VM)/ps_debug.c $(VM)/ps_retornos.c $(VM)/ps_so.c $(LIBS)/tbunicode.c $(HELPERS)/ps_helper.c $(VM)/jinga_vm.c $(VM)/main.c
 
@@ -512,6 +520,12 @@ $(BIN)/pool-asan: $(FONTES) $(CABECALHOS) $(VM)/ps_versao.h $(MK)
 	@mkdir -p $(BIN)
 	$(CC) $(CFLAGS) -g -fsanitize=address,undefined -fno-omit-frame-pointer \
 	  -I$(VM) -I$(LIBS) -o $@ $(FONTES) $(LIBS_TESTE)
+# Os nomes sem `bin/` continuam valendo (`make pool-asan`), e são ATAJO: sem
+# eles o arquivo velho que ficou na raiz de uma compilação anterior é tomado
+# como o alvo — `make pool-debug` respondia "Nada a ser feito" e o binário de
+# bin/ nunca saía. `.PHONY` tira o arquivo da raiz da jogada.
+.PHONY: pool-asan
+pool-asan: $(BIN)/pool-asan
 
 # Análise estática do gcc: caminho de execução simbólico, acha vazamento,
 # desreferência de NULL e uso de não-inicializado sem rodar o programa.
@@ -988,6 +1002,8 @@ $(BIN)/pool-oom: $(FONTES) $(CABECALHOS) teste/ClangFILES/ps_oom.c $(VM)/ps_vers
 	$(CC) $(CFLAGS) -g -I$(VM) -I$(LIBS) -o $@ $(FONTES) teste/ClangFILES/ps_oom.c \
 	  -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=strdup \
 	  $(LIBS_POOL)
+.PHONY: pool-oom
+pool-oom: $(BIN)/pool-oom
 
 # Falha a i-ésima alocação de cada programa de teste/jingaFILES/oom_varre.pr. Passar não é
 # "não deu erro": é "morreu limpo" — segfault, liberação dupla e trava reprovam.
@@ -1010,9 +1026,10 @@ FUZZ_CORPUS := teste/fuzz_corpus
 $(BIN)/pool-fuzz: $(FUZZ_FONTES) $(CABECALHOS) teste/ClangFILES/ps_fuzz.c $(VM)/ps_versao.h $(MK)
 	@mkdir -p $(BIN)
 	clang -O1 -g -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer \
-	  -Wno-everything -I$(VM) -I$(LIBS) -I/usr/include/postgresql -I/usr/include/mariadb \
-	  -DUTF8PROC_EXPORTS -I/usr/include/libmongoc-1.0 -I/usr/include/libbson-1.0 \
+	  -Wno-everything $(INC_POOL) \
 	  -o $@ $(FUZZ_FONTES) teste/ClangFILES/ps_fuzz.c $(LIBS_TESTE)
+.PHONY: pool-fuzz
+pool-fuzz: $(BIN)/pool-fuzz
 
 # Semeia o corpus com os programas que a suíte já tem: o fuzzer parte de
 # entrada VÁLIDA e muta a partir dela, em vez de descobrir a sintaxe do zero.
@@ -1022,7 +1039,7 @@ semeia: pool
 # Depois de fuzzar, o que foi achado FICA: `teste/fuzz_achados/` é versionado
 # (ver .gitignore) e o `make check` replaya tudo em todo portão. Sem isso, o
 # crash de hoje é redescoberto amanhã.
-fuzz: $(BIN)/pool-fuzz semeia
+fuzz: pool-fuzz semeia
 	@mkdir -p teste/fuzz_achados
 	@echo "fuzzando por $(FUZZ_T)s (ajuste com FUZZ_T=<segundos>)"
 	@ASAN_OPTIONS=detect_leaks=1 $(BIN)/pool-fuzz $(FUZZ_CORPUS) \
@@ -1086,6 +1103,8 @@ check-asan: $(BIN)/pool-asan testar
 $(BIN)/pool-debug: $(FONTES) $(CABECALHOS) $(VM)/ps_versao.h $(RECURSOS) $(MK)
 	@mkdir -p $(BIN)
 	$(CC) -O1 -g -DPS_DEBUG $(CFLAGS_BASE) -I$(VM) -I$(LIBS) -o $@ $(FONTES) $(RECURSOS) $(LIBS_TESTE)
+.PHONY: pool-debug
+pool-debug: $(BIN)/pool-debug
 
 check-debug: $(BIN)/pool-debug testar
 	@echo "suite inteira com as invariantes do motor ligadas…"
