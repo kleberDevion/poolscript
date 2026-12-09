@@ -3604,7 +3604,9 @@ const char *const *ps_parser_tipos_decl(void)
         for (int i = 0; i < PS_N_TIPOS && n < 63; i++)
             if (PS_TIPOS_INFO[i].decl) lista[n++] = PS_TIPOS_INFO[i].nome;
         for (int i = 0; i < PS_N_APELIDOS && n < 63; i++)
-            if (PS_TIPOS_INFO[PS_TIPOS_APELIDOS[i].cod].decl) lista[n++] = PS_TIPOS_APELIDOS[i].grafia;
+            if (PS_TIPOS_APELIDOS[i].grafia
+                    && PS_TIPOS_INFO[PS_TIPOS_APELIDOS[i].cod].decl)
+                lista[n++] = PS_TIPOS_APELIDOS[i].grafia;
         lista[n] = NULL;
     }
     return lista;

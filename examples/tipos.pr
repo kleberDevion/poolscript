@@ -1,20 +1,11 @@
-Long longoT = 100000000000000000000000000000000000000000000000000000000000000000;
-long longo_t = 1000000000000000000000000000000000000000000000000000000000000000000;
+long longo = 100000000000000000000000000000000000000000000000000000000000000000;
 
-Tuple tuplaT = (1, 2, 3);
-tuple tupla_t = (1, 2, 3);
-tup tupp = (1,3);
+tup tupp = (1, 3);
 
-Integer intT = 100000;
-integer inttt = 100000;
 int intt = 10000;
 
-String strT = "blablablalbb";
-string strt = "bablalbablabla";
 str strtt = "blablballab";
 
-Dictionary dictT = {1: 0, 2: 1, "oi": "fala"};
-dictionary dictt = {"siu": "papa"}
 dict dicttt = {"ziuu": "poc"};
 
 list list_t = ["opa", 100, (1, 2, 3, 4)];

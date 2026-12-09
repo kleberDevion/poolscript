@@ -1,6 +1,16 @@
+## FEITO (2026-12-09): item 1 — apelidos de tipo removidos
+
+Todos os apelidos saíram (`string/String`, `integer/Integer`, `tuple/Tuple`,
+`dictionary/Dictionary`, `json/JSON`, `object`, `Long`), com suíte, doc,
+exemplos e realce no mesmo lote. Ver `notas/MEDICAO-APELIDOS-2026-12-09.md`
+(seção FEITO) para a lista de arquivos e a verificação.
+
+---
+
 # A fazer — tipos, decoradores e `void` (pedido do Kleber, 2026-12-09)
 
-Anotado literalmente do pedido. **Nada disto foi implementado ainda.** A ordem
+Anotado literalmente do pedido. **O item 1 já está feito** (ver topo). O item 3
+foi cancelado por ele. Os itens 2, 4 e 5 seguem abertos. A ordem
 de execução é a de baixo para cima? Não: a ordem é a listada, e cada item é um
 lote próprio, com plano aprovado antes do código (regra de `.claude/CLAUDE.md`).
 
@@ -17,16 +27,24 @@ do lexer/parser hoje precisa ser **medido antes** (quantos programas da suíte,
 da doc e dos exemplos usam cada alias) — remover apelido sem essa conta quebra
 a doc no mesmo commit, e o portão P1 acusa.
 
+**MEDIDO em 2026-12-09** — ver `notas/MEDICAO-APELIDOS-2026-12-09.md`. Resumo:
+`Object` é o nome canônico (`object` é que é apelido); `json`/`JSON` e
+`tuple`/`Tuple` **não estão no pedido literal**; 9 casos da suíte exercitam
+apelido e vão quebrar se ele sair sem reescrever; a doc tem 4 pontos
+(`md/JINGA-TUDO.md` 275, 316, 351, 695) e `examples/tipos.pr` é a vitrine.
+Há 5 perguntas em aberto na medição a responder antes do código.
+
 ## 2. Remover os decoradores
 
 - `@NonNull`
 - `@static`
 
-## 3. `static` passa a ser o que diz: valor estático, como em C/C++
+## 3. ~~`static` passa a ser o que diz~~ — CANCELADO pelo Kleber (2026-12-09)
 
-Hoje `@static` é decorador de método. O pedido é que `static` seja
-armazenamento de verdade — a variável `static` dentro de funct sobrevive entre
-chamadas, e o `static` no topo tem o tempo de vida do programa (C/C++).
+Decisão dele: "deixa a bosta do static como ta, era pra ser assim". O `static`
+**não** é mexido — nem como decorador de método, nem como armazenamento. Não
+entra no lote do item 2 além de remover o `@static` decorador, se ele decidir
+que sai mesmo.
 
 ## 4. Tipos de largura fixa, de 8 a 256 bits
 

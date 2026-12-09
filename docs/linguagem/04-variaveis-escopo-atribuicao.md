@@ -28,12 +28,12 @@ str nome = "ana"      # declaração com tipo (checada/coagida em toda escrita)
   declarado, e tem que já ser dele — nada é convertido (`int x = "7"` é erro,
   como `int x = 5.0`; converter é `int("7")`) — ver a seção 2.6. O tipo fica
   **na variável**: toda escrita seguinte é conferida igual — ver 4.6.4. Os tipos
-  declaráveis: `str`, `int`, `flo`, `bool`, `char`, `list`, `dict`/`json`,
-  `tup` e `Object` (qualquer valor, menos `Null`).
-  `string`/`String`, `integer`/`Integer`, `tuple`/`Tuple` e
-  `dictionary`/`Dictionary` são apelidos de `str`, `int`, `tup` e `dict`, com
-  a mesma regra — e só valem na posição de tipo: não são palavras reservadas,
-  `string` continua podendo ser variável ou nome de argumento.
+  declaráveis: `str`, `int`, `long`, `flo`, `bool`, `char`, `list`, `dict`,
+  `tup`, `byte` e `Object` (qualquer valor, menos `Null`).
+  **Não há apelido**: `string`/`String`, `integer`/`Integer`, `tuple`/`Tuple`,
+  `dictionary`/`Dictionary`, `json`/`JSON`, `object` e `Long` não são tipo em
+  posição nenhuma (decisão de 2026-12-09); são nome comum (`string = "a"` é
+  variável).
 
 A declaração tipada **exige** um valor: `int x` sozinho é erro de sintaxe
 (`declaracao de variavel exige '='`).
@@ -348,7 +348,7 @@ from jinker import Jinker
 Entity Conta { nome: str }
 
 Object app = Jinker(__name__)
-object c = Conta("ana")      # `object` e `Object` são o mesmo tipo
+Object c = Conta("ana")      # `object` saiu (2026-12-09): só `Object`
 Object s = "texto"           # vale: texto também é Object
 Object n = Null              # AttributedValueError: variável n esperava Object, recebeu Null
 ```

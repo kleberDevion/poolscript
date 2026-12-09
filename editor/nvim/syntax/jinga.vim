@@ -68,10 +68,9 @@ syn match   psModelParam "\<\%(length\|regex\|in\|not_in\|min\|max\|optional\|of
 " GERADO: tipos
 syn keyword psType     str int flo bool list dict tup char Object long byte
       \ type PoolFile
-" Apelidos de tipo (`string s = "a"`): valem por POSIÇÃO, só onde um tipo vale.
-" Fora dali são nome comum — `string = "a"` é variável, e não pode pintar.
+" Nenhum apelido de tipo (sairam em 2026-12-09): cada tipo tem a grafia canônica,
+" e `string`/`String`/`json`/`object`… são nome comum.
 " GERADO: apelidos
-syn match   psType     "\<\%(string\|String\|integer\|Integer\|tuple\|Tuple\|dictionary\|Dictionary\|json\|JSON\|object\|Long\)\>\ze\s\+[A-Za-z_]"
 
 " ── modificadores ───────────────────────────────────────────────────────────
 syn keyword psModifier private public

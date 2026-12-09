@@ -19,7 +19,10 @@
  * campo de model): tipo novo entra no FIM, nunca no meio.
  *
  * PS_APELIDO("grafia", SUFIXO) — outro nome do mesmo tipo; vale onde o tipo
- * vale, e a árvore guarda o nome canônico.
+ * vale, e a árvore guarda o nome canônico. Hoje NÃO há nenhum (decisão dele,
+ * 2026-12-09: "não está no pedido mais é apelido"). A macro fica porque
+ * `ps_tipos.h`, o parser e o `--metadata` a expandem; tipo novo com outro nome
+ * entra por ela.
  */
 PS_TIPO(STR,   "str",      aceita_str,   1, 1, 1, 1)
 PS_TIPO(INT,   "int",      aceita_int,   1, 1, 1, 1)
@@ -34,16 +37,3 @@ PS_TIPO(PFILE, "PoolFile", aceita_pfile, 0, 0, 1, 0)
 PS_TIPO(OBJ,   "Object",   aceita_obj,   1, 0, 1, 0)
 PS_TIPO(LONG,  "long",     aceita_long,  1, 1, 1, 0)
 PS_TIPO(BYTE,  "byte",     aceita_byte,  1, 0, 1, 0)
-
-PS_APELIDO("string",     STR)
-PS_APELIDO("String",     STR)
-PS_APELIDO("integer",    INT)
-PS_APELIDO("Integer",    INT)
-PS_APELIDO("tuple",      TUP)
-PS_APELIDO("Tuple",      TUP)
-PS_APELIDO("dictionary", DICT)
-PS_APELIDO("Dictionary", DICT)
-PS_APELIDO("json",       DICT)
-PS_APELIDO("JSON",       DICT)
-PS_APELIDO("object",     OBJ)
-PS_APELIDO("Long",       LONG)

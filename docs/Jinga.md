@@ -796,7 +796,7 @@ post(Gato is Animal)     # False — classe com classe é identidade
 ```
 
 À direita do `is` vale todo nome de tipo que a declaração aceita, pela mesma
-regra: `x is Object`, `x is String` (o apelido de `str`), e o nome de um enum
+regra: `x is Object`, `x is str` (a grafia canônica; `String` não existe mais), e o nome de um enum
 (`c is Cor` é `True` quando `c` vale um dos membros de `Cor`).
 
 ---

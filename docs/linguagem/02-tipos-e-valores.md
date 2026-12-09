@@ -26,7 +26,7 @@ conferência; só muda o momento. E o erro sai completo: o `--check` lista
 | String | `"str"` | `"texto"` | não | sequência de caracteres Unicode (UTF-8) |
 | Lista | `"list"` | `[1, 2]` | **sim** | sequência ordenada e homogênea/heterogênea |
 | Tupla | `"tup"` | `(1, 2)` | não | sequência **imutável** |
-| Dicionário | `"dict"` | `{ "k": v }` | **sim** | mapa chave→valor (apelido: `json`) |
+| Dicionário | `"dict"` | `{ "k": v }` | **sim** | mapa chave→valor |
 | Bytes | `"byte"` | `b"\x00\xff"`, `"x".encode()` | não | sequência de bytes crus (o tipo é `byte`; `bytes` é o módulo) |
 | Nulo | `"Null"` | `Null` | — | ausência de valor |
 
@@ -235,10 +235,10 @@ declarado. Quem quer converter escreve a conversão: `int("7")`, `flo(5)`,
 | `str` | `str` | `int`, `flo`, `bool` (não "stringifica") |
 | `bool` | `bool` | `int` (mesmo `1`), etc. |
 | `long` | inteiro de qualquer tamanho (`int` **é** inteiro — não há conversão aí) | o resto |
-| `list` `dict` `tup` `json` | o próprio tipo | os demais |
+| `list` `dict` `tup` | o próprio tipo | os demais |
 | `byte` | bytes (`b"..."`, `.encode()`, arquivo em `"rb"`) | `str` (mesmo `"abc"`) e o resto |
-| `Object` / `object` | qualquer valor: texto, número, `bool`, coleção, `byte`, instância de classe, servidor, conexão, arquivo, **funct** (lambda, nomeada, builtin, método) e tipo (desde o 17.0.17; antes recusava texto, coleção e escalar) | `Null` |
-| `string`/`String`, `integer`/`Integer`, `tuple`/`Tuple`, `dictionary`/`Dictionary`, `json`/`JSON`, `object`, `Long` | apelidos de `str`, `int`, `tup`, `dict`, `dict`, `Object`, `long` — a linha do tipo apelidado vale igual | idem |
+| `Object` | qualquer valor: texto, número, `bool`, coleção, `byte`, instância de classe, servidor, conexão, arquivo, **funct** (lambda, nomeada, builtin, método) e tipo (desde o 17.0.17; antes recusava texto, coleção e escalar) | `Null` |
+
 
 Tipo errado é **`AttributedValueError`**, sempre — não há mais "quase
 converteu":
