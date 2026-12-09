@@ -408,7 +408,10 @@ static void jg_instr(JitGen *g, const Proto *p, int32_t i)
             break;
         }
         case OP_COERCE_DECL: {
-            int tipo = arg & 15;
+            /* 8 bits de tipo, 24 de nome (os `intN_t`/`floN_t` passaram de 4).
+             * Largura fixa cai no `else` e vai ao interpretador, que confere a
+             * FAIXA — o JIT só adianta o caminho quente dos tipos de sempre. */
+            int tipo = arg & 0xFF;
             if (tipo == TIPO_INT)       { x_cmp_mem32_imm8(j, RBX, -16, (int8_t)V_INT);   jg_ilha_se(g, CC_NE, i); }
             else if (tipo == TIPO_FLO)  { x_cmp_mem32_imm8(j, RBX, -16, (int8_t)V_FLOAT); jg_ilha_se(g, CC_NE, i); }
             else if (tipo == TIPO_BOOL) { x_cmp_mem32_imm8(j, RBX, -16, (int8_t)V_BOOL);  jg_ilha_se(g, CC_NE, i); }

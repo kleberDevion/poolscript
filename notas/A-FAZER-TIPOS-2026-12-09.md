@@ -49,7 +49,7 @@ Decisão dele: "deixa a bosta do static como ta, era pra ser assim". O `static`
 entra no lote do item 2 além de remover o `@static` decorador, se ele decidir
 que sai mesmo.
 
-## 4. Tipos de largura fixa, de 8 a 256 bits
+## 4. Tipos de largura fixa, de 8 a 256 bits — FEITO (2026-12-09, 20.0.55)
 
 - flutuantes: `flo256_t`, `flo128_t`, `flo64_t`, `flo32_t`, `flo16_t`, `flo8_t`
 - inteiros: `int256_t`, `int128_t`, `int64_t`, `int32_t`, `int16_t`, `int8_t`
@@ -57,6 +57,12 @@ que sai mesmo.
 Cada um com a largura do nome, e o estouro e o sinal definidos (o `int8_t` não
 cabe 200; o `flo8_t` não tem a precisão do `flo256_t`). Já existe `gmp` no
 motor (`vm/ps_gmp_min.h`) — `int256_t`/`flo256_t` podem usá-lo.
+
+Decidido e medido em `notas/PLANO-TIPOS-LARGURA-2026-12-09.md`: `intN_t` =
+inteiro com sinal de N bits (faixa `[-2^(N-1), 2^(N-1)-1]`); `floN_t` = ponto
+flutuante de N bits de mantissa (a precisão cresce com o nome — é o que o
+pedido cobra). O valor continua `int`/`flo`; a largura é a restrição da
+declaração, como o `char`. 17 casos na suíte e `examples/largura.pr`.
 
 ## 5. `void` no lugar de `Null` em funct sem retorno
 

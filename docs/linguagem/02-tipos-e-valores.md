@@ -256,6 +256,35 @@ Já foi diferente: `int x = "7"` virava `7` e `flo f = 5` virava `5.0`
 escreveu é conversão que ninguém vê — e a regra da linguagem é uma só:
 converter é `tipo(valor)`, explícito.
 
+### 2.6.1. Tipos de largura fixa (8 a 256 bits)
+
+Doze tipos com a **largura no nome**, e o valor continua sendo `int`/`flo` — a
+largura é a **restrição da declaração**, como o `char`. Toda escrita
+(declaração, atribuição, parâmetro) é conferida; o valor que não cabe é
+recusado, nunca arredondado:
+
+- **inteiros com sinal**: `int8_t`, `int16_t`, `int32_t`, `int64_t`,
+  `int128_t`, `int256_t` — faixa `[-2^(N-1), 2^(N-1)-1]`;
+- **ponto flutuante com N bits de mantissa**: `flo8_t`, `flo16_t`, `flo32_t`,
+  `flo64_t`, `flo128_t`, `flo256_t` — a **precisão cresce com o nome**.
+
+```ps
+int8_t  a = 127          # vale (o máximo)
+int8_t  b = -128         # vale (o mínimo)
+int8_t  c = 200          # AttributedValueError: estoura a faixa de 8 bits
+int8_t  d = a + 1        # a soma promove para int; a escrita estoura
+int256_t g = 2 ** 200    # vale: mede o bignum
+flo8_t  h = 0.5          # vale (1 bit de mantissa)
+flo8_t  i = 0.1          # erro: precisa de 52 bits de mantissa; 8 não bastam
+flo64_t j = 0.1          # vale
+```
+
+`type(a)` responde `int` (de um `floN_t`, `flo`); `a is int8_t` faz a mesma
+conta da declaração — `5 is int8_t` é `True`, `200 is int8_t` é `False`. A
+aritmética **promove** para `int`/`long`/`flo`, como em C: a restrição morde
+na escrita. Uma declaração mais larga aceita a mais estreita (`int8_t` ->
+`int32_t`).
+
 ---
 
 ## 2.7. Conversão explícita
