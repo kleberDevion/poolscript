@@ -313,7 +313,7 @@ list funct casos_do_runner() {
         os.rmdir(pasta, force=True)
     }
     os.mkdir(pasta, exist_ok=True)
-    str testar = "./testar.exe" if os.isfile("testar.exe") else "./testar"
+    str testar = "./bin/testar.exe" if os.isfile("bin/testar.exe") else "./bin/testar"
     dict por_grupo = {}
     for each l in os.run([testar, "--programas", pasta], capture=True).splitlines() {
         if not l.startswith("{") {

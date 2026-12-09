@@ -337,7 +337,7 @@ Os programas:
 
 - todo bloco ```ps da doc, com os ```ps contexto anteriores da página na
   frente (os blocos do P1 e do P3);
-- todo programa da suíte, cada texto uma vez, pelo `./testar --programas
+- todo programa da suíte, cada texto uma vez, pelo `bin/testar --programas
   <pasta>`: o executor grava o texto que o compilador C leu dos literais, com
   as macros e os escapes resolvidos, em 2 s. Refazer essa leitura em Jinga (o
   `casos_de` do diferencial) levava 93 s e lia dois casos errado (teste-8);
@@ -401,7 +401,7 @@ da suíte.
 ### A suíte no `--check` (portão `p4`, lote 2)
 
 `scripts/confere_suite.pr`, no `make check` depois da gramática. Cada
-programa da suíte (`./testar --programas`, com o código de saída e o trecho
+programa da suíte (`bin/testar --programas`, com o código de saída e o trecho
 do erro que o caso espera) passa pelo `--check`, em lotes de 150 por
 processo, e a resposta tem que bater:
 
@@ -489,7 +489,7 @@ não abre arquivo, processo nem rede. O prazo e o fim mandam KILL pro grupo do
 programa, e por isso a prova do `kill` vem antes do primeiro, como nos portões
 `roda` e `p2`. O `make check` sorteia 150 programas com a semente fixa. O job
 noturno `robustez` sorteia 2000 com a semente do dia
-(`./pool teste/geradores/programas.pr 2000 $(date +%j)`) e guarda os achados
+(`bin/pool teste/geradores/programas.pr 2000 $(date +%j)`) e guarda os achados
 novos.
 
 **A prova.** Rodando contra o 18.0.0, o gerador achou sozinho o motor-17: o
@@ -539,7 +539,7 @@ arquivo por linha da tabela congelada, e o `teste/jinker_roda.pr` confere o
 `Content-Type` de cada um.
 
 **A prova.**
-- Os pendentes: os 43 falham, cada um com o item no nome (`./testar -v
+- Os pendentes: os 43 falham, cada um com o item no nome (`bin/testar -v
   python`).
 - A tabela de tipos: com o `.wasm` trocado de propósito na tabela, o roteiro
   reprova dizendo `.wasm sai application/wasm (o Python dá

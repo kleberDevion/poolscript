@@ -113,7 +113,7 @@ jobs:
       # leis: 2000 programas, onde o make check sorteia 150 com a semente fixa.
       # A semente sai no log; o achado novo vai encolhido pra teste/p4_achados/
       # e sobe no fim, junto do que o fuzzer achou.
-      - run: ./pool teste/geradores/programas.pr 2000 $(date +%j)
+      - run: ./bin/pool teste/geradores/programas.pr 2000 $(date +%j)
       # O analisador roda TAMBÉM no arquivo grande, que fica de fora no portão.
       # O teto cabe no runner: o de repositório privado tem 2 núcleos e 7,9 GB
       # (medido em 2026-10-01). Com 12000 MB o gcc passava da RAM e o runner
@@ -134,7 +134,7 @@ jobs:
       # mais estável que uma máquina de trabalho, então aqui o --portao vale.
       - run: make bench BENCH=--portao
       # Replaya o que já estava guardado: crash de ontem que voltar reprova.
-      - run: ./pool teste/fuzz_replay.pr
+      - run: ./bin/pool teste/fuzz_replay.pr
       - name: guardar o que o fuzzer achou
         if: always()
         uses: actions/upload-artifact@v4

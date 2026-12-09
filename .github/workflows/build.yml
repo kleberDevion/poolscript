@@ -37,7 +37,7 @@ jobs:
       - name: compila
         run: make pool testar
       - name: suite
-        run: ./testar && JINGA_JIT=0 ./testar
+        run: ./bin/testar && JINGA_JIT=0 ./bin/testar
       - name: empacota
         run: |
           (cd editor/vscode && npm install --omit=dev --no-audit --no-fund)
@@ -63,12 +63,12 @@ jobs:
       - name: compila
         run: scripts/ci_anota.sh make pool testar
       - name: versao
-        run: scripts/ci_anota.sh sh -c "./pool --version && ./pool -e 'import sys; post(sys.platform())'"
+        run: scripts/ci_anota.sh sh -c "./bin/pool --version && ./bin/pool -e 'import sys; post(sys.platform())'"
       - name: suite
-        run: scripts/ci_anota.sh ./testar
+        run: scripts/ci_anota.sh ./bin/testar
       - name: suite sem o codigo de maquina
         if: always()
-        run: JINGA_JIT=0 scripts/ci_anota.sh ./testar
+        run: JINGA_JIT=0 scripts/ci_anota.sh ./bin/testar
       - name: portao inteiro
         run: |
           (cd editor/vscode && npm install --omit=dev --no-audit --no-fund)
@@ -105,12 +105,12 @@ jobs:
       - name: compila
         run: scripts/ci_anota.sh make pool testar
       - name: versao
-        run: scripts/ci_anota.sh sh -c "./pool --version && ./pool -e 'import sys; post(sys.platform())'"
+        run: scripts/ci_anota.sh sh -c "./bin/pool --version && ./bin/pool -e 'import sys; post(sys.platform())'"
       - name: suite
-        run: scripts/ci_anota.sh ./testar
+        run: scripts/ci_anota.sh ./bin/testar
       - name: suite sem o codigo de maquina
         if: always()
-        run: JINGA_JIT=0 scripts/ci_anota.sh ./testar
+        run: JINGA_JIT=0 scripts/ci_anota.sh ./bin/testar
       - name: portao inteiro
         run: |
           (cd editor/vscode && npm install --omit=dev --no-audit --no-fund)

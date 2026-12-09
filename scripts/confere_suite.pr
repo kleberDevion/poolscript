@@ -389,7 +389,7 @@ os.mkdir(trab)
 if "--prova" in sys.argv {
     prova(trab)
 }
-str testar = "./testar.exe" if os.isfile("testar.exe") else "./testar"
+str testar = "./bin/testar.exe" if os.isfile("bin/testar.exe") else "./bin/testar"
 list casos = []
 dict conta = {"casos": 0, "pendentes": 0, "outro_sistema": 0, "sem_rc": 0, "rc1": 0, "rc0": 0, "rc2": 0,
               "gerado": 0, "sai2": 0, "promessa": 0, "candidatos": 0, "aprovados": 0}

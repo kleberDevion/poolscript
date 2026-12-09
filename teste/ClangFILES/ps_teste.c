@@ -1,5 +1,5 @@
 /*
- * Runner da suíte. Roda `./pool` num subprocesso pra cada caso e compara.
+ * Runner da suíte. Roda `./bin/pool` num subprocesso pra cada caso e compara.
  *
  *   make teste && ./teste            roda tudo
  *   ./teste crash                    só os casos cujo nome/grupo casa "crash"
@@ -33,9 +33,9 @@
 #include "ps_ext.h"
 
 #if defined(_WIN32)
-#define POOL "./pool.exe"
+#define POOL "./bin/pool.exe"
 #else
-#define POOL "./pool"
+#define POOL "./bin/pool"
 #endif
 
 /* Caminho ABSOLUTO do binário, resolvido uma vez. O filho faz `chdir` pra um

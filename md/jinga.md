@@ -18,7 +18,7 @@ bytecode → VM, e no x86-64 o bytecode de cada funct vira código de máquina
 na primeira vez que ela roda (`vm/ps_jit_x64.h`; o que o nativo não faz em
 linha volta pro interpretador instrução a instrução). Tudo vive em `vm/` e
 vira um binário só, o `jinga` (no repositório, `make pool` o gera como
-`./pool`).
+`bin/pool`).
 
 | Etapa | Arquivo |
 |---|---|
@@ -123,7 +123,7 @@ Compilando no próprio Mac (Homebrew; no Mac Intel ele compila as
 dependências do fonte na primeira vez):
 
 ```bash
-./pool scripts/compila.pr mac --instala   # dependências, make, suíte, pacote e instalação
+./bin/pool scripts/compila.pr mac --instala   # dependências, make, suíte, pacote e instalação
 ```
 
 ### Windows (x64)
@@ -143,7 +143,7 @@ MSYS2 (ambiente UCRT64, com gcc: o laço da VM usa goto calculado, que o MSVC
 não tem):
 
 ```bash
-./pool scripts/compila.pr windows --instala   # dentro do terminal MSYS2 UCRT64
+./bin/pool scripts/compila.pr windows --instala   # dentro do terminal MSYS2 UCRT64
 ```
 
 O que muda no Windows é o que o sistema muda:
@@ -168,8 +168,8 @@ O que muda no Windows é o que o sistema muda:
 ### Compilar pros três sistemas
 
 ```bash
-./pool scripts/compila.pr               # o sistema desta máquina
-./pool scripts/compila.pr todos         # os três: os outros dois compilam no GitHub
+./bin/pool scripts/compila.pr               # o sistema desta máquina
+./bin/pool scripts/compila.pr todos         # os três: os outros dois compilam no GitHub
 ```
 
 Pro sistema desta máquina ela confere as dependências, compila, roda a suíte
@@ -189,7 +189,7 @@ A lista completa, que é a mesma que o `instalar.sh` usa quando compila sozinho,
 está em `DEPS_BUILD` no [`instalar.sh`](instalar.sh).
 
 ```bash
-make pool      # gera ./pool na raiz
+make pool      # gera bin/pool
 make check     # compila e roda a suíte em C
 make verifica  # dependências dinâmicas e tamanho do ELF
 ```
@@ -220,7 +220,7 @@ O binário **PSVM** (`jinga`) liga **estaticamente** sqlite, OpenSSL (TLS),
 PNG e zlib. O núcleo dinâmico é só a glibc e o **gmp**:
 
 ```bash
-ldd ./pool
+ldd bin/pool
 # libm.so.6, libgmp.so.10, libc.so.6
 ```
 
@@ -241,7 +241,7 @@ O `gmp` é sempre necessário:
 sudo apt update && sudo apt install -y libgmp10
 ```
 
-Se faltar alguma `.so` de driver, o erro do `connect` diz qual; `ldd ./pool`
+Se faltar alguma `.so` de driver, o erro do `connect` diz qual; `ldd bin/pool`
 não mostra as que são carregadas por `dlopen`.
 
 **Alternativa sem instalar nada** — bundle portátil (`make bundle`): gera

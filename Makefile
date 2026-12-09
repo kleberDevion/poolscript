@@ -149,6 +149,14 @@ endif
 TIMEOUT := $(shell command -v timeout 2>/dev/null || command -v gtimeout 2>/dev/null)
 VM      := vm
 HELPERS := $(VM)/helpers
+# Os EXECUTÁVEIS que o make gera moram em bin/, não na raiz: eram seis
+# (`pool`, `testar`, `unidade`, `pool-debug`, `pool-asan`, `pool-oom`,
+# `pool-fuzz`) misturados com fonte e doc. A raiz fica só com o que se
+# ESCREVE; bin/ é o que se COMPILA, e apagar a pasta resolve tudo que o make
+# gerou. As receitas continuam falando do alvo pelo nome (`pool`, `testar`),
+# e é AQUI que o arquivo vira `bin/pool`; `$@` (o binário) e `$<` seguem
+# corretos porque o make não reescreve o nome do alvo.
+BIN     := bin
 # As libs: o que é de uma lib (e o header dela) mora em libs/, no repo. O
 # motor só chega nelas pelos HELPERS — compilar contra libs/*.h direto é o
 # contrato que a helpers/ps_helper.h existe pra manter.
@@ -198,13 +206,15 @@ $(VM)/ps_build.h: FORCE
 # (scripts/mede_retornos.pr e scripts/mede_aridades.pr).
 CABECALHOS := $(wildcard $(VM)/*.h) $(wildcard $(HELPERS)/*.h) $(wildcard $(LIBS)/*.h) $(LIBS)/ps_unicode_tab.inc $(VM)/retornos_medidos.inc $(VM)/aridades_medidas.inc
 
-pool$(EXE): $(FONTES) $(CABECALHOS) $(VM)/ps_versao.h $(VM)/ps_build.h $(VM)/retornos_medidos.inc $(RECURSOS) $(MK)
+$(BIN)/pool$(EXE): $(FONTES) $(CABECALHOS) $(VM)/ps_versao.h $(VM)/ps_build.h $(VM)/retornos_medidos.inc $(RECURSOS) $(MK)
+	@mkdir -p $(BIN)
 	$(CC) $(CFLAGS) -I$(VM) -I$(LIBS) -o $@ $(FONTES) $(RECURSOS) $(LIBS_POOL)
+# `make pool` / `make testar` continuam sendo os nomes; o ARQUIVO mora em
+# bin/. (No Windows ele é `bin/pool.exe`.)
+.PHONY: $(BIN)/pool testar
+pool: $(BIN)/pool$(EXE)
+testar: $(BIN)/testar$(EXE)
 ifeq ($(E_WIN),1)
-# no Windows o arquivo é `pool.exe`; `make pool` continua sendo o nome
-.PHONY: pool testar
-pool: pool.exe
-testar: testar.exe
 # o manifesto (UTF-8 em argv, ambiente e nomes de arquivo): vm/jinga.manifest
 $(VM)/jinga_rc.o: $(VM)/jinga.rc $(VM)/jinga.manifest
 	windres $(VM)/jinga.rc -O coff -o $@
@@ -236,7 +246,7 @@ $(EXT)/node_modules:
 # A logo (o J) nasce de UMA geometria, em Jinga: o SVG do tipo MIME e os PNG
 # do VS Code e do IntelliJ saem do mesmo script — mudou o desenho, roda isto.
 logo: pool
-	./pool scripts/gera_logo.pr
+	$(BIN)/pool scripts/gera_logo.pr
 
 .PHONY: logo
 
@@ -350,10 +360,10 @@ intellij:
 PREFIXO ?= /usr/local
 install: pool
 	install -d $(PREFIXO)/bin $(PREFIXO)/share/jinga/lsp
-	install -m755 pool $(PREFIXO)/bin/jinga
-	install -m755 pool $(PREFIXO)/bin/jpkg
-	install -m755 pool $(PREFIXO)/bin/pool
-	install -m755 pool $(PREFIXO)/bin/psl
+	install -m755 $(BIN)/pool $(PREFIXO)/bin/jinga
+	install -m755 $(BIN)/pool $(PREFIXO)/bin/jpkg
+	install -m755 $(BIN)/pool $(PREFIXO)/bin/pool
+	install -m755 $(BIN)/pool $(PREFIXO)/bin/psl
 	# o que sobrou de uma instalacao com o nome antigo
 	rm -rf $(PREFIXO)/share/poolscript
 	# O SERVIDOR LSP e `editor/vscode/server.js`, sobre `vscode-languageserver`.
@@ -462,13 +472,13 @@ desinstala:
 
 # Confere que não sobrou nada de Python no binário.
 verifica: pool
-	@echo "== dependências dinâmicas =="; ldd ./pool
+	@echo "== dependências dinâmicas =="; ldd $(BIN)/pool
 	@echo "== símbolos de Python (deve ser vazio) =="; \
-	  nm -uD ./pool 2>/dev/null | grep -i python || echo "  nenhum"
-	@echo "== tamanho =="; ls -lh ./pool | awk '{print "  " $$5}'
+	  nm -uD $(BIN)/pool 2>/dev/null | grep -i python || echo "  nenhum"
+	@echo "== tamanho =="; ls -lh $(BIN)/pool | awk '{print "  " $$5}'
 
 limpa:
-	rm -f pool
+	rm -f $(BIN)/pool
 
 .PHONY: verifica limpa
 
@@ -483,8 +493,14 @@ TESTE_FONTES := teste/ClangFILES/ps_teste.c teste/ClangFILES/casos_crash.c teste
                 teste/ClangFILES/casos_libs.c teste/ClangFILES/casos_regex_re.c teste/ClangFILES/casos_python.c
 
 # o binário se chama `testar` porque `teste` é a PASTA dos casos
-testar$(EXE): $(TESTE_FONTES) teste/ClangFILES/ps_teste.h $(VM)/ps_ext.h $(RECURSOS)
-	$(CC) -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Iteste -I$(VM) -I$(LIBS) -o $@ $(TESTE_FONTES) $(RECURSOS)
+# Compila num arquivo temporário e MOVE para bin/: o alvo e `bin/testar` (é
+# ele que o `check` roda), e o temporário não é alvo de nada — é o que evitaria
+# a dependência circular `bin/testar` → `testar` → `bin/testar`.
+TESTE_TMP := $(BIN)/.testar.tmp$(EXE)
+$(BIN)/testar$(EXE): $(TESTE_FONTES) teste/ClangFILES/ps_teste.h $(VM)/ps_ext.h $(RECURSOS)
+	@mkdir -p $(BIN)
+	$(CC) -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Iteste -I$(VM) -I$(LIBS) -o $(TESTE_TMP) $(TESTE_FONTES) $(RECURSOS)
+	@mv $(TESTE_TMP) $@
 
 # `make check` = compila os dois e roda a suíte
 # ── ferramentas prontas: sanitizers e analisador estático ───────────────────
@@ -492,7 +508,8 @@ testar$(EXE): $(TESTE_FONTES) teste/ClangFILES/ps_teste.h $(VM)/ps_ext.h $(RECUR
 # CADA operação com comportamento indefinido, e para no ponto exato. Acha a
 # classe inteira (estouro de buffer, uso após liberar, shift inválido, overflow
 # de signed) sem ninguém adivinhar o caso.
-pool-asan: $(FONTES) $(CABECALHOS) $(VM)/ps_versao.h $(MK)
+$(BIN)/pool-asan: $(FONTES) $(CABECALHOS) $(VM)/ps_versao.h $(MK)
+	@mkdir -p $(BIN)
 	$(CC) $(CFLAGS) -g -fsanitize=address,undefined -fno-omit-frame-pointer \
 	  -I$(VM) -I$(LIBS) -o $@ $(FONTES) $(LIBS_TESTE)
 
@@ -618,7 +635,7 @@ analisa:
 PS ?= /dev/null
 memcheck: pool
 	valgrind --leak-check=full --show-leak-kinds=definite,indirect \
-	         --track-origins=yes --error-exitcode=1 ./pool $(PS)
+	         --track-origins=yes --error-exitcode=1 $(BIN)/pool $(PS)
 
 .PHONY: memcheck
 
@@ -657,7 +674,7 @@ memcheck: pool
 # encolhido e a semente pra repetir.
 BENCH ?=
 bench: pool
-	@nice -n 19 ./pool teste/jingaFILES/bench.pr $(BENCH)
+	@nice -n 19 $(BIN)/pool teste/jingaFILES/bench.pr $(BENCH)
 
 # No `avisos`, FONTE QUE NÃO COMPILA também reprova. O alvo só lia as linhas
 # `warning:` e ignorava o código de saída do gcc: um fonte que o gcc desta
@@ -697,33 +714,33 @@ avisos:
 
 .PHONY: analisa
 
-check: pool testar
-	./testar
+check: $(BIN)/pool testar
+	$(BIN)/testar
 	@echo
 	# A MESMA suite com o codigo de maquina desligado: o interpretador
 	# continua sendo a referencia, e os dois tem que concordar em tudo.
-	JINGA_JIT=0 ./testar
+	JINGA_JIT=0 $(BIN)/testar
 	@echo
 	# Unidade em C: os ramos de erro dos modulos puros, que fonte .pr nao alcanca.
 	@$(MAKE) --no-print-directory unidade
 	@echo
-	@./pool teste/jingaFILES/confere_metadata.pr
+	@$(BIN)/pool teste/jingaFILES/confere_metadata.pr
 	@echo
 	# A tabela que o --check usa pra quantidade e tipo dos argumentos dos
 	# nativos (vm/aridades_medidas.inc) tem que bater com o motor: ela e
 	# MEDIDA chamando cada nativo, e a lista de nomes de cada um tem que marcar
 	# os opcionais pelo minimo medido. Nativo mudou sem regerar = vermelho.
-	@./pool scripts/mede_aridades.pr --confere
+	@$(BIN)/pool scripts/mede_aridades.pr --confere
 	@echo
 	# ASSERCOES: nenhum caso pode conferir menos do que o runner sabe conferir.
 	# Eram 1577 gravados como `NULL, "<stderr>", -1` — sem stdout e sem rc.
-	@./pool teste/jingaFILES/confere_assercoes.pr
+	@$(BIN)/pool teste/jingaFILES/confere_assercoes.pr
 	@echo
 	# DUPLICADOS: dois casos com o mesmo fonte sao um teste e uma copia. Eram
 	# 232 — o contador de casos mentindo sobre o alcance da suite.
-	@./pool teste/jingaFILES/confere_duplicados.pr
+	@$(BIN)/pool teste/jingaFILES/confere_duplicados.pr
 	@echo
-	@./pool scripts/audita_doc.pr
+	@$(BIN)/pool scripts/audita_doc.pr
 	@echo
 	# COBERTURA da doc, com catraca. O `audita_doc` acima confere a página que
 	# EXISTE contra o motor e passa dizendo "nenhuma divergencia" — o que se le
@@ -731,37 +748,37 @@ check: pool testar
 	# calava sobre 721 membros sem nenhuma, `hash.sha256` e `sys.stdin` entre
 	# eles. Portao que aprova medindo 15% sem dizer que sao 15% e' pior que
 	# portao nenhum, porque vira base pra afirmar que esta tudo conferido.
-	@./pool teste/jingaFILES/confere_cobertura_doc.pr
+	@$(BIN)/pool teste/jingaFILES/confere_cobertura_doc.pr
 	@echo
 	# `//` na doc. O I11 tirou `//` de comentario e o fez divisao inteira; a doc
 	# nao acompanhou e ficaram 179 paginas (725 ocorrencias) ensinando
 	# `// comentario`. Quem copia um exemplo escreve codigo que nao compila — e
 	# eu mesmo aprendi errado lendo a doc e escrevi `//` num exemplo novo. O
 	# `audita_exemplos_doc` nao pegava: essas cercas nao sao ```ps.
-	@./pool scripts/conserta_barra_doc.pr --portao
+	@$(BIN)/pool scripts/conserta_barra_doc.pr --portao
 	@echo
 	# STDLIB que a suite inteira nao chamava uma vez. O benchmark de cobertura
 	# (`teste/jingaFILES/bench_cobertura.pr`) lista as funcoes em ZERO execucao, e eram 115
 	# so em jinga_vm.c: `os.cwd`, `sys.platform`, `sys.stdin.read`,
 	# `date.now`, as 63 constantes de socket. Documentadas e nao testadas.
-	@./pool teste/jingaFILES/cobre_stdlib.pr
+	@$(BIN)/pool teste/jingaFILES/cobre_stdlib.pr
 	@echo
-	@./pool scripts/audita_c.pr
+	@$(BIN)/pool scripts/audita_c.pr
 	@echo
-	@./pool scripts/audita_exemplos_doc.pr
+	@$(BIN)/pool scripts/audita_exemplos_doc.pr
 	@echo
 	# P1 dos portoes (notas/PORTOES.md): todo exemplo da doc seguido de ```saida
 	# ou ```erro roda e tem que dar exatamente aquilo, como o doctest do Python
 	# e o `cargo test --doc` do Rust. Divergencia que ja e item aberto da lista
 	# fica em teste/portoes_conhecidas.txt.
-	@./pool scripts/confere_saida_doc.pr docs
+	@$(BIN)/pool scripts/confere_saida_doc.pr docs
 	@echo
 	# P2 dos portoes: cada membro do `--metadata` chamado do mesmo jeito no
 	# `--check` (receptor tipado) e rodando (receptor `Object`, com JIT e sem),
 	# isolado: o checador nao pode recusar o que o motor aceita (o `forAll`),
 	# nem aceitar o que ele promete pegar. Divergencia que ja e item aberto da
 	# lista fica em teste/portoes_conhecidas.txt (portao `p2`).
-	@./pool scripts/confere_checador.pr
+	@$(BIN)/pool scripts/confere_checador.pr
 	@echo
 	# P3 dos portoes: em cada bloco da doc, o servidor do editor conversado como
 	# o VS Code faz (`editor/vscode/server.js`): o diagnostico e o do `--check`,
@@ -770,7 +787,7 @@ check: pool testar
 	# Sem o node ou sem o `npm install` em editor/vscode, vermelho: portao que nao
 	# roda calado e falso verde. Divergencia que ja e item aberto da lista fica
 	# em teste/portoes_conhecidas.txt (portao `p3`).
-	@./pool scripts/confere_editor.pr
+	@$(BIN)/pool scripts/confere_editor.pr
 	@echo
 	# P4 dos portoes, a gramatica: a pagina docs/linguagem/gramatica.md contra o
 	# parser, nos dois sentidos, em todo bloco da doc, todo programa da suite
@@ -779,7 +796,7 @@ check: pool testar
 	# lexica da classe dele; e toda regra usada. Chama o motor por lacos do
 	# `sh`. Divergencia que ja e item aberto da lista fica em
 	# teste/portoes_conhecidas.txt (portao `gramatica`).
-	@./pool scripts/confere_gramatica.pr
+	@$(BIN)/pool scripts/confere_gramatica.pr
 	@echo
 	# P4 dos portoes, a suite no checador: cada programa da suite passa pelo
 	# `--check`, e a resposta bate com o que o caso espera (roda limpo = passa;
@@ -787,8 +804,8 @@ check: pool testar
 	# pegar antes = recusa). Antes, a prova: cada regra reprova um caso feito
 	# pra contradizer o motor. Divergencia que ja e item aberto fica em
 	# teste/portoes_conhecidas.txt (portao `p4`).
-	@./pool scripts/confere_suite.pr --prova
-	@./pool scripts/confere_suite.pr
+	@$(BIN)/pool scripts/confere_suite.pr --prova
+	@$(BIN)/pool scripts/confere_suite.pr
 	@echo
 	# P4 dos portoes, os programas gerados: programas tipados sorteados com a
 	# semente fixa, cada um com o --check aprovando, a mesma saida com JIT e
@@ -797,20 +814,20 @@ check: pool testar
 	# encolhidos (teste/p4_achados/) rodam antes; toda regra da gramatica tem
 	# que ser usada. Achado que ja e item aberto fica em
 	# teste/portoes_conhecidas.txt (portao `p4`).
-	@./pool teste/jingaFILES/programas.pr
+	@$(BIN)/pool teste/jingaFILES/programas.pr
 	@echo
-	@./pool teste/jingaFILES/fuzz_replay.pr
+	@$(BIN)/pool teste/jingaFILES/fuzz_replay.pr
 	@echo
 	# DEPURADOR: fala DAP com o motor igual o editor faz — breakpoint na linha
 	# pedida, pilha, variaveis VIVAS no ponto (slot e reaproveitado entre
 	# blocos, entao nome errado aqui e' silencioso), passo a passo, parada na
 	# excecao e o grafico de execucao. Sobe dois processos `pool --debug`.
-	@./pool teste/jingaFILES/depurador.pr
+	@$(BIN)/pool teste/jingaFILES/depurador.pr
 	@echo
 	# Os EXEMPLOS de `examples/` — 16 programas que ninguem rodava. Sao a
 	# primeira coisa que se le pra aprender a linguagem, e apodreciam em
 	# silencio: a mudanca do indice quebrou dois de uma vez sem o gate ver.
-	@./pool teste/jingaFILES/exemplos_roda.pr
+	@$(BIN)/pool teste/jingaFILES/exemplos_roda.pr
 	@echo
 	# LEIS: o que vale pra TODO valor, não pra um exemplo. Barato o bastante
 	# pro portão; o noturno roda fundo com a semente do dia.
@@ -818,23 +835,23 @@ check: pool testar
 	@echo
 	# Drivers de LOOPBACK: CLI+jpkg, sockets e o jinker a fundo. Ficavam fora de
 	# qualquer alvo — escritos, passando, e sem ninguém rodando.
-	@./pool teste/jingaFILES/cli_roda.pr
+	@$(BIN)/pool teste/jingaFILES/cli_roda.pr
 	@echo
-	@./pool teste/jingaFILES/sockets_roda.pr
+	@$(BIN)/pool teste/jingaFILES/sockets_roda.pr
 	@echo
-	@./pool teste/jingaFILES/jinker_roda.pr
+	@$(BIN)/pool teste/jingaFILES/jinker_roda.pr
 	@echo
 	# Mongo: sobe o proprio mongod numa pasta efemera (em /tmp no Linux e no
 	# macOS; no Windows, dentro da pasta corrente) e derruba. PULA se nao
 	# houver binario.
-	@./pool teste/jingaFILES/mongo_roda.pr
+	@$(BIN)/pool teste/jingaFILES/mongo_roda.pr
 	@echo
 	# LSP: o servidor agora e `editor/vscode/server.js`, sobre
 	# `vscode-languageserver` (a implementacao de REFERENCIA do protocolo). O
 	# teste o dirige como o VS Code faz. PULA sem node — o portao nao exige
 	# ambiente de editor, mas nao finge que passou.
 	@if command -v node >/dev/null 2>&1 && [ -d editor/vscode/node_modules/vscode-languageserver ]; then \
-	    node editor/vscode/teste_servidor.js ./pool; \
+	    node editor/vscode/teste_servidor.js $(BIN)/pool; \
 	  else \
 	    echo "PULOU o teste do LSP — falta node ou 'npm install' em editor/vscode"; \
 	  fi
@@ -842,7 +859,7 @@ check: pool testar
 	# REALCE: as listas (tipos, builtins, excecoes) da gramatica do VS Code e do
 	# syntax do Neovim saem do `--metadata`. Ficaram meses sem portao: a
 	# gramatica divergiu (JSON, Long, PoolFile) e ninguem viu.
-	@./pool scripts/gera_realce.pr --portao
+	@$(BIN)/pool scripts/gera_realce.pr --portao
 	@echo
 	# NEOVIM: a config do editor tambem apodrece. A do desenvolvedor ficou DIAS
 	# truncada, sem o fechamento de () [] {}, e nada acusava.
@@ -889,7 +906,7 @@ check: pool testar
 #     make check-e2e E2E=jinker # só o que casa com o filtro
 E2E ?=
 check-e2e: pool
-	@./pool teste/jingaFILES/e2e_roda.pr $(E2E)
+	@$(BIN)/pool teste/jingaFILES/e2e_roda.pr $(E2E)
 
 # E2E que NÃO precisa de serviço externo: arquivo, sqlite (embutida), socket
 # (loopback) e o par jinker (loopback). São scripts que
@@ -927,11 +944,11 @@ check-e2e-local: pool
 	fi; \
 	caidos=""; \
 	for alvo in $(E2E_SEM_SERVICO); do \
-	  $(TIMEOUT) $(E2E_TIMEOUT) ./pool teste/jingaFILES/e2e_roda.pr $$alvo || caidos="$$caidos $$alvo"; \
+	  $(TIMEOUT) $(E2E_TIMEOUT) $(BIN)/pool teste/jingaFILES/e2e_roda.pr $$alvo || caidos="$$caidos $$alvo"; \
 	done; \
 	if [ -n "$$caidos" ]; then \
 	  echo "e2e local: FALHARAM ->$$caidos"; \
-	  echo "  rode um por vez: ./pool teste/jingaFILES/e2e_roda.pr <alvo>"; \
+	  echo "  rode um por vez: $(BIN)/pool teste/jingaFILES/e2e_roda.pr <alvo>"; \
 	  exit 1; \
 	fi; \
 	echo "e2e local: ok"
@@ -959,21 +976,23 @@ check-e2e-local: pool
 # nenhum. Compilar toda vez também tira o binário velho de quando só um
 # cabeçalho da VM mudou, que esta regra não lista.
 unidade: teste/ClangFILES/unidade.c $(VM)/ps_pilha.c $(LIBS)/libhash.c $(LIBS)/libregex.c $(LIBS)/tbunicode.c $(VM)/ps_ast.c $(MK)
-	$(CC) $(CFLAGS) -g -I$(VM) -I$(LIBS) -o $@$(EXE) teste/ClangFILES/unidade.c \
+	@mkdir -p $(BIN)
+	$(CC) $(CFLAGS) -g -I$(VM) -I$(LIBS) -o $(BIN)/unidade$(EXE) teste/ClangFILES/unidade.c \
 	  $(VM)/ps_pilha.c $(LIBS)/libhash.c $(LIBS)/libregex.c $(LIBS)/tbunicode.c $(VM)/ps_ast.c $(LIBS_UNIDADE)
-	@./$@$(EXE)
+	@./$(BIN)/unidade$(EXE)
 
 .PHONY: unidade
 
-pool-oom: $(FONTES) $(CABECALHOS) teste/ClangFILES/ps_oom.c $(VM)/ps_versao.h $(MK)
+$(BIN)/pool-oom: $(FONTES) $(CABECALHOS) teste/ClangFILES/ps_oom.c $(VM)/ps_versao.h $(MK)
+	@mkdir -p $(BIN)
 	$(CC) $(CFLAGS) -g -I$(VM) -I$(LIBS) -o $@ $(FONTES) teste/ClangFILES/ps_oom.c \
 	  -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=strdup \
 	  $(LIBS_POOL)
 
 # Falha a i-ésima alocação de cada programa de teste/jingaFILES/oom_varre.pr. Passar não é
 # "não deu erro": é "morreu limpo" — segfault, liberação dupla e trava reprovam.
-oom: pool-oom
-	@./pool teste/jingaFILES/oom_varre.pr
+oom: $(BIN)/pool-oom
+	@$(BIN)/pool teste/jingaFILES/oom_varre.pr
 
 .PHONY: oom
 
@@ -988,7 +1007,8 @@ FUZZ_FONTES := $(filter-out $(VM)/main.c,$(FONTES))
 FUZZ_T ?= 120
 FUZZ_CORPUS := teste/fuzz_corpus
 
-pool-fuzz: $(FUZZ_FONTES) $(CABECALHOS) teste/ClangFILES/ps_fuzz.c $(VM)/ps_versao.h $(MK)
+$(BIN)/pool-fuzz: $(FUZZ_FONTES) $(CABECALHOS) teste/ClangFILES/ps_fuzz.c $(VM)/ps_versao.h $(MK)
+	@mkdir -p $(BIN)
 	clang -O1 -g -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer \
 	  -Wno-everything -I$(VM) -I$(LIBS) -I/usr/include/postgresql -I/usr/include/mariadb \
 	  -DUTF8PROC_EXPORTS -I/usr/include/libmongoc-1.0 -I/usr/include/libbson-1.0 \
@@ -997,15 +1017,15 @@ pool-fuzz: $(FUZZ_FONTES) $(CABECALHOS) teste/ClangFILES/ps_fuzz.c $(VM)/ps_vers
 # Semeia o corpus com os programas que a suíte já tem: o fuzzer parte de
 # entrada VÁLIDA e muta a partir dela, em vez de descobrir a sintaxe do zero.
 semeia: pool
-	@./pool teste/jingaFILES/fuzz_semeia.pr
+	@$(BIN)/pool teste/jingaFILES/fuzz_semeia.pr
 
 # Depois de fuzzar, o que foi achado FICA: `teste/fuzz_achados/` é versionado
 # (ver .gitignore) e o `make check` replaya tudo em todo portão. Sem isso, o
 # crash de hoje é redescoberto amanhã.
-fuzz: pool-fuzz semeia
+fuzz: $(BIN)/pool-fuzz semeia
 	@mkdir -p teste/fuzz_achados
 	@echo "fuzzando por $(FUZZ_T)s (ajuste com FUZZ_T=<segundos>)"
-	@ASAN_OPTIONS=detect_leaks=1 ./pool-fuzz $(FUZZ_CORPUS) \
+	@ASAN_OPTIONS=detect_leaks=1 $(BIN)/pool-fuzz $(FUZZ_CORPUS) \
 	  -max_total_time=$(FUZZ_T) -max_len=65536 -timeout=10 \
 	  -artifact_prefix=teste/fuzz_achados/ -print_final_stats=1
 
@@ -1017,7 +1037,7 @@ fuzz: pool-fuzz semeia
 PROP_N ?= 200
 PROP_SEMENTE ?= 1
 propriedade: pool
-	@./pool teste/jingaFILES/propriedade.pr $(PROP_N) $(PROP_SEMENTE)
+	@$(BIN)/pool teste/jingaFILES/propriedade.pr $(PROP_N) $(PROP_SEMENTE)
 
 .PHONY: propriedade
 
@@ -1030,7 +1050,7 @@ propriedade: pool
 LEIS_N ?= 300
 LEIS_SEMENTE ?= 1
 leis: pool
-	@nice -n 19 ./pool teste/jingaFILES/leis.pr $(LEIS_N) $(LEIS_SEMENTE)
+	@nice -n 19 $(BIN)/pool teste/jingaFILES/leis.pr $(LEIS_N) $(LEIS_SEMENTE)
 
 .PHONY: leis
 
@@ -1041,10 +1061,10 @@ leis: pool
 # VAZAMENTO CONTA: a detecção ficava desligada (`detect_leaks=0`), e com ela a
 # tabela de capturas de toda closure, que nunca era solta, passava em todo
 # portão. Ligada, qualquer memória que o motor não devolve reprova o caso.
-check-asan: pool-asan testar
+check-asan: $(BIN)/pool-asan testar
 	@echo "suite inteira sob AddressSanitizer + UBSan + LeakSanitizer…"
-	@PS_POOL=pool-asan ASAN_OPTIONS=detect_leaks=1:abort_on_error=0 \
-	  UBSAN_OPTIONS=print_stacktrace=1 nice -n 19 ./testar
+	@PS_POOL=$(BIN)/pool-asan ASAN_OPTIONS=detect_leaks=1:abort_on_error=0 \
+	  UBSAN_OPTIONS=print_stacktrace=1 nice -n 19 $(BIN)/testar
 
 .PHONY: check-asan
 
@@ -1063,12 +1083,13 @@ check-asan: pool-asan testar
 # sem ele um caminho com acento chega na página de código antiga) e a pilha de
 # 8 MB, que vem no LIBS_TESTE (lá igual ao LIBS_POOL). O arquivo é
 # `pool-debug.exe`; o `testar` completa o `.exe` do PS_POOL.
-pool-debug: $(FONTES) $(CABECALHOS) $(VM)/ps_versao.h $(RECURSOS) $(MK)
+$(BIN)/pool-debug: $(FONTES) $(CABECALHOS) $(VM)/ps_versao.h $(RECURSOS) $(MK)
+	@mkdir -p $(BIN)
 	$(CC) -O1 -g -DPS_DEBUG $(CFLAGS_BASE) -I$(VM) -I$(LIBS) -o $@ $(FONTES) $(RECURSOS) $(LIBS_TESTE)
 
-check-debug: pool-debug testar
+check-debug: $(BIN)/pool-debug testar
 	@echo "suite inteira com as invariantes do motor ligadas…"
-	@PS_POOL=pool-debug nice -n 19 ./testar
+	@PS_POOL=$(BIN)/pool-debug nice -n 19 $(BIN)/testar
 
 .PHONY: check-debug
 
@@ -1079,7 +1100,7 @@ check-debug: pool-debug testar
 # `pool` como pré-requisito: o alvo TERMINA no portão (`./pool
 # teste/jingaFILES/cobertura_portao.pr`), e no CI não havia `./pool` — o job morria no
 # último passo sem ter comparado nada.
-cobertura: pool testar
+cobertura: $(BIN)/pool testar
 	@rm -rf cob && mkdir -p cob
 	# `-fprofile-update=atomic`: o motor tem threads (o pool que faz as
 	# chamadas bloqueantes das fibras enquanto o laço de eventos segue), e o
@@ -1089,7 +1110,7 @@ cobertura: pool testar
 	# `ps_sock_escreve` que a thread principal e as do pool chamam).
 	$(CC) -O0 -g --coverage -fprofile-update=atomic $(CFLAGS_BASE) -I$(VM) -I$(LIBS) -o cob/pool $(FONTES) $(LIBS_TESTE)
 	@echo "rodando a suite contra o binario instrumentado…"
-	@PS_POOL=cob/pool nice -n 19 ./testar 2>&1 | tail -2
+	@PS_POOL=cob/pool nice -n 19 $(BIN)/testar 2>&1 | tail -2
 	# O PORTÃO INTEIRO, não só o `testar`. Enquanto a medição rodava apenas a
 	# suíte, `libjinker.c`, `libdb.c` e os 113 nativos de socket
 	# apareciam em 0% — não por falta de teste, mas porque o teste que os cobre
@@ -1145,6 +1166,6 @@ cobertura: pool testar
 	# agregado não decide nada — queda de 10 pontos num arquivo some na média de
 	# 17, e foi assim que a mesma cobertura reapareceu em três auditorias
 	# seguidas sem ninguém saber quando piorou.
-	@./pool teste/jingaFILES/cobertura_portao.pr
+	@$(BIN)/pool teste/jingaFILES/cobertura_portao.pr
 
 .PHONY: cobertura
