@@ -124,7 +124,7 @@ Entity Usuario {         # idêntico ao de cima
 
   ```ps
   Entity Livro {
-      public string autor = "admin"
+      public str autor = "admin"
   }
 
   post(Livro.autor)     # RuntimeError: Entity 'Livro' não tem campo estático 'autor' — instancie primeiro
@@ -134,10 +134,10 @@ Entity Usuario {         # idêntico ao de cima
 
   ```ps
   Entity Livro {
-      public string autor = "admin"
+      public str autor = "admin"
   }
   Entity Livro2 {
-      public static string autor = "admin"
+      public static str autor = "admin"
   }
 
   l = Livro()
@@ -260,10 +260,10 @@ quando a classe é declarada, e existe antes de qualquer instância.
 import jinker
 
 class App {
-    public static object mapp = jinker.Jinker(__name__)
+    public static Object mapp = jinker.Jinker(__name__)
 
     @mapp.post("/opa/<data>")
-    public static string funct handler(data) {
+    public static str funct handler(data) {
         return "ok"
     }
 

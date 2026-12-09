@@ -121,9 +121,9 @@ sendo — é o conhecimento da linguagem, e esse vem do motor.
   o que `Jinker` é (quantos métodos), o resumo e o primeiro exemplo da
   página da doc; instância de Entity do arquivo mostra `class X { … }` com
   os membros; `int n` diz **sem membros**; retorno com mais de um tipo
-  (`str|Process`) descreve cada lado. Apelido de tipo (`String`,
-  `Integer`, `json`… a tabela `tipos_apelidos` do motor, inteira) responde
-  como o tipo que designa. O tipo primitivo (`str`, `int`, `list`, `dict`,
+  (`str|Process`) descreve cada lado. Não há mais apelido de tipo (a tabela
+  `tipos_apelidos` do motor está vazia desde 2026-12-09; o hover responde pelos
+  nomes canônicos que ela publica em `tipos_declaraveis`). O tipo primitivo (`str`, `int`, `list`, `dict`,
   `tup`, `byte`… os declaráveis que o `type()` devolve) diz `tipo primitivo`;
   o tipo do motor (`Jinker`, `Response`, `PoolFile`…) diz `tipo nativo`.
   `class` aparece só na classe escrita em Jinga;

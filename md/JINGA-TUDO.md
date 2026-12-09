@@ -272,7 +272,7 @@ O REPL não existe: `jinga repl` responde isso e sugere `-e`.
 - **Números**: `42`, `3.14`, `1e5` (sempre `flo`). `.5` é erro: o dígito antes do ponto é obrigatório. Um inteiro maior que 64 bits vira bignum automaticamente, e `type()` continua `int`.
 - **Identificador**: `[A-Za-z_][A-Za-z0-9_]*`, **sem acento**. Maiúscula inicial é convenção para classe, lib e tipo de erro. `catch (Tipo e)` e `raise Tipo(...)` exigem maiúscula.
 - **Continuação de linha**: dentro de `( [ {` a quebra de linha é livre. Uma linha que começa com `.membro` continua a expressão anterior. Uma linha que começa com `+` **não** continua a anterior: dá `SyntaxError: expressao invalida`. Use parênteses.
-- **Palavras reservadas** (doc 01 §1.5): `if elif else while for each in is match case break continue pass return and or not Not funct async await yield str int long flo bool list dict tup json char Object object Entity class Class self base model enum private public import from as PUSH GET try catch finally raise global using to count`. `static`, `nonnull` e os apelidos de tipo valem só **por posição**. `base` e `count` não podem ser nome de variável nem de parâmetro.
+- **Palavras reservadas** (doc 01 §1.5): `if elif else while for each in is match case break continue pass return and or not Not funct async await yield str int long flo bool list dict tup json char Object object Entity class Class self base model enum private public import from as PUSH GET try catch finally raise global using to count`. `static` e `nonnull` valem só **por posição**. `base` e `count` não podem ser nome de variável nem de parâmetro.
 
 ```ps
 # comentario de linha
@@ -310,10 +310,10 @@ post(True, True, Null, Null, Null)     # True True Null Null Null
 | `tup` | `tup` | `(1, 2)` | Imutável. Só tem `index count contains has len` |
 | `dict` / `json` | `dict` | `{"k": v}` | Mutável. Ordem de inserção |
 | `byte` | `byte` | `b"..."` | Imutável. Indexar dá int. `bytes` é o **módulo** |
-| `Object` / `object` | nome da classe | — | Qualquer valor, menos `Null`: texto, número, coleção, instância, servidor, conexão, arquivo, funct, tipo (decisão sua de 2026-10-13, no 17.0.17: "Object deveria ser o mesmo que qualquer objeto") |
+| `Object` | nome da classe | — | Qualquer valor, menos `Null`: texto, número, coleção, instância, servidor, conexão, arquivo, funct, tipo (decisão sua de 2026-10-13, no 17.0.17: "Object deveria ser o mesmo que qualquer objeto") |
 | `Null` | `Null` | `Null` | Ausência de valor |
 
-Apelidos (valem só onde cabe um tipo): `string`/`String` = `str`, `integer`/`Integer` = `int`, `tuple`/`Tuple` = `tup`, `dictionary`/`Dictionary`/`json`/`JSON` = `dict`, `object` = `Object`, `Long` = `long`.
+**Não há apelido de tipo** (decisão sua de 2026-12-09): `String`, `Integer`, `Long`, `Dictionary`, `dictionary`, `tuple`, `Tuple`, `json`, `JSON` e `object` **não** são tipos. Cada tipo tem uma grafia só, a canônica — `str`, `int`, `long`, `flo`, `bool`, `list`, `dict`, `tup`, `char`, `byte`, `Object`, `PoolFile`, `type`. `json` continua sendo o **módulo** (`import json`; `json.parse`); usar `json` como tipo dá erro.
 
 #### 2.4.2 Regras da tipagem estática (aprovadas pelo dono em 2026-09-16)
 
@@ -348,7 +348,7 @@ long grande = 99999999999999999999
 list itens = [1, 2]
 dict mapa = {"a": 1}
 tup par = (1, 2)
-String apelido = "tambem str"
+str canonico = "so a grafia canonica vale"
 x = 10
 n = int("7")
 f = flo(5)
@@ -692,7 +692,7 @@ post(c)                          # <Cao {'nome': 'rex', 'raca': 'vira-lata'}>
 - **Campo sem valor do pai** (`int x` no pai, filha com campos próprios): o sintetizado da filha não o grava, e lê-lo é `AttributeError: 'Filha' object has no attribute 'x': o campo x de Pai foi declarado sem valor e nada o gravou (...)` — a frase mora em `PS_FRASE_SEM_VALOR` (ps_compiler.h), a mesma nos dois motores (marca `PS_MEMB_SEM_VALOR` no membro). O `--check` acusa antes de rodar quando nada pode gravá-lo (`tp_campo_nunca_nasce`: nenhum `.x = v` no arquivo, nenhum `.__init__` chamado pelo nome, nenhum módulo `.pr` importado, e o construtor de cada classe que o valor pode ser não é o sintetizado de quem declara `x`).
 - **Um nome, uma declaração por escopo**: class/model/enum declarados de novo com um nome que outra declaração (class, model, enum ou funct) ainda liga no mesmo escopo é `SyntaxError: 'C' ja foi declarado na linha 1 (class): ...`, no nome (o parser guarda a posição do nome no `i` do nó). Bloco irmão já fechou o nome; funct sobre funct fica como era. Membro repetido no corpo da classe, no model e no enum também é erro, no segundo. Nome de tipo que mais de uma declaração do arquivo usa (a redeclarada, a do `if` e a do `else`, classes locais de mesmo nome em functs diferentes) existe, mas o checador não confere membro, herança nem construtor por ele (`C.tipos_ambiguos`): conferir contra a primeira dava erro em cascata.
 - **A sobrescrita mantém o tipo de retorno**: método da filha sobre método do pai com retorno declarado tem que declarar um retorno que caiba nele (`tp_confere_sobrescrita`); o private do pai, o decorado, o `async`/gerador e o `__init__` ficam de fora.
-- **`is` com classe** sobe pela herança (`classe_descende_de`); classe com classe, model com model e enum com enum é identidade; nome de tipo declarável à direita (`Object`, `String`) é compilado como tipo, pela regra da declaração; com enum, o valor de um dos membros.
+- **`is` com classe** sobe pela herança (`classe_descende_de`); classe com classe, model com model e enum com enum é identidade; nome de tipo declarável à direita (`Object`, `str`) é compilado como tipo, pela regra da declaração; com enum, o valor de um dos membros.
 - **Método** tem `self` como primeiro parâmetro, senão dá `TypeError: método m() sem self: o primeiro parâmetro de um método é self (ou marque static)` na linha do `funct`. `self.x = ...` num método cria o campo.
 - **Campo declarado no construtor**: `private str name = nome` dentro de `__init__` vira campo privado do objeto.
 - Um campo sem `static` não é alcançado pelo nome do tipo: `Livro.autor` dá `RuntimeError: Entity 'Livro' não tem campo estático 'autor' — instancie primeiro`.

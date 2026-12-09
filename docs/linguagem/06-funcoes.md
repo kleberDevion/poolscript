@@ -129,8 +129,7 @@ post(saudacao("oi ", 3))     # "oi oi oi "
 ```
 
 Vale **qualquer tipo** da tabela da seção 2.6 (`str`, `int`, `flo`, `bool`,
-`char`, `long`, `list`, `dict`, `tup`, `byte`, `PoolFile`, `Object`), os
-apelidos deles (`String` é `str`, `Integer` é `int`), o nome de uma **Entity**
+`char`, `long`, `list`, `dict`, `tup`, `byte`, `PoolFile`, `Object`), o nome de uma **Entity**
 e o nome de um tipo de objeto do motor (`Response`, `PoolCursor`,
 `MailMessage`…).
 
@@ -448,20 +447,12 @@ Pessoa funct criar()   { return Pessoa("ana") }
 Não há ambiguidade a resolver: nenhuma outra construção da linguagem tem um
 nome seguido de `funct`.
 
-Os **apelidos** resolvem para o tipo apelidado, e a árvore guarda o canônico —
-`string funct f()` é a mesma coisa que `str funct f()`:
-
-| Escrita | Vale como |
-|---|---|
-| `string`, `String` | `str` |
-| `integer`, `Integer` | `int` |
-| `tuple`, `Tuple` | `tup` |
-| `dictionary`, `Dictionary`, `json`, `JSON` | `dict` |
-| `object` | `Object` |
-| `Long` | `long` |
-
-A tabela é uma só pra toda a linguagem: o apelido vale igual em declaração
-(`JSON j = {}`), parâmetro, retorno, campo, `x is JSON` e `count JSON in l`.
+**Não há apelido de tipo** (decisão de 2026-12-09). A tabela é uma só pra
+toda a linguagem, e cada tipo tem a grafia canônica em todo lugar — declaração,
+parâmetro, retorno, campo, `x is T` e `count T in l`. `String`, `Integer`,
+`Long`, `Dictionary`, `dictionary`, `tuple`, `Tuple`, `json`, `JSON` e
+`object` **não** são tipo: na posição de tipo dão erro (`tipo String não
+existe`), e fora dela são nome comum (`string = "a"` é variável).
 
 > `int` e `bool` são os únicos com sentinela de erro; a conferência do
 > `return` e da saída vale pra todos os tipos.
@@ -473,7 +464,7 @@ e os modificadores vêm em qualquer ordem:
 import sys
 
 public class C {
-    public static string funct main() {
+    public static str funct main() {
         sys.stdout.writeln("Ola mundo!")
         return "Ola mundo!"
     }

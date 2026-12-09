@@ -319,7 +319,7 @@ import jinker
 funct Controller(f) { return f }        # o decorador que envolve (aqui, sem lock)
 
 class Painel {
-    public static object app = jinker.Jinker(__name__)
+    public static Object app = jinker.Jinker(__name__)
 
     @app.get("/lock/:id")      # registra o método JÁ envolvido: a rota roda travada
     @Controller
@@ -373,10 +373,10 @@ existir instância. Por isso o objeto que ele usa precisa ser um campo
 import jinker
 
 class App {
-    public static object mapp = jinker.Jinker(__name__)   # static: existe já na declaração
+    public static Object mapp = jinker.Jinker(__name__)   # static: existe já na declaração
 
     @mapp.post("/opa/<data>")
-    public static string funct handler(data) { return "ok" }
+    public static str funct handler(data) { return "ok" }
 }
 ```
 

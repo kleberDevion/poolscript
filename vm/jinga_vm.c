@@ -32920,9 +32920,13 @@ void ps_metadata_json(FILE *saida)
 #include "ps_tipos.def"
 #undef PS_TIPO
 #undef PS_APELIDO
+            { (const char *)0, -1 }   /* sentinela: tabela sem apelido */
         };
+        int primeiro = 1;
         for (size_t i = 0; i < sizeof(AP) / sizeof(AP[0]); i++) {
-            if (i) fputc(',', f);
+            if (!AP[i].grafia) continue;
+            if (!primeiro) fputc(',', f);
+            primeiro = 0;
             fprintf(f, "\n  ");
             jm_txt(f, AP[i].grafia);
             fprintf(f, ": ");

@@ -231,7 +231,7 @@ Agrupadas por papel:
 | Escopo / contexto | `global` `using` |
 | Conversão / operador | `to` `count` |
 
-`dict` é apelido de `json`; `tup` nomeia a tupla; `base` é reconhecida
+`tup` nomeia a tupla; `base` é reconhecida
 contextualmente dentro de `Entity` (designa o pai: `base().__init__(...)`,
 `base(Pai).metodo(...)`, `base(Pai).campo` — 07-entity §7.5.2). `action` e
 `reaction` **saíram**: não são mais reservadas, e o parser as recusa com a
@@ -240,8 +240,9 @@ palavra nova na mensagem (seção 6.1).
 Duas coisas **não** estão nesta tabela, e não é esquecimento:
 
 - Os **apelidos de tipo** (`string`/`String`, `integer`/`Integer`,
-  `tuple`/`Tuple`, `dictionary`/`Dictionary`) valem por **posição**, só onde um
-  tipo vale. Fora dali são nome comum: `string = "a"` continua valendo.
+  `tuple`/`Tuple`, `dictionary`/`Dictionary`, `json`/`JSON`, `object`, `Long`)
+  **saíram** (decisão de 2026-12-09): não são mais tipo em posição nenhuma, e
+  são nome comum em todo lugar (`string = "a"` é variável).
 - Os **modificadores colados** `static` e `nonnull` (seção 6), pela mesma
   razão: só valem na cabeça de uma `funct`.
 

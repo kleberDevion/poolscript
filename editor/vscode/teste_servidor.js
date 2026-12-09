@@ -339,7 +339,7 @@ async function main() {
     const src = 'from jinker import Jinker\nnome = Jinker(__name__)\npost(nome)\n'
               + 'n = 1\npost(n)\n'
               + 'Entity Osx {\n    int x\n    funct dobra(self) { return self.x * 2 }\n}\no = Osx(1)\npost(o)\n'
-              + 'String s = "a"\npost(s)\n'
+              + 'str s = "a"\npost(s)\n'
               + 'import os\np = os.run(["ls"], capture="live")\npost(p)\n';
     const m = await conversa(src, [
       { jsonrpc: '2.0', id: 12, method: 'textDocument/hover', params: { textDocument: { uri: URI }, position: { line: 2, character: 6 } } },
@@ -363,9 +363,9 @@ async function main() {
     conf('hover de instancia de Entity do arquivo mostra a classe com campos tipados e metodos com assinatura',
          txt(14).includes('Osx o') && txt(14).includes('class Osx {') && txt(14).includes('int x') && txt(14).includes('funct dobra(self)'),
          txt(14).slice(0, 300));
-    conf('hover no apelido `String` responde como o tipo primitivo str, com os membros',
-         txt(15).includes('String = str') && txt(15).includes('str   # tipo primitivo') && !txt(15).includes('class str')
-           && txt(15).includes('`upper(...)`'), txt(15).slice(0, 200));
+    conf('hover no tipo primitivo declarado (`str`) diz `tipo primitivo`, nunca class',
+         txt(15).includes('str   # tipo primitivo') && !txt(15).includes('class str')
+           && !txt(15).includes('NameError'), txt(15).slice(0, 200));
     conf('hover de retorno com mais de um tipo apresenta cada lado com membros e link',
          txt(16).includes('str|Process') && txt(16).includes('**Process**') && txt(16).includes('`read(...)`') && txt(16).includes('Process.md)')
            && linksDeArquivoValidos(txt(16)),
@@ -441,8 +441,8 @@ async function main() {
          tx(320).includes('list l') && tx(320).includes('list   # tipo primitivo') && !tx(320).includes('class list'), tx(320).slice(0, 200));
     conf('hover em `json.` sem `import json` diz que falta o import (e o motor da NameError)',
          tx(321).includes('falta `import json`'), tx(321).slice(0, 200));
-    conf('hover no `json` solto responde como o dict, sem NameError',
-         tx(322).includes('json = dict') && !tx(322).includes('NameError'), tx(322).slice(0, 200));
+    conf('hover no `json` solto (sem import) aponta o modulo, nao um tipo',
+         !tx(322).includes('json = dict'), tx(322).slice(0, 200));
   }
   /* enum: hover e completion com o VALOR e o tipo de cada membro (ele,
    * 2026-09-26, `enum User { nome='kleber' idade=17 }`: o hover em
@@ -1227,8 +1227,8 @@ async function main() {
        * hover nao me sugere a variavel que eu defini"). Antes a lista era SO
        * os parametros. */
       ['dentro de `connect(url=DatabasePriv` vem o campo static da classe, alem dos `nome=` que faltam',
-       ['import psodbc', 'import os', 'public class Bank {', '    private static String DatabasePrivateKey = os.getenv("X")',
-        '    private funct Dbconnector(self){', '        object conn = psodbc.connect(url=DatabasePrivate)', '    }', '}'],
+       ['import psodbc', 'import os', 'public class Bank {', '    private static str DatabasePrivateKey = os.getenv("X")',
+        '    private funct Dbconnector(self){', '        Object conn = psodbc.connect(url=DatabasePrivate)', '    }', '}'],
        5, 56, ['DatabasePrivateKey', 'host=', 'self'], ['url=']],
       ['dentro de `soma(x, ` vem `b=` primeiro e as variaveis do arquivo',
        ['funct soma(a, b) { return a + b }', 'x = 1', 'soma(x, '], 2, undefined, ['b=', 'x', 'soma'], ['a=']],

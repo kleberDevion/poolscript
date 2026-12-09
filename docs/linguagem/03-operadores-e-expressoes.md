@@ -409,7 +409,7 @@ valor. Por isso:
 
 - `x is Object` segue a regra do `Object` (qualquer valor, menos `Null`; um
   tipo também: `int is Object` é `True`, como `int is type`), e
-  `x is String` é `x is str` (o apelido);
+  o nome tem que ser o canônico: `x is str` (não existe `x is String`);
 - com uma classe, a instância responde pela classe dela **e pelas ancestrais**
   (`Animal a = Cao()` vale, então `Cao() is Animal` é `True`);
 - com um enum, responde se o valor é o de um dos membros (`Cor.RED is Cor`);

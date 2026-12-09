@@ -132,18 +132,25 @@ funct gera_vim(linhas, listas, apelidos) {
         gv_i = gv_i + 1
         if not gv_l.startswith(MARCA) { continue }
         gv_qual = gv_l[len(MARCA):].strip()
-        # pula a instrução que estava aí: a cabeça e as continuações `\`
-        gv_i = gv_i + 1
-        while gv_i < len(linhas) and linhas[gv_i].startswith("      \\") {
+        # pula a instrução que estava aí (só `syn ...` e as continuações `\`):
+        # depois da marca pode vir um comentário, e ele fica.
+        if gv_i < len(linhas) and linhas[gv_i].startswith("syn ") {
             gv_i = gv_i + 1
+            while gv_i < len(linhas) and linhas[gv_i].startswith("      \\") {
+                gv_i = gv_i + 1
+            }
         }
         gv_geradas = []
         if gv_qual == "tipos" {
             gv_geradas = instrucao_vim("syn keyword psType    ", gv_tipos)
         }
         elif gv_qual == "apelidos" {
-            gv_geradas = ["syn match   psType     \"\\<\\%(" + "\\|".join(apelidos)
-                          + "\\)\\>\\ze\\s\\+[A-Za-z_]\""]
+            # Sem apelido (2026-12-09) a lista vem vazia: nenhuma instrução,
+            # em vez de um `\<\%()\>` que não casa nada.
+            if apelidos.len() > 0 {
+                gv_geradas = ["syn match   psType     \"\\<\\%(" + "\\|".join(apelidos)
+                              + "\\)\\>\\ze\\s\\+[A-Za-z_]\""]
+            }
         }
         elif gv_qual == "builtins" {
             gv_geradas = instrucao_vim("syn keyword psBuiltin ", gv_builtins)
@@ -154,6 +161,13 @@ funct gera_vim(linhas, listas, apelidos) {
         else {
             post("gera_realce: marca desconhecida no syntax do Vim: " + gv_qual)
             sys.exit(1)
+        }
+        if gv_geradas.len() == 0 {
+            # marca sem instrução gerada (a de apelidos, hoje vazia): não deixa
+            # linha em branco, senão o `--portao` acusa uma linha a mais.
+            if gv_saida.len() > 0 and gv_saida[gv_saida.len() - 1] == "" {
+                removeEnd(gv_saida)
+            }
         }
         for each gv_g in gv_geradas {
             addEnd(gv_saida, gv_g)

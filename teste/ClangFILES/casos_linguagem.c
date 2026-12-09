@@ -2176,19 +2176,26 @@ const Caso CASOS_LINGUAGEM[] = {
    * se nao houve stdout (so um dos dois tem conteudo aqui). */
   "post(os.run([sys.executable, \"s300.pr\"], capture=True).split(\"\\n\")[0])\n",
   "AttributedValueError: variável v299 esperava int, recebeu str", NULL, 0 },
-/* Uma tabela de tipos so (vm/ps_tipos.def): `JSON` e `Long` eram apelido num
- * lugar e nome solto noutro — `JSON j = {}` dava NameError e `count JSON` dava
- * "tipo desconhecido", com a doc listando `JSON` como apelido de dict. */
-{ "tipagem estatica: JSON e Long abrem declaracao, e o tipo vale na escrita",
-  "JSON j = {\"a\": 1}\n"
-  "Long y = 5\n"
+/* Uma tabela de tipos so (vm/ps_tipos.def): o tipo vale igual em declaracao,
+ * em `is` e em `count`. Sem apelido desde 2026-12-09 (decisao dele): `JSON`,
+ * `Long`, `String`, `Integer`, `Dictionary`, `object` e `tuple` NAO sao mais
+ * tipo. */
+{ "tipagem estatica: dict e long abrem declaracao, e o tipo vale na escrita",
+  "dict j = {\"a\": 1}\n"
+  "long y = 5\n"
   "post(j, y)\n"
   "j = [1]\n",
   "", "AttributedValueError: variável j esperava dict, recebeu list", 2 },
-{ "tipagem estatica: JSON vale em `is` e em `count`, igual a dict",
+{ "tipagem estatica: dict vale em `is` e em `count`",
   "x = {\"a\": 1}\n"
-  "post(x is JSON, count JSON in [{\"a\": 1}, 2], count dict in [{\"a\": 1}, 2])\n",
-  "True 1 1", NULL, 0 },
+  "post(x is dict, count dict in [{\"a\": 1}, 2])\n",
+  "True 1", NULL, 0 },
+{ "apelido de tipo nao existe mais: `Long` e tipo desconhecido",
+  "Long y = 5\n",
+  "", "AttributedValueError: tipo Long não existe (variável y)", 2 },
+{ "Object fica (o canonico), `object` nao e mais tipo",
+  "Object o = 5\npost(o is Object)\n",
+  "True", NULL, 0 },
 { "tipagem estatica: parametro tipado reatribuido com outro tipo e recusado",
   "funct f(int n) {\n"
   "    n = \"x\"\n"
@@ -2242,7 +2249,7 @@ const Caso CASOS_LINGUAGEM[] = {
   "    }\n"
   "}\n"
   "Object app = Jinker(__name__)\n"
-  "object c = C()\n"
+  "Object c = C()\n"
   "post(c.m())\n",
   "1", NULL, 0 },
 /* `Object` e QUALQUER valor (decisao dele, 2026-10-13, 17.0.17: "Object
@@ -2320,19 +2327,17 @@ const Caso CASOS_LINGUAGEM[] = {
   "x = \"a\"\n"
   "post(x)\n",
   "", "AttributedValueError: variável x é int (tipo fixado na primeira atribuição), recebeu str", 2 },
-/* Apelidos de tipo, decisao dele: string/String = str, integer/Integer = int,
- * tuple/Tuple = tup, dictionary/Dictionary = dict — a mesma regra do tipo que
- * apelidam, inclusive a estatica. */
-{ "apelidos de tipo: string/Integer/tuple/Dictionary declaram e conferem como str/int/tup/dict",
-  "string s = \"a\"\n"
-  "Integer n = 7\n"
-  "post(n + 1)\n"
-  "tuple t = (1, 2)\n"
-  "Dictionary d = {\"k\": 1}\n"
-  "post(len(t), d[\"k\"])\n"
-  "s = 1\n",
-  "", "AttributedValueError: variável s esperava str, recebeu int", 2 },
-{ "apelido de tipo NAO e palavra reservada: `string` como variavel e como argumento nomeado",
+/* Apelidos de tipo NAO existem (decisao dele, 2026-12-09): string/String,
+ * integer/Integer, tuple/Tuple, dictionary/Dictionary, json/JSON, object e
+ * Long sairam. So a grafia canonica de cada tipo vale (`str`, `int`, `tup`,
+ * `dict`, `Object`, `long`). */
+{ "apelidos de tipo sairam: `string` e tipo desconhecido na declaracao",
+  "string s = \"a\"\n",
+  "", "AttributedValueError: tipo string não existe (variável s)", 2 },
+{ "apelidos de tipo sairam: `tuple` e `Dictionary` tambem",
+  "Dictionary d = {\"k\": 1}\n",
+  "", "AttributedValueError: tipo Dictionary não existe (variável d)", 2 },
+{ "`string` e nome comum agora (nao e palavra reservada): variavel e argumento nomeado",
   "import regex\n"
   "string = 5\n"
   "post(string)\n"
@@ -2562,7 +2567,7 @@ const Caso CASOS_LINGUAGEM[] = {
 { "lambda com a cabeca inteira, em qualquer ordem",
   "k = private int async funct(x) {\n    return x\n}\npost(await k(6))\n", "6", NULL, 0 },
 { "a cabeca de lambda NAO mexe em declaracao tipada",
-  "int x = 1\nstr s = \"a\"\nstring s2 = \"b\"\nlist l = [1]\npost(x, s, s2, l)\n",
+  "int x = 1\nstr s = \"a\"\ndouble_check = \"b\"\nlist l = [1]\npost(x, s, double_check, l)\n",
   "1 a b [1]", NULL, 0 },
 { "post de uma funct imprime <funct #N>",
   "funct f() {\n    return 1\n}\npost(f)\n", "<funct #1>", NULL, 0 },
@@ -2742,16 +2747,16 @@ const Caso CASOS_LINGUAGEM[] = {
 { "nome de classe vale como tipo de retorno",
   "class P {\n    funct __init__(self, n) {\n        self.n = n\n    }\n}\n"
   "P funct cria(n) {\n    return P(n)\n}\npost(cria(7).n)\n", "7", NULL, 0 },
-/* O apelido resolve pro canonico: `string` E `str`. */
-{ "apelido de tipo vale como retorno",
-  "string funct f() {\n    return \"oi\"\n}\npost(f())\n", "oi", NULL, 0 },
+/* O tipo declarado resolve pro canonico (`str` e `str`). */
+{ "tipo declarado vale como retorno",
+  "str funct f() {\n    return \"oi\"\n}\npost(f())\n", "oi", NULL, 0 },
 /* ── o apelido na CABECA dentro de classe, 2026-09-08 ──────────────────────
  * `public static string funct main()` nao era reconhecido como cabeca de
  * funct: casava com a regra de campo e nascia um CAMPO chamado `string`, do
  * tipo `static`. O metodo sumia da classe e o arquivo rodava sem erro nenhum e
  * sem fazer nada — foi assim que ele apareceu. */
-{ "apelido de tipo na cabeca dentro de classe nao vira campo",
-  "public class C {\n    public static string funct main() {\n        post(\"rodou\")\n        return \"rodou\"\n    }\n}\n"
+{ "tipo na cabeca dentro de classe nao vira campo",
+  "public class C {\n    public static str funct main() {\n        post(\"rodou\")\n        return \"rodou\"\n    }\n}\n"
   "C.main()\n",
   "rodou", NULL, 0 },
 { "static colado registra o metodo como estatico",
@@ -2832,15 +2837,15 @@ const Caso CASOS_LINGUAGEM[] = {
   "class Reg {\n    funct __init__(self){ self.v = [] }\n"
   "    funct rota(self, c){ self.c = c\n        return self }\n"
   "    funct register(self, h){ addEnd(self.v, self.c)\n        return h }\n}\n"
-  "public class App {\n    public static object mapp = Reg()\n"
-  "    @mapp.rota(\"/opa\")\n    public string static funct handler(data){ return \"ok\" }\n}\n"
+  "public class App {\n    public static Object mapp = Reg()\n"
+  "    @mapp.rota(\"/opa\")\n    public str static funct handler(data){ return \"ok\" }\n}\n"
   "post(App.mapp.v)\n",
   "['/opa']", NULL, 0 },
 /* Sem o `static` o decorador nao tem como ler o campo — e a mensagem diz o
  * que falta, em vez de um NameError apontando pra linha da classe. */
 { "decorador no corpo lendo campo de INSTANCIA e recusado com a palavra certa",
   "class Reg {\n    funct rota(self, c){ return self }\n}\n"
-  "class App {\n    object mapp = Reg()\n    @mapp.rota(\"/x\")\n    static funct h(){ return 1 }\n}\n",
+  "class App {\n    Object mapp = Reg()\n    @mapp.rota(\"/x\")\n    static funct h(){ return 1 }\n}\n",
   "", "campo de instancia", 2 },
 /* A ordem dos modificadores do CAMPO e de quem escreve, como na cabeca de
  * funct. `private object static nome` era lido com `static` como o NOME do
@@ -3014,7 +3019,7 @@ const Caso CASOS_LINGUAGEM[] = {
   "post(Cao is Cao, Cao is Animal)\n",
   "True True False\nTrue False", NULL, 0 },
 { "is com nome de tipo declaravel segue a regra da declaracao",
-  "int a = 1\npost(a is Object, a is int, a is str, \"x\" is String)\npost(a not is str)\n",
+  "int a = 1\npost(a is Object, a is int, a is str, \"x\" is str)\npost(a not is str)\n",
   "True True False True\nTrue", NULL, 0 },
 { "todo tipo e Object, como todo tipo e type (17.0.17)",
   "Object k = int\npost(int is Object, ValueError is Object, k is Object, Null is Object, int is type)\n",
@@ -3428,9 +3433,9 @@ const Caso CASOS_LINGUAGEM[] = {
   "funct saudacao(str nome, int vezes) { return nome * vezes }\n"
   "post(saudacao(5, 3))\n",
   "", "AttributedValueError: parâmetro nome de saudacao() esperava str, recebeu int", 2 },
-{ "apelido do tipo vale no parametro (String e str, Integer e int)",
+{ "apelido de tipo nao vale no parametro: `String` e tipo desconhecido",
   "funct f(String s, Integer n) { return s * n }\npost(f(\"a\", 2))\n",
-  "aa", NULL, 0 },
+  "", "AttributedValueError: tipo String não existe (parâmetro s de f())", 2 },
 { "int NAO aceita flo no parametro",
   "funct f(int n) { post(n) }\nf(1.5)\n",
   "", "AttributedValueError: parâmetro n de f() esperava int, recebeu flo", 2 },
@@ -3724,8 +3729,8 @@ const Caso CASOS_LINGUAGEM[] = {
  * deixava `json.parse` sem import passar no --check; rodando dava NameError */
 { "json.parse sem import json e NameError antes de rodar, com a dica do import",
   "post(json.parse(\"[1]\"))\n", "", "NameError: name 'json' is not defined. Did you forget to import 'json'?", 2 },
-{ "json solto continua sendo o tipo dict, sem import",
-  "post(json)\njson d = {\"a\": 1}\npost(d)\n", "dict\n{'a': 1}", NULL, 0 },
+{ "`json`NAO e mais tipo (apelido saiu, 2026-12-09): so o modulo, e sem import e NameError",
+  "json d = {\"a\": 1}\n", "", "dois comandos na mesma linha", 2 },
 
 /* ── `Null funct`: a funct que nao devolve valor (2026-10-05) ───────────────
  * `static Null funct main()` virava tres comandos (`static`, `Null` e a funct
@@ -4713,7 +4718,7 @@ const Caso CASOS_LINGUAGEM[] = {
   "x = 5\n@x\nfunct h() {\n    return 1\n}\n",
   "", "TypeError: decorador @x vale 'int', que nao registra (.register) nem envolve (chamavel) a funct", 1 },
 { "metodo static na Entity com decorador registrador da lib",
-  DEC_NET "Entity App {\n    static object app = NET()\n    @app.route(\"/m\")\n    static funct m() {\n        return \"m\"\n    }\n}\npost(App.app.rotas[\"/m\"]())\n",
+  DEC_NET "Entity App {\n    static Object app = NET()\n    @app.route(\"/m\")\n    static funct m() {\n        return \"m\"\n    }\n}\npost(App.app.rotas[\"/m\"]())\n",
   "m", NULL, 0 },
 /* ── decorador que ENVOLVE um metodo: o que ele devolve vale como o metodo ──
  * A tabela de metodos da classe guarda o valor; `inst.m` liga o receptor e o
