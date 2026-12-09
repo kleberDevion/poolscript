@@ -504,9 +504,10 @@ Tipos disponíveis:
 | `DatabaseError` | erro de banco |
 | `ImportError` | módulo não encontrado |
 | `ConversionError` | `char c = -1` — inteiro que não é um codepoint válido. (`int z = "abc"` é `AttributedValueError`: declaração não converte) |
-| `NotImplemented` | construção reconhecida e ainda não executada — o nome é sem `Error` |
+| `NotImplementedError` | módulo importado que não compila por motivo que não é sintaxe; limite do motor |
 | `MemoryError` | sem memória |
 | `RuntimeError` | `raise "texto"`, e o que só existe aqui: `private` e `nonnull` (`for each` sobre tipo que não itera é `TypeError`) |
+| `raise Tipo` sem mensagem | não sai vazio: `IndexError: IndexError levantado sem mensagem; passe o motivo: raise IndexError('...')` |
 | `e` (sem tipo) | qualquer erro |
 
 > Esta tabela já teve `PermissionError` e `ConnectionError`, que o motor **nunca

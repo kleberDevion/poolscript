@@ -11,8 +11,26 @@ opcional) ou **capturar** com `try/catch`.
 ```ps
 raise "algo deu errado"           # tipo RuntimeError, com essa mensagem
 raise NetworkError("a conexão caiu")   # tipo LIVRE: qualquer NomeAssim vira o tipo
-raise MinhaFalha                  # só o tipo, sem mensagem
+raise MinhaFalha                  # só o tipo (ver abaixo: a mensagem avisa)
 ```
+
+**Levantar sem mensagem não é erro, mas a mensagem não sai vazia**: o texto
+que o `raise` imprime diz o que faltou, para quem lê saber que é o programa,
+e não o motor, que esqueceu o motivo.
+
+```ps
+raise IndexError
+post("nao chega aqui")
+# IndexError: IndexError levantado sem mensagem; passe o motivo: raise IndexError('...')
+#   em app.pr, linha 1
+#   | raise IndexError
+#   | ^^^
+```
+
+A frase também vale para `raise Tipo()` e `raise erro` (variável que guarda
+a exceção), e o `catch` recebe essa mesma frase como texto do erro. Quando a
+mensagem é a decisão (`raise ValueError('esperava positivo')`), ela é a que
+deve ir — a frase acima só existe para o caso sem motivo.
 
 Regra: um nome que **começa com maiúscula** vira o **tipo** do erro — você
 inventa o nome que quiser (não existe lista fixa). `raise "texto"` (ou uma
@@ -83,8 +101,7 @@ ainda pode pegá-lo) — `catch (KeyError)` não vira um catch-tudo silencioso.
 | `AttributedValueError` | valor incompatível atribuído a variável **tipada**: `str x = 10`. **Não** cobre o `+` — somar tipos que não somam é `TypeError` |
 | `IndexError` | índice fora da faixa, lendo **ou** escrevendo. O texto diz qual: `list index out of range`, `string index out of range`, `tup index out of range`, `index out of range` (bytes), e `list assignment index out of range` na escrita |
 | `AssertionError` | `assert(...)` que não passou. Com um valor só, o texto é o valor recebido (`False nao e verdadeiro`); com dois, os dois lados (`veio 3, esperava 4`); com uma nota, ela vem na frente. É capturável como qualquer outra — um teste pode contar as falhas em vez de parar na primeira |
-| `NotImplemented` | função de lib "stub": existe, e ainda não faz nada. O nome é esse mesmo, **sem** o `Error` no fim — `catch (NotImplementedError e)` não pega esta |
-| `NotImplementedError` | módulo importado que **não compila** por motivo que não é sintaxe. É outro erro, apesar do nome parecido — não confunda com o de cima |
+| `NotImplementedError` | módulo importado que **não compila** por motivo que não é sintaxe; também o limite do motor (`limite do compilador: ...`). Não há um tipo `NotImplemented` sem o `Error`: `catch (NotImplemented)` só casaria um nome que o próprio programa levantasse |
 | `SyntaxError` | erro de sintaxe. Não é capturável em tempo de execução: acontece **antes** de o programa rodar, e é o que o `jinga --check` relata |
 | `KeyError` | chave inexistente num dict: `d["naoexiste"]`. A mensagem é a **chave**, e só ela: `KeyError: 'naoexiste'`. Vale igual em `d.chave` e `d.pop("chave")` |
 | `ImportError` | módulo não encontrado: `import naoexiste` |
@@ -164,15 +181,25 @@ próprio, de 107 bytes no Linux, e acima dele é o mesmo erro.
 Exception
 ├── OSError              FileExistsError · FileNotFoundError · IsADirectoryError
 │                        NotADirectoryError · PermissionError · NetworkError
+│                        TimeoutError
 ├── IOError
 ├── LookupError          IndexError · KeyError
 ├── ArithmeticError      ZeroDivisionError · OverflowError
 ├── ValueError           UnicodeError (UnicodeDecodeError · UnicodeEncodeError)
 │                        AttributedValueError · ConversionError
-├── RuntimeError         RecursionError
-├── TypeError      ├── AttributeError   ├── NameError      ├── ImportError
-└── MemoryError    └── AssertionError   └── SyntaxError    └── DatabaseError
+├── RuntimeError         RecursionError · NotImplementedError
+├── TypeError
+├── AttributeError
+├── NameError
+├── ImportError
+├── MemoryError
+├── AssertionError
+├── SyntaxError
+└── DatabaseError
 ```
+
+Essa é a tabela de `vm/ps_excecoes.def`, a mesma que o `jinga --metadata`
+publica na chave `excecoes` (e que o editor usa no completion e no hover).
 
 Pegar por família, em vez de listar filho por filho:
 

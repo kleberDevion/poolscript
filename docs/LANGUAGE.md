@@ -1376,9 +1376,13 @@ Os erros de runtime da Jinga têm um `code` estável — é o nome que o
 | `ZeroDivisionError` | Divisão ou resto por zero |
 | `IndexError` | Índice fora do intervalo, ao ler OU escrever |
 | `KeyError` | Chave que não existe no dict |
-| `ConversionError` | Conversão automática de tipo falhou (ex.: `int x = "abc"`) |
-| `NotImplemented` | Lib "stub" chamada (existe mas função ainda não implementada) |
+| `ConversionError` | `char c = -1` — inteiro que não é um codepoint válido |
+| `NotImplementedError` | módulo importado que não compila por motivo que não é sintaxe; limite do motor |
 | `KeyError` / `IndexError` / `TimeoutError` / `NetworkError` / `IOError` / etc. | Erro de chave, índice, tempo esgotado, rede e I/O |
+
+`raise Tipo` sem mensagem também funciona; a mensagem sai explicando o que faltou
+(`IndexError: IndexError levantado sem mensagem; passe o motivo: raise IndexError('...')`),
+para o traceback não ficar só com linha e coluna.
 
 `catch (e)` sem tipo pega **qualquer** erro de runtime, independente da causa.
 

@@ -4644,16 +4644,20 @@ const Caso CASOS_LINGUAGEM[] = {
   "True False True type", NULL, 0 },
 { "raise de variavel que guarda excecao: o catch da familia pega",
   "erro = FileNotFoundError\ntry { raise erro } catch (OSError e) { post(\"pegou\", \"[\" + e + \"]\") }\n",
-  "pegou [ (linha 2)]", NULL, 0 },
+  "pegou [FileNotFoundError levantado sem mensagem; passe o motivo: raise FileNotFoundError('...') (linha 2)]", NULL, 0 },
 /* A expectativa e a primeira linha INTEIRA do stderr, com a quebra:
- * `KeyError: ` com o espaco no fim, porque a mensagem e vazia. So
- * "KeyError:" era prefixo dela, e sem a quebra ela era prefixo de
- * `KeyError: 'type'` (o `.type()` num dict, 18.0.0): o portao das assercoes
- * recusa prefixo. */
+ * `raise` sem mensagem nao sai mais vazio. Antes era `KeyError: ` (espaco no
+ * fim), o que dava ao leitor so linha e coluna, sem motivo nenhum; agora o
+ * texto diz o que faltou. A quebra continua no fim para o portao das
+ * assercoes, que recusa prefixo. */
 { "raise de variavel sem catch: o tipo sai no traceback",
-  "erro = KeyError\nraise erro\n", "", "KeyError: \n", 1 },
+  "erro = KeyError\nraise erro\n", "", "KeyError: KeyError levantado sem mensagem; passe o motivo: raise KeyError('...')\n", 1 },
 { "raise Nome maiusculo continua tipo LITERAL, mesmo sendo variavel",
-  "Boom = ValueError\ntry { raise Boom } catch (ValueError e) { post(\"NAO DEVIA\") }\n", "", "Boom:  (linha 2)", 1 },
+  "Boom = ValueError\ntry { raise Boom } catch (ValueError e) { post(\"NAO DEVIA\") }\n", "", "Boom: Boom levantado sem mensagem; passe o motivo: raise Boom('...') (linha 2)", 1 },
+{ "raise Tipo sem mensagem diz o que faltou, em vez de sair vazio",
+  "raise IndexError\n", "", "IndexError: IndexError levantado sem mensagem; passe o motivo: raise IndexError('...')\n", 1 },
+{ "raise Tipo() com argumento vazio tambem diz o que faltou",
+  "raise ValueError('')\n", "", "ValueError: ValueError levantado sem mensagem; passe o motivo: raise ValueError('...')\n", 1 },
 { "chamar excecao fora do raise e TypeError que diz onde ela vale",
   "x = ValueError(\"boom\")\n", "", "TypeError: ValueError(\"msg\") só vale depois de raise", 1 },
 { "map com excecao como funcao: a mesma frase",
