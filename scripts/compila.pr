@@ -122,16 +122,16 @@ funct local(alvo, instala, portao) {
         }
         falha("a compilacao falhou")
     }
-    post(sai("./pool --version"))
+    post(sai("./bin/pool --version"))
     if portao {
         if roda("make check") != 0 {
             falha("o make check reprovou")
         }
     } else {
-        if roda("./testar") != 0 {
+        if roda("./bin/testar") != 0 {
             falha("a suite reprovou")
         }
-        if roda("JINGA_JIT=0 ./testar") != 0 {
+        if roda("JINGA_JIT=0 ./bin/testar") != 0 {
             falha("a suite sem o codigo de maquina reprovou")
         }
     }

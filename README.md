@@ -10,7 +10,7 @@ Doc — **[`jinga.md`](jinga.md)**.
 ## Começo rápido
 
 ```bash
-make pool       # gera ./pool
+make pool       # gera bin/pool
 make check      # compila e roda a suíte em C
 sudo make install # Instala no PATH 
 
@@ -30,7 +30,7 @@ Compilando do fonte (gcc, pkg-config + libs de dev: postgresql, mariadb,
 mongoc 1.x ou 2.x, openssl):
 
 ```bash
-make pool       # gera ./pool
+make pool       # gera bin/pool
 make check      # compila e roda a suíte em C
 sudo make install
 ```

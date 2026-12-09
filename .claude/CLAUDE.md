@@ -13,8 +13,8 @@ dele, neste arquivo.
 3. **Erro novo = teste novo.** Todo defeito consertado entra como caso fixo na
    suíte (`teste/casos_*.c`), no MESMO commit do conserto, com a saída exata.
    Defeito achado no caminho entra na lista e no conserto; nunca "pra depois".
-4. Antes de dizer "pronto": roda o programa do item, com e sem JIT (`./testar`
-   e `JINGA_JIT=0 ./testar`), e mostra a saída. Diz o que rodou e o que não
+4. Antes de dizer "pronto": roda o programa do item, com e sem JIT (`bin/testar`
+   e `JINGA_JIT=0 bin/testar`), e mostra a saída. Diz o que rodou e o que não
    rodou. Sem isso, não está pronto.
 5. **Os portões rodam a cada commit** (decisão dele de 2026-10-17, depois do
    `forAll`): a doc inteira é teste (P1), o checador e o motor concordam (P2),
@@ -66,7 +66,7 @@ era só o binário.
 
 Antes de rodar qualquer portão, e depois de todo commit que mexa no motor:
 
-1. `jinga --version` e `./pool --version` têm que dizer o MESMO número;
+1. `jinga --version` e `bin/pool --version` têm que dizer o MESMO número;
 2. se não, `sudo make install` antes de tudo;
 3. no codespace também (`sudo make install`, e o `npm install` do editor).
 

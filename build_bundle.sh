@@ -18,11 +18,11 @@ cd "$(dirname "$0")"
 # jinga.exe (o jpkg é o mesmo binário, pelos subcomandos). Sai um .zip, que o
 # instalar.ps1 instala.
 case "$(uname -s)" in *_NT*)
-    [ -f pool.exe ] || { echo "compile antes: make pool" >&2; exit 1; }
+    [ -f bin/pool.exe ] || { echo "compile antes: make pool" >&2; exit 1; }
     SAIDA=dist/jinga-windows-x86_64
     rm -rf "$SAIDA"
     mkdir -p "$SAIDA/bin" "$SAIDA/share/jinga/lsp"
-    cp pool.exe "$SAIDA/bin/jinga.exe"
+    cp bin/pool.exe "$SAIDA/bin/jinga.exe"
     PREF="${MSYSTEM_PREFIX:-/ucrt64}"
     # dependências de uma DLL que NÃO são do Windows
     deps_de() { ldd "$1" 2>/dev/null | awk '{print $3}' | grep -iv '^/c/windows' | grep -i '\.dll$' || true; }
@@ -34,7 +34,7 @@ case "$(uname -s)" in *_NT*)
         for d in $(deps_de "$dll"); do junta "$d"; done
     }
     # o jinga.exe não pode depender de nada fora do Windows
-    fora=$(deps_de pool.exe)
+    fora=$(deps_de bin/pool.exe)
     [ -z "$fora" ] || { echo "pool.exe depende de DLL fora do Windows: $fora" >&2; exit 1; }
     for dll in "$PREF/bin/libpq.dll" "$PREF/bin/libmariadb.dll" "$PREF/bin/libmongoc2.dll"; do
         [ -f "$dll" ] || { echo "falta $dll nesta maquina: o pacote sairia sem esse driver" >&2; exit 1; }
@@ -69,7 +69,7 @@ case "$(uname -s)" in *_NT*)
     ;;
 esac
 
-[ -f pool ] || { echo "compile antes: make pool" >&2; exit 1; }
+[ -f bin/pool ] || { echo "compile antes: make pool" >&2; exit 1; }
 
 # ── macOS ────────────────────────────────────────────────────────────────
 # O mesmo pacote, no formato do macOS: `bin/jinga` + as .dylib que não são do
@@ -82,7 +82,7 @@ if [ "$(uname -s)" = "Darwin" ]; then
     SAIDA=dist/jinga-macos-x86_64
     rm -rf "$SAIDA"
     mkdir -p "$SAIDA/bin" "$SAIDA/lib/jinga" "$SAIDA/share/jinga/lsp"
-    cp pool "$SAIDA/bin/jinga"
+    cp bin/pool "$SAIDA/bin/jinga"
     DEST="$SAIDA/lib/jinga"
 
     # dependências de um arquivo Mach-O que NÃO são do sistema
@@ -99,7 +99,7 @@ if [ "$(uname -s)" = "Darwin" ]; then
         chmod u+w "$DEST/$nome"
         for d in $(deps_de "$so"); do junta "$d"; done
     }
-    for d in $(deps_de pool); do junta "$d"; done
+    for d in $(deps_de bin/pool); do junta "$d"; done
     BREW=$(brew --prefix)
     for so in \
         "$(brew --prefix libpq)/lib/libpq.5.dylib" \
@@ -111,7 +111,7 @@ if [ "$(uname -s)" = "Darwin" ]; then
     done
     # reescreve: o binário acha as libs em ../lib/jinga; cada lib acha as
     # outras na própria pasta
-    for d in $(deps_de pool); do
+    for d in $(deps_de bin/pool); do
         install_name_tool -change "$d" "@executable_path/../lib/jinga/$(basename "$d")" "$SAIDA/bin/jinga"
     done
     for f in "$DEST"/*.dylib; do
@@ -155,7 +155,7 @@ SAIDA=dist/jinga-portable
 rm -rf "$SAIDA"
 mkdir -p "$SAIDA/lib" "$SAIDA/lsp" "$SAIDA/dados/icones"
 
-cp pool "$SAIDA/jinga.bin"
+cp bin/pool "$SAIDA/jinga.bin"
 # O servidor LSP não é um arquivo só: `server.js` carrega `analise.js`. Levar
 # apenas o server.js fazia o bundle instalar um LSP que morre ao subir.
 for j in editor/vscode/*.js; do
@@ -179,7 +179,7 @@ chmod +x "$SAIDA/instalar.sh"
 
 # as .so de que o binário precisa, menos o núcleo do glibc
 NUCLEO='libc\.so|libm\.so|libpthread\.so|libdl\.so|librt\.so|libresolv\.so|ld-linux|linux-vdso'
-ldd pool | awk '{print $3}' | grep '^/' | sort -u | while read -r so; do
+ldd bin/pool | awk '{print $3}' | grep '^/' | sort -u | while read -r so; do
     echo "$so" | grep -Eq "$NUCLEO" && continue
     cp -L "$so" "$SAIDA/lib/" 2>/dev/null || true
 done
@@ -193,8 +193,8 @@ done
 # (libmongoc-1.0.so.0 no 1.x, libmongoc2.so.2 no 2.x do Debian forky): sai do
 # próprio binário, que guarda o MG_NOMES da série dele. Fixo no 1.x, o bundle
 # parava no forky dizendo que faltava a libmongoc-1.0.so.0.
-MONGO_SO=$(grep -aoE 'libmongoc(-1\.0|2)\.so\.[0-9]+' pool | head -1)
-[ -n "$MONGO_SO" ] || { echo "o pool nao cita a libmongoc (MG_NOMES, libs/libmongo.c)" >&2; exit 1; }
+MONGO_SO=$(grep -aoE 'libmongoc(-1\.0|2)\.so\.[0-9]+' bin/pool | head -1)
+[ -n "$MONGO_SO" ] || { echo "o bin/pool nao cita a libmongoc (MG_NOMES, libs/libmongo.c)" >&2; exit 1; }
 # Quem diz onde cada uma mora é o ldconfig, e no Debian ele fica em /usr/sbin,
 # fora do PATH de quem não é root: sem achá-lo, o `ldconfig -p` vinha vazio e o
 # bundle dizia que faltava a libpq.so.5, instalada (motor-40). O /sbin/ldconfig

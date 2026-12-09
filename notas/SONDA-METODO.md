@@ -66,7 +66,7 @@ classificação. O conserto risca o item e cita o commit e o caso de teste.
 ## Regras para os agentes
 
 - O binário é o da base: `/usr/local/bin/jinga` (conferir `jinga --version`
-  = 17.0.19) ou o `./pool` compilado do `main` (`make pool`; o `./pool` da
+  = 17.0.19) ou o `bin/pool` compilado do `main` (`make pool`; o `bin/pool` da
   árvore pode ser de outro ramo). Sem JIT: `jinga --sem-jit arq.pr`.
 - Nada no repositório é alterado pela sonda. Programas de prova ficam na pasta
   de rascunho da sessão.

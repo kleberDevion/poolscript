@@ -28,7 +28,7 @@ falhas = 0
 # extensão: procurando só `./pool` e `../pool`, lá o script nunca achava o
 # binário do repositório e caía no `pool` do PATH (ou em nenhum).
 POOL = "pool"
-for each candidato in ["./pool", "./pool.exe", "../pool", "../pool.exe"] {
+for each candidato in ["./bin/pool", "./bin/pool.exe", "./pool", "./pool.exe", "../pool", "../pool.exe"] {
     if os.exists(candidato) {
         POOL = candidato
         break
