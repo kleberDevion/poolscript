@@ -11104,6 +11104,9 @@ static int model_valida_detalhe(const PSModel *m, const Value *v,
  * nascem casados; antes eram dois códigos distantes que podiam discordar. */
 static int aceita_str(const Value *v)   { return EH_STRING(*v); }
 static int aceita_int(const Value *v)   { return v->t == V_INT; }   /* bool NÃO conta */
+/* `is intN_t` faz a conta da declaração: `5 is int8_t` é True, `200 is int8_t`
+ * não. Quem consulta a largura é `ps_largura_cabe`, a mesma da escrita. */
+static int ps_largura_cabe(int tipo, const Value *v, char *motivo, size_t mcap);
 static int aceita_flo(const Value *v)   { return v->t == V_FLOAT; }
 static int aceita_bool(const Value *v)  { return v->t == V_BOOL; }
 static int aceita_list(const Value *v)  { return EH_LIST(*v); }
@@ -11138,6 +11141,101 @@ static int aceita_obj(const Value *v)
 static int aceita_long(const Value *v)  { return EH_INTEIRO(*v); }
 static int aceita_byte(const Value *v)  { return EH_BYTES(*v); }
 
+/* A largura fixa do tipo (`ps_tipo_largura`). É a MESMA tabela de
+ * `ps_tipos.h`, repetida aqui porque a VM monta o próprio enum (`TIPO_*`) e
+ * não inclui aquele header. Ordem, largura e fração têm que bater com ele. */
+static int ps_tipo_largura(int tipo, int *bits, int *frac)
+{
+    switch (tipo) {
+        case TIPO_INT256: *bits = 256; *frac = 0;   return 1;
+        case TIPO_INT128: *bits = 128; *frac = 0;   return 1;
+        case TIPO_INT64:  *bits = 64;  *frac = 0;   return 1;
+        case TIPO_INT32:  *bits = 32;  *frac = 0;   return 1;
+        case TIPO_INT16:  *bits = 16;  *frac = 0;   return 1;
+        case TIPO_INT8:   *bits = 8;   *frac = 0;   return 1;
+        /* `frac` != 0 significa "é ponto flutuante" (mantissa de `bits`); o
+         * valor que guarda é o `FLOAT_BITS`, para quem só quer o inteiro */
+        case TIPO_FLO256: *bits = 256; *frac = -1;  return 1;
+        case TIPO_FLO128: *bits = 128; *frac = -1;  return 1;
+        case TIPO_FLO64:  *bits = 64;  *frac = -1;  return 1;
+        case TIPO_FLO32:  *bits = 32;  *frac = -1;  return 1;
+        case TIPO_FLO16:  *bits = 16;  *frac = -1;  return 1;
+        case TIPO_FLO8:   *bits = 8;   *frac = -1;  return 1;
+        default: return 0;
+    }
+}
+
+/* ── largura fixa (2026-12-09): faixa e sinal, num lugar só ───────────────
+ *
+ * O valor continua sendo int/flo; a largura é a RESTRIÇÃO da declaração. O
+ * `intN_t` é inteiro COM SINAL de N bits; o `floN_t` é ponto fixo binário de
+ * N bits com F bits de fração (metade), guardado como inteiro — `valor_real =
+ * inteiro / 2^F`. Por isso "exato": `0.5`, `0.25`, `0.125` valem em `flo8_t`
+ * (F=4); `0.1` não vale em nenhum... — CORRIGIDO: ponto fixo não dava
+ * diferença de precisão pelo nome, então `floN_t` é ponto flutuante com N bits
+ * de mantissa (ver `ps_largura_cabe`). */
+
+/* Quantos bits de MANTISSA o double precisa para guardar `x` exato. É o
+ * `frexp` + a mantissa, sem lib: decompõe o `double` em sinal × m × 2^e com
+ * m em [0.5, 1), e conta os bits de `m` até o último 1. `0.5` -> 1 bit,
+ * `0.75` -> 2, `0.1` -> 53 (a mantissa cheia do double). */
+static int mantissa_bits_de(double x)
+{
+    if (x == 0.0) return 1;
+    int e = 0;
+    double m = frexp(fabs(x), &e);       /* m em [0.5, 1) */
+    /* m * 2^bits tem que ser inteiro: conta os bits de fração de m */
+    int n = 0;
+    for (int k = 0; k < 1100; k++) {
+        m *= 2.0;
+        double ip = floor(m);
+        if (ip != 0.0) { n = k + 1; }
+        m -= ip;
+        if (m == 0.0) break;
+    }
+    return n;
+}
+
+/* O valor CABE no tipo de largura `tipo`? Devolve 1 se sim; 0 e escreve em
+ * `motivo` a razão. Inteiro: faixa com sinal. Ponto flutuante: a mantissa
+ * precisa em `bits` (a precisão do nome). */
+static int ps_largura_cabe(int tipo, const Value *v, char *motivo, size_t mcap)
+{
+    int bits = 0, frac = 0;
+    if (!ps_tipo_largura(tipo, &bits, &frac)) return 1;
+    mpz_t z, lim, um;
+    mpz_init(z); mpz_init(lim); mpz_init(um);
+    mpz_set_si(um, 1);
+    int ok = 0;
+    if (frac == 0) {
+        /* inteiro: só inteiro entra (nem bool, nem flo) */
+        if (!EH_INTEIRO(*v)) { snprintf(motivo, mcap, "recebeu %s", nome_do_tipo_valor(*v)); goto fim; }
+        mpz_de_val(z, *v);
+        /* faixa com sinal: -2^(bits-1) <= z <= 2^(bits-1)-1 */
+        mpz_mul_2exp(lim, um, (unsigned long)(bits - 1)); /* 2^(b-1) */
+        if (mpz_cmp_si(z, 0) < 0) { mpz_neg(lim, lim); if (mpz_cmp(z, lim) >= 0) ok = 1; }
+        else { mpz_sub(lim, lim, um); if (mpz_cmp(z, lim) <= 0) ok = 1; }
+        if (!ok) snprintf(motivo, mcap, "estoura a faixa de %d bits com sinal", bits);
+    } else {
+        /* Ponto FLUTUANTE de `bits` de mantissa (não ponto fixo): o valor
+         * cabe quando o double, em notação binária, tem mantissa de até
+         * `bits` bits. É isso que o pedido cobra — "o flo8_t não tem a
+         * precisão do flo256_t": `0.5` cabe em 8, `0.1` NÃO cabe em 8 mas
+         * cabe em 64/128/256. A precisão cresce com o nome. */
+        if (v->t == V_FLOAT) {
+            double x = v->as.d;
+            int mant = mantissa_bits_de(x);
+            if (!isfinite(x)) { snprintf(motivo, mcap, "o valor nao e finito"); goto fim; }
+            if (mant <= bits) ok = 1;
+            else snprintf(motivo, mcap,
+                          "o valor precisa de %d bits de mantissa; %d nao bastam", mant, bits);
+        } else snprintf(motivo, mcap, "recebeu %s", nome_do_tipo_valor(*v));
+    }
+fim:
+    mpz_clear(z); mpz_clear(lim); mpz_clear(um);
+    return ok;
+}
+
 /* Nome e teste de pertinência na ordem de `ps_tipos.def` — a mesma do enum. */
 static const struct { const char *nome; int (*aceita)(const Value *); } TIPOS[] = {
 #define PS_TIPO(suf, nome, aceita, decl, expr, count, model) { nome, aceita },
@@ -11158,6 +11256,14 @@ static const char *tipo_nome(int64_t t)
 static int valor_eh_tipo(const Value *v, int64_t tipo)
 {
     if (tipo < 0 || tipo >= (int64_t)(sizeof(TIPOS) / sizeof(TIPOS[0]))) return 0;
+    int lb = 0, lf = 0;
+    if (ps_tipo_largura((int)tipo, &lb, &lf)) {
+        /* `x is int8_t` é a MESMA pergunta da escrita: o valor cabe na
+         * largura? Sem isto todo `intN_t` respondia True a todo inteiro. */
+        (void)lb; (void)lf;
+        char m[8];
+        return ps_largura_cabe((int)tipo, v, m, sizeof(m));
+    }
     return TIPOS[tipo].aceita(v);
 }
 
@@ -29176,7 +29282,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
              * restrição de declaração (um caractere), não um tipo de valor. */
             /* operando empacotado: tipo nos 4 bits baixos, índice do nome da
              * variável (const string) no resto — ver ps_compiler.c. */
-            int tipo = arg & 15;
+            int tipo = arg & 0xFF;
             Value v = stack[sp - 1];
             /* caminho quente: a tag já diz que confere — sem decodificar o
              * nome nem passar pela tabela de tipos (é o que roda em TODA
@@ -29188,7 +29294,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                 case TIPO_BOOL: if (v.t == V_BOOL) PROXIMA(); break;
                 default: break;
             }
-            int nome_idx = (int)((unsigned)arg >> 4);
+            int nome_idx = (int)((unsigned)arg >> 8);
             const char *decl_nome = "?";
             if (nome_idx >= 0 && nome_idx < p->nconsts && EH_STRING(p->consts[nome_idx]))
                 decl_nome = COMO_STRING(p->consts[nome_idx])->chars;
@@ -29233,6 +29339,20 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
              * declaraveis — `list`/`dict`/`tup` eram guardados sem conferir.
              * A pertinência vem da tabela TIPOS[], num lugar só: `flo` NÃO
              * aceita `int` (era o único que aceitava outro tipo, e saiu). */
+            /* largura fixa (`int8_t`…): a faixa e o sinal são a regra do tipo,
+             * e vêm ANTES da pertinência (o valor pode ser int e estourar) */
+            char lmotivo[96];
+            int lb = 0, lf = 0;
+            if (ps_tipo_largura(tipo, &lb, &lf)) {
+                (void)lb; (void)lf;
+                if (!ps_largura_cabe(tipo, &v, lmotivo, sizeof(lmotivo))) {
+                    snprintf(vm->erro, sizeof(vm->erro),
+                             "variável %s esperava %s, %s", decl_nome, tipo_nome(tipo), lmotivo);
+                    snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "AttributedValueError");
+                    goto erro_runtime;
+                }
+                PROXIMA();
+            }
             int ok;
             if (tipo >= TIPO__N)  ok = 1;      /* tipo desconhecido: não barra */
             else                  ok = valor_eh_tipo(&v, tipo);

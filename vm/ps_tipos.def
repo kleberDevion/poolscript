@@ -37,3 +37,21 @@ PS_TIPO(PFILE, "PoolFile", aceita_pfile, 0, 0, 1, 0)
 PS_TIPO(OBJ,   "Object",   aceita_obj,   1, 0, 1, 0)
 PS_TIPO(LONG,  "long",     aceita_long,  1, 1, 1, 0)
 PS_TIPO(BYTE,  "byte",     aceita_byte,  1, 0, 1, 0)
+/* Largura fixa, de 8 a 256 bits (2026-12-09). O valor continua sendo int/flo:
+ * a largura é a RESTRIÇÃO da declaração, como o `char`. `intN_t` é inteiro com
+ * sinal de N bits; `floN_t` é ponto flutuante com N bits de mantissa (a
+ * precisão cresce com o nome — ver `ps_tipo_largura`). A pertinência diz o
+ * tipo do valor; a FAIXA e a MANTISSA são conferidas no OP_COERCE_DECL, que é
+ * quem vê o número. */
+PS_TIPO(INT256, "int256_t", aceita_int,  1, 0, 1, 0)
+PS_TIPO(INT128, "int128_t", aceita_int,  1, 0, 1, 0)
+PS_TIPO(INT64,  "int64_t",  aceita_int,  1, 0, 1, 0)
+PS_TIPO(INT32,  "int32_t",  aceita_int,  1, 0, 1, 0)
+PS_TIPO(INT16,  "int16_t",  aceita_int,  1, 0, 1, 0)
+PS_TIPO(INT8,   "int8_t",   aceita_int,  1, 0, 1, 0)
+PS_TIPO(FLO256, "flo256_t", aceita_flo,  1, 0, 1, 0)
+PS_TIPO(FLO128, "flo128_t", aceita_flo,  1, 0, 1, 0)
+PS_TIPO(FLO64,  "flo64_t",  aceita_flo,  1, 0, 1, 0)
+PS_TIPO(FLO32,  "flo32_t",  aceita_flo,  1, 0, 1, 0)
+PS_TIPO(FLO16,  "flo16_t",  aceita_flo,  1, 0, 1, 0)
+PS_TIPO(FLO8,   "flo8_t",   aceita_flo,  1, 0, 1, 0)

@@ -21,6 +21,7 @@
 #include "ps_caminho.h"      /* nome do módulo a partir do caminho: `/` e, no Windows, `\` */
 
 #include <stdarg.h>
+#include <math.h>          /* ldexp/trunc: a faixa do ponto fixo de largura */
 
 #include "ps_lexer.h"
 #include "ps_parser.h"
@@ -110,9 +111,9 @@ void ps_desmonta(const PSPrograma *prog, FILE *f)
                     if (arg >= 0 && arg < p->nconsts) { fputs("; ", f); desmonta_const(&p->consts[arg], f); }
                     break;
                 case OP_COERCE_DECL:
-                    if ((arg >> 4) >= 0 && (arg >> 4) < p->nconsts) {
-                        fputs("; ", f); desmonta_const(&p->consts[arg >> 4], f);
-                        fprintf(f, " tipo=%d", arg & 15);
+                    if ((arg >> 8) >= 0 && (arg >> 8) < p->nconsts) {
+                        fputs("; ", f); desmonta_const(&p->consts[arg >> 8], f);
+                        fprintf(f, " tipo=%d", arg & 0xFF);
                     }
                     break;
                 case OP_LOAD_GLOBAL: case OP_STORE_GLOBAL: case OP_LOAD_NAME:
@@ -793,7 +794,7 @@ static void funde_incremento(C *c, Unidade *u)
     } else return;
     if (code[k] != OP_LOAD_CONST) return;
     if (code[op] != OP_ADD && code[op] != OP_SUB) return;
-    if (code[cd] != OP_COERCE_DECL || (code[cd + 1] & 15) != PS_TIPO_INT) return;
+    if (code[cd] != OP_COERCE_DECL || (code[cd + 1] & 0xFF) != PS_TIPO_INT) return;
     int32_t kidx = code[k + 1];
     if (kidx < 0 || kidx >= p->nconsts || p->consts[kidx].kind != K_INT || p->consts[kidx].i != 1) return;
     if (code[ini + 1] != code[st + 1]) return;
@@ -2690,7 +2691,7 @@ static void emite_coerce_se_tipado(C *c, Unidade *u, const char *nome, int cod1)
 {
     if (cod1 <= 0) return;
     int32_t ni = idx_const(c, u, K_STR, 0, 0, nome, (int32_t)strlen(nome));
-    emite(c, u, OP_COERCE_DECL, (ni << 4) | (cod1 - 1));
+    emite(c, u, OP_COERCE_DECL, (ni << 8) | (cod1 - 1));
 }
 
 /* `global x` + escrita de dentro de uma funct: o nome é do arquivo, e sai no
@@ -3049,6 +3050,59 @@ static int tp_conta_utf8(const char *s, int32_t n)
  * caractere daquele codepoint — regra dele, só ali; em retorno, parâmetro e
  * campo `char` é um caractere de texto). `no` é o valor, quando se tem:
  * literal diz mais que o tipo (`int` promete 64 bits, `char` é um caractere). */
+/* O literal `no` cabe no tipo de largura `cod`? A mesma régua da VM
+ * (`ps_largura_cabe`), para a letra escrita: inteiro com sinal de `bits`, e
+ * ponto fixo de `bits` com `frac` de fração (o `flo` literal é binário). */
+/* 1 = cabe, 0 = não cabe, 2 = só a VM sabe (bignum no limite do dígito). */
+static int ps_lit_veredito(int cod, PSNode *no);
+static int ps_lit_cabe(int cod, PSNode *no)
+{
+    return ps_lit_veredito(cod, no) != 0;
+}
+
+static int ps_lit_veredito(int cod, PSNode *no)
+{
+    int bits = 0, frac = 0;
+    if (!ps_tipo_largura(cod, &bits, &frac)) return 1;
+    if (no->lit == L_INT) {
+        /* inteiro exato: -2^(bits-1) <= x <= 2^(bits-1)-1 (o `int8_t = -128`
+         * vale; o 128 não). Acima de 64 bits usa `__int128`, para não deslocar
+         * `uint64_t` por >=64 (indefinido). */
+        int64_t x = no->i;
+        if (bits <= 64) {
+            int64_t hi = (int64_t)(((uint64_t)1 << (bits - 1)) - 1);
+            int64_t lo = -(int64_t)((uint64_t)1 << (bits - 1));
+            return x >= lo && x <= hi;
+        }
+        return 1;   /* |x| < 2^63 < 2^(bits-1) */
+    }
+    if (no->lit == L_BIGINT) {
+        /* Bignum literal (o parser guarda o texto): mede os BITS pelo número
+         * de dígitos decimais, sem construir o valor — `ceil(dig*log2(10))` é
+         * limite inferior e `dig*log2(10)+1` superior; no mesmo dígito, é a
+         * VM que fecha. Nas demais larguras, nunca cabe. */
+        if (frac != 0 || !(bits == 128 || bits == 256)) return 0;
+        const char *t = no->texto;
+        if (!t) return 2;
+        int neg = (*t == '-'); if (neg) t++;
+        while (*t == '0') t++;
+        int dig = 0; while (t[dig] >= '0' && t[dig] <= '9') dig++;
+        if (dig == 0) return 0;
+        /* log2(10) ~ 3.3219: `dig` dígitos têm entre (dig-1)*3.32 e
+         * dig*3.32 bits. Com folga de um dígito, decide; senao é a VM. */
+        double bits_do_num = (double)dig * 3.32192809489;
+        if (bits_do_num <= (double)bits) return 1;         /* cabe, com folga */
+        if (bits_do_num > (double)bits + 3.4) return 0;    /* passa por mais de um dígito */
+        return 2;                                          /* beira: só a VM sabe */
+    }
+    if (no->lit == L_FLO) {
+        if (frac == 0) return 0;          /* inteiro nao aceita flo */
+        /* mesmo criterio da VM: mantissa de `bits` */
+        return ps_mantissa_bits_de(no->d) <= bits;
+    }
+    return 1;
+}
+
 static int tp_aceita_um(C *c, const char *d, const char *v, PSNode *no, int declarado)
 {
     /* Null só serve declarado onde o tipo É `Null` (o retorno da `Null funct`) */
@@ -3088,6 +3142,40 @@ static int tp_aceita_um(C *c, const char *d, const char *v, PSNode *no, int decl
         return T_SIM;
     }
     if (declarado) {
+        /* largura fixa (`int8_t`…): o valor é int/flo, e o literal fora da
+         * faixa é recusado AQUI, antes de rodar (a VM faz a mesma conta) */
+        {
+            int bits = 0, frac = 0;
+            int cod = ps_tipo_codigo(d);
+            if (cod >= 0 && ps_tipo_largura(cod, &bits, &frac)) {
+                /* valor já restrito por outra largura (`int8_t -> int32_t`):
+                 * vale quando a largura de origem CABE na de destino */
+                int vo_bits = 0, vo_frac = 0;
+                int vocod = ps_tipo_codigo(v);
+                if (vocod >= 0 && ps_tipo_largura(vocod, &vo_bits, &vo_frac)) {
+                    if (frac == 0 && vo_frac == 0) return vo_bits <= bits ? T_SIM : T_TALVEZ;
+                    if (frac != 0 && vo_frac != 0)
+                        return (vo_bits <= bits && vo_frac <= frac) ? T_SIM : T_TALVEZ;
+                    return T_NAO;
+                }
+                if (frac == 0) {
+                    if (strcmp(v, "int") != 0) return T_NAO;
+                    if (no && no->kind == N_LITERAL) {
+                        int lv = ps_lit_veredito(cod, no);
+                        return lv == 2 ? T_TALVEZ : (lv ? T_SIM : T_NAO);
+                    }
+                    return T_TALVEZ;
+                }
+                if (strcmp(v, "flo") == 0 || strcmp(v, "int") == 0) {
+                    if (no && no->kind == N_LITERAL) {
+                        int lv = ps_lit_veredito(cod, no);
+                        return lv == 2 ? T_TALVEZ : (lv ? T_SIM : T_NAO);
+                    }
+                    return T_TALVEZ;
+                }
+                return T_NAO;
+            }
+        }
         if (strcmp(d, "int") == 0 && no && no->kind == N_LITERAL && no->lit == L_BIGINT) return T_NAO;
         if (strcmp(d, "long") == 0) return strcmp(v, "int") == 0 ? T_SIM : T_NAO;
         if (strcmp(d, "char") == 0) {
@@ -4802,6 +4890,25 @@ static int tp_escreve(C *c, SimInfo *s, const char *nome)
         return T_SIM;
     }
     if (!s->tipo) return T_SIM;
+    /* largura fixa: o literal fora da faixa sai com a MESMA frase da VM —
+     * "esperava int8_t, recebeu int" faria a pessoa procurar o tipo errado,
+     * quando o que estourou foi o VALOR. */
+    {
+        int lb = 0, lf = 0, lcod = ps_tipo_codigo(s->tipo);
+        PSNode *lit = c->grava.no;
+        if (s->estado == 2 && lcod >= 0 && ps_tipo_largura(lcod, &lb, &lf)
+                && lit && lit->kind == N_LITERAL && !ps_lit_cabe(lcod, lit)) {
+            if (lf && lit->kind == N_LITERAL && lit->lit == L_FLO)
+                terro(c, onde, "AttributedValueError",
+                      "variável %s esperava %s, o valor precisa de %d bits de mantissa; %d nao bastam",
+                      nome, s->tipo, ps_mantissa_bits_de(lit->d), lb);
+            else
+                terro(c, onde, "AttributedValueError",
+                      "variável %s esperava %s, e o valor estoura a faixa (sinal incluido)",
+                      nome, s->tipo);
+            return T_NAO;
+        }
+    }
     int v = tp_aceita(c, s->tipo, vt, c->grava.no, s->estado == 2 ? 2 : 0);
     if (v == T_NAO) {
         PSNode *lit = c->grava.no;
@@ -7287,7 +7394,7 @@ static void stmt_no_corpo(C *c, Unidade *u, PSNode *n)
                         if (n->a->line) c->linha_atual  = n->a->line;
                         if (n->a->col)  c->coluna_atual = n->a->col;
                     }
-                    emite(c, u, OP_COERCE_DECL, (ni << 4) | codf);
+                    emite(c, u, OP_COERCE_DECL, (ni << 8) | codf);
                 }
             }
             emite(c, u, OP_SET_MEMBER, mi);

@@ -1,0 +1,17 @@
+# Tipos de largura fixa (8 a 256 bits), 2026-12-09.
+# O valor continua int/flo; a largura e a RESTRICAO da declaracao.
+int8_t   a = 127
+int8_t   b = -128
+int16_t  c = 32767
+int32_t  d = 2147483647
+int64_t  e = 9223372036854775807
+int128_t f = 2 ** 100
+int256_t g = 2 ** 200
+
+flo8_t   h = 0.5
+flo64_t  i = 0.1
+flo256_t j = 0.1
+
+post(a, b, c, d, e)
+post(f > 0, g > 0, h, i, j)
+post(type(a), type(h), a is int8_t, 200 is int8_t)

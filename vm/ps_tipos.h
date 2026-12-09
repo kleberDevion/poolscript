@@ -7,6 +7,7 @@
 #define PS_TIPOS_H
 
 #include <string.h>
+#include <math.h>
 
 enum {
 #define PS_TIPO(suf, nome, aceita, decl, expr, count, model) PS_TIPO_##suf,
@@ -72,6 +73,48 @@ static inline const char *ps_tipo_canonico(const char *nome)
 {
     const PSTipoInfo *t = ps_tipo_info(nome);
     return t ? t->nome : NULL;
+}
+
+/* Quantos bits de MANTISSA o double precisa para guardar `x` exato. É a
+ * precisão do `floN_t`: `0.5` precisa de 1 (cabe em flo8_t), `0.1` precisa de
+ * 53 (só flo64_t para cima). Mesma conta no checador e na VM. */
+static inline int ps_mantissa_bits_de(double x)
+{
+    if (x == 0.0) return 1;
+    int e = 0;
+    double m = frexp(x < 0 ? -x : x, &e);     /* m em [0.5, 1) */
+    int n = 0;
+    for (int k = 0; k < 1100; k++) {
+        m *= 2.0;
+        double ip = floor(m);
+        if (ip != 0.0) n = k + 1;
+        m -= ip;
+        if (m == 0.0) break;
+    }
+    return n;
+}
+
+/* A largura fixa do tipo, para quem não é a VM (o checador): `bits` é a
+ * largura total (mantissa, no `floN_t`); `frac` != 0 diz ponto flutuante
+ * (0 = inteiro com sinal). Falso se o tipo não é de largura. */
+static inline int ps_tipo_largura(int cod, int *bits, int *frac)
+{
+    switch (cod) {
+        case PS_TIPO_INT256: *bits = 256; *frac = 0;   return 1;
+        case PS_TIPO_INT128: *bits = 128; *frac = 0;   return 1;
+        case PS_TIPO_INT64:  *bits = 64;  *frac = 0;   return 1;
+        case PS_TIPO_INT32:  *bits = 32;  *frac = 0;   return 1;
+        case PS_TIPO_INT16:  *bits = 16;  *frac = 0;   return 1;
+        case PS_TIPO_INT8:   *bits = 8;   *frac = 0;   return 1;
+        /* `frac` != 0 = ponto flutuante de mantissa `bits` */
+        case PS_TIPO_FLO256: *bits = 256; *frac = -1; return 1;
+        case PS_TIPO_FLO128: *bits = 128; *frac = -1; return 1;
+        case PS_TIPO_FLO64:  *bits = 64;  *frac = -1; return 1;
+        case PS_TIPO_FLO32:  *bits = 32;  *frac = -1; return 1;
+        case PS_TIPO_FLO16:  *bits = 16;  *frac = -1; return 1;
+        case PS_TIPO_FLO8:   *bits = 8;   *frac = -1; return 1;
+        default: return 0;
+    }
 }
 
 #endif /* PS_TIPOS_H */

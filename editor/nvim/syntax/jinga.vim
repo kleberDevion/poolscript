@@ -67,7 +67,8 @@ syn match   psModelParam "\<\%(length\|regex\|in\|not_in\|min\|max\|optional\|of
 " ── tipos ───────────────────────────────────────────────────────────────────
 " GERADO: tipos
 syn keyword psType     str int flo bool list dict tup char Object long byte
-      \ type PoolFile
+      \ int256_t int128_t int64_t int32_t int16_t int8_t flo256_t flo128_t
+      \ flo64_t flo32_t flo16_t flo8_t type PoolFile
 " Nenhum apelido de tipo (sairam em 2026-12-09): cada tipo tem a grafia canônica,
 " e `string`/`String`/`json`/`object`… são nome comum.
 " GERADO: apelidos
