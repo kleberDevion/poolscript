@@ -25238,6 +25238,17 @@ static Builtin BUILTINS[] = {
     goto erro_runtime; \
 } while (0)
 
+/* Mensagem de um erro levantado SEM texto. `raise IndexError` e `raise erro`
+ * saíam como `IndexError: ` — a linha e a coluna, e nada que diga o motivo:
+ * quem lê não sabe se faltou argumento, se o script pediu. A frase diz o que
+ * o programa fez e o que fazer. Sem quebra de linha, porque o traceback a põe
+ * ao lado do tipo. `tipo` pode ser NULL (raise de valor que não é exceção). */
+static void exc_sem_msg(char *dst, size_t cap, const char *tipo)
+{
+    snprintf(dst, cap, "%s levantado sem mensagem; passe o motivo: raise %s('...')",
+             tipo ? tipo : "RuntimeError", tipo ? tipo : "RuntimeError");
+}
+
 /* Saída do laço pro C — nativa, callback, import, decorador, `await` — que pode
  * reentrar na VM, ceder a fibra ou coletar. Publica o frame corrente: o C
  * reentra a partir de `frame_topo`, e `frames[fp].cl` passa a ser a closure
@@ -29106,13 +29117,15 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
              * tipo (sem mensagem). Só chega aqui a forma de expressão; `raise
              * Nome` maiúsculo é tipo literal no parser. */
             if (v.t == V_TIPO && tipo_eh_excecao(v.as.i)) {
-                vm->erro[0] = '\0';
+                exc_sem_msg(vm->erro, sizeof(vm->erro), tipo_nome(v.as.i));
                 snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "%s", tipo_nome(v.as.i));
                 goto erro_runtime;
             }
             TXTBUF_AUTO t = {0};
             valor_para_texto(&t, &v, 0);
             snprintf(vm->erro, sizeof(vm->erro), "%s", t.b ? t.b : "");
+            if (vm->erro[0] == '\0')
+                exc_sem_msg(vm->erro, sizeof(vm->erro), NULL);
             snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "%s", "RuntimeError");
             goto erro_runtime;
         }
@@ -29123,6 +29136,9 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
             TXTBUF_AUTO t = {0};
             valor_para_texto(&t, &msg, 0);
             snprintf(vm->erro, sizeof(vm->erro), "%s", t.b ? t.b : "");
+            if (vm->erro[0] == '\0')
+                exc_sem_msg(vm->erro, sizeof(vm->erro),
+                            EH_STRING(tipo) ? COMO_STRING(tipo)->chars : "RuntimeError");
             snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "%s",
                      EH_STRING(tipo) ? COMO_STRING(tipo)->chars : "RuntimeError");
             relanca_marca(vm, msg);

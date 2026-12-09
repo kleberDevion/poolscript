@@ -12,12 +12,13 @@ Não foi reproduzida regressão no mecanismo de `raise`, `try`, `catch` ou `fina
 Nos testes realizados:
 
 - `raise IOError('Erro:')` funciona no nível superior e dentro de função.
-- `raise IndexError` sem mensagem funciona, mas produz uma mensagem vazia depois de `IndexError:`.
+- `raise IndexError` sem mensagem funciona, mas produzia uma mensagem vazia depois de `IndexError:` (corrigido — ver "Correções aplicadas" abaixo).
 - O traceback dentro de função contém tanto a chamada externa quanto a linha interna do `raise`.
 - As saídas completas da main atual e do commit anterior às PRs #12/#13 foram idênticas nos casos comparados.
 - O script fornecido também executou os dois ramos de `raise` quando recebeu argumentos que levavam a esses ramos.
+- `catch (Tipo)` sem variável, `catch ()` sem nada, `raise` de variável que guarda exceção e `catch` da família pegando o filho (`catch (Exception e)` pega `IOError`) foram testados e funcionam — descartada a hipótese de que o `catch` por tipo estivesse quebrado.
 
-Isso não prova que a instalação local usada para observar o problema esteja correta. Prova apenas que o defeito relatado não foi reproduzido nos binários acima e que há dois problemas concretos no script analisado: a condição de quantidade de argumentos e o uso de exceções sem mensagem útil.
+Isso não prova que a instalação local usada para observar o problema esteja correta. Prova que o mecanismo não regrediu, que há dois problemas concretos no script analisado (condição de quantidade de argumentos e exceções sem mensagem útil) e que a linguagem, na época, deixava o segundo sair "sem explicação nenhuma".
 
 ## Alterações recentes e relação com exceções
 
@@ -320,7 +321,7 @@ KeyError nativo pego
 ### O que isso muda no diagnóstico
 
 - Se o erro é `TypeError: X("msg") só vale depois de raise` → o problema é o uso (exceção como valor), e a correção é usar `raise Tipo('msg')` direto ou guardar a mensagem em variável comum.
-- Se o erro é `XError:` com mensagem vazia → é o `raise IndexError` sem argumento no script, como documentado acima.
+- Se o erro é `XError:` com mensagem vazia → é o `raise IndexError` sem argumento no script. Desde a 20.0.52 essa mensagem nunca mais sai vazia: o motor escreve `X levantado sem mensagem; passe o motivo: raise X('...')`.
 - Se o erro é de fato outro, só o output real do binário local (não truncado) resolve — nada no diff pré/main mostra alteração em exceções.
 
 ## O que não ficou provado
@@ -341,11 +342,32 @@ KeyError nativo pego
 6. Comparar a saída integral com as saídas registradas aqui.
 7. Se houver diferença, reduzir o caso até obter um arquivo `.pr` mínimo, o comando exato, o commit e a saída completa. Esse conjunto permite investigar uma regressão real sem depender de hipóteses.
 
+## Correções aplicadas (2026-12-09, versão 20.0.52)
+
+Medido de novo na versão 20.0.52, o mecanismo de exceções continua igual ao descrito; o que mudou foi só o que o diagnóstico pediu:
+
+1. **`raise` sem mensagem deixa de sair vazio (motor, `vm/jinga_vm.c`).** `raise IndexError`, `raise ValueError()` e `raise erro` (variável que guarda exceção) imprimiam `IndexError: ` — linha e coluna, e nada que diga o motivo. Agora a mensagem diz o que faltou:
+
+   ```text
+   IndexError: IndexError levantado sem mensagem; passe o motivo: raise IndexError('...')
+     em ex2.pr, linha 1
+     | raise IndexError
+     | ^^^
+   ```
+
+   O `catch` recebe essa mesma frase como texto do erro. Mensagem fornecida (mesmo `''` explícito) continua sendo a mensagem — a frase só cobre o caso sem motivo. Casos fixos em `teste/ClangFILES/casos_linguagem.c` e `casos_diferencial.c`.
+2. **`NotImplemented` removido da doc.** `docs/exceptions/exceptions.md`, `docs/Jinga.md` e `docs/LANGUAGE.md` listavam um tipo `NotImplemented` ("lib stub") que o motor não tem: a tabela `vm/ps_excecoes.def`, a que o `jinga --metadata` publica (e o editor usa), não o contém. O tipo real é `NotImplementedError`, filho de `RuntimeError`.
+3. **Árvore de exceções corrigida na doc.** A árvore textual de `docs/exceptions/exceptions.md` pendurava `SyntaxError` sob `MemoryError`, omitia `NotImplementedError` e `TimeoutError` e desenhava `TypeError`/`AttributeError`/`NameError`/`ImportError` com `├──` no meio. Foi reescrita a partir de `vm/ps_excecoes.def`, a tabela única.
+
+O problema do **script** (`until > 3` exigindo argumento a mais e validação de `args[2]` antes de `main()`) continua sendo do script, não do motor — a correção que este documento recomenda nele (mensagem de uso, validar quantidade antes de indexar) é a mesma e segue valendo.
+
+Um aviso de regra de trabalho: `notas/CORRECAO-BASE.md` não existe neste repositório (o `CLAUDE.md` manda ler essa lista antes de consertar); a lista citada deve ter sido renomeada. Os defeitos aqui foram tratados direto, com teste fixo e doc no mesmo commit.
+
 ## Resumo final
 
-O mecanismo básico de exceções funcionou nos dois binários comparados. O comportamento mais próximo de "erro sem explicação" no script fornecido vem de duas escolhas do próprio código:
+O mecanismo básico de exceções funcionou nos dois binários comparados. O comportamento mais próximo de "erro sem explicação" no script fornecido vinha de duas escolhas do próprio código e de um defeito real na mensagem:
 
-- `raise IndexError` não fornece mensagem;
+- `raise IndexError` não fornece mensagem — **o motor agora diz isso na própria mensagem**;
 - a condição `length(args) > 3` faz uma invocação com comando e nome cair nesse `raise`, porque exige um argumento adicional.
 
-A principal ação corretiva indicada pelos testes é corrigir a validação dos argumentos e colocar mensagens úteis nas exceções. Uma regressão local diferente disso só poderá ser afirmada após comparar o binário exato, o comando e a saída não truncada.
+A principal ação corretiva no script continua sendo corrigir a validação dos argumentos e colocar mensagens úteis nas exceções. Uma regressão local diferente disso só poderá ser afirmada após comparar o binário exato, o comando e a saída não truncada.
