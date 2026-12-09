@@ -626,7 +626,7 @@ post(exige(1))
   - Os outros tipos: chegar ao fim sem return é erro (`f() devolve str e pode chegar ao fim sem return`).
   - `post("x")` dentro de `int funct` dá `saída de conta() esperava int, recebeu str`.
 - **Modificadores em ordem livre**: tipo, `async`, `public`/`private`, `static`, `nonnull`. Exemplo: `private static int funct f()`. Sem o `funct`: `faltou 'funct' antes de 'f': int async funct f(...)`.
-- `nonnull` recusa `Null` em qualquer parâmetro, inclusive vindo de um valor padrão e o que uma funct de dentro captura (o `CHECK_NONNULL` vem antes das células): `RuntimeError: nonnull: parametro 'v' em 'exige' nao pode ser Null`. Num gerador, o `Null` passado acusa na chamada (o prólogo só roda no 1º pedido; `nonnull_na_chamada`, marca `eh_nonnull` do proto). `@NonNull` e `@static` em linha própria são a grafia antiga e continuam valendo.
+- `nonnull` recusa `Null` em qualquer parâmetro, inclusive vindo de um valor padrão e o que uma funct de dentro captura (o `CHECK_NONNULL` vem antes das células): `RuntimeError: nonnull: parametro 'v' em 'exige' nao pode ser Null`. Num gerador, o `Null` passado acusa na chamada (o prólogo só roda no 1º pedido; `nonnull_na_chamada`, marca `eh_nonnull` do proto). As grafias antigas `@NonNull` e `@static` **saíram** em 2026-12-09 (dão `NameError`); só a forma colada vale.
 - O valor padrão lê só os parâmetros de antes: o próprio ou um de depois é `NameError` antes de rodar, no nome lido (`o padrão de 'a' lê 'b', um parâmetro que vem depois...`). A lambda no padrão captura os de antes (a célula deles nasce no prólogo, antes da lambda); capturar o próprio ou um de depois é `NameError` na lambda (`a lambda no padrão de 'a' captura 'b', que ainda não tem valor...`).
 - `yield` em `async funct` é `SyntaxError` (uma funct é tarefa ou gerador). Na funct que devolve valor, `post`, `sys.stdout.write`/`sys.stderr.write`, `os.writeFile`, `os.warn` e `f.write` como VALOR são `AttributedValueError` antes de rodar (decisão sua de 2026-10-08: conferir rodando custou +4% a +6% no laço). `sleep(0)` numa tarefa cede.
 - `static funct f(self)` fora de classe dá `funct static f(self, ...) nao recebe self: static nao tem instancia, tire o self`.
@@ -856,7 +856,7 @@ funct soma(a, b) {
 post(soma(1, 2))   # chamando / 3
 ```
 
-- Três são resolvidos na compilação: `static`, `nonnull` (grafias `@static` e `@NonNull`) e `@dataentity`.
+- Um é resolvido na compilação: `@dataentity`. `static` e `nonnull` são modificadores colados; `@static` e `@NonNull` saíram (2026-12-09).
 - Os demais seguem um protocolo único. Com parênteses (`@app.get("/x")`) é uma chamada, sem parênteses (`@log`) é o valor. Se o valor tem `.register(f)`, o motor registra e o nome continua sendo a funct. Senão, se o valor é chamável, o nome passa a valer o que ele devolveu (`Null` mantém a funct original).
 - Os decoradores empilham, e o de baixo aplica primeiro.
 - Valem em cima de funct solta, de classe (registra o primeiro método que não é `__init__`) e de método (o método envolvido recebe o receptor como primeiro argumento).
@@ -1427,7 +1427,7 @@ Um estouro é **erro explícito**, nunca escrita fora do vetor. A recursão prof
 - **Despacho replicado**: o tratador quente busca a próxima instrução e salta ele mesmo (macro `PROXIMA()`), então cada sítio de salto indireto tem o próprio histórico no preditor.
 - `vm_executa_base` leva `__attribute__((optimize("no-crossjumping")))` só no GCC. `no-gcse` **piora** (medido: +45% de instruções). O Makefile passa `--param=max-goto-duplication-insns=64` quando o compilador não é clang. Com o padrão (8), 52 sítios de despacho viravam 2 e o interpretador ficava 16% mais lento em instruções.
 
-**Chamada**: `chama_proto` decide entre gerador, fibra e frame. O binding de argumentos fica em `liga_args` (receptor, `@static`, aridade, `*args`, `**kwarg`, tipo declarado) e é o mesmo para chamada vinda do bytecode ou do C (handler do jinker, `map`, decorador, fibra async).
+**Chamada**: `chama_proto` decide entre gerador, fibra e frame. O binding de argumentos fica em `liga_args` (receptor, `static`, aridade, `*args`, `**kwarg`, tipo declarado) e é o mesmo para chamada vinda do bytecode ou do C (handler do jinker, `map`, decorador, fibra async).
 
 **Códigos de saída** (`reporta` em `main.c`):
 

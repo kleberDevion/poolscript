@@ -34,10 +34,13 @@ apelido e vão quebrar se ele sair sem reescrever; a doc tem 4 pontos
 (`md/JINGA-TUDO.md` 275, 316, 351, 695) e `examples/tipos.pr` é a vitrine.
 Há 5 perguntas em aberto na medição a responder antes do código.
 
-## 2. Remover os decoradores
+## 2. Remover os decoradores — FEITO (2026-12-09, 20.0.54)
 
-- `@NonNull`
-- `@static`
+- `@NonNull` e `@static` saíram do motor, do checador, do editor e da doc.
+  A forma colada (`static funct`, `nonnull funct`) é a única; usar o decorador
+  dá `NameError: name 'static'/'NonNull' is not defined` na linha do `@`.
+  37 casos da suíte foram reescritos, 4 novos medem a remoção, e
+  `scripts/gera_realce.pr` + LSP acompanharam.
 
 ## 3. ~~`static` passa a ser o que diz~~ — CANCELADO pelo Kleber (2026-12-09)
 

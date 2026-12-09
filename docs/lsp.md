@@ -161,7 +161,7 @@ sendo — é o conhecimento da linguagem, e esse vem do motor.
   num `enum`, os membros com o valor de cada um; num membro de enum,
   `int User.idade = 17` e de qual enum é. O módulo na própria linha do
   `from X import`/`import X as Y` mostra a página dele; `__name__`, os
-  `_match`/`_index`/`_count` do `count each`, `@dataentity`/`@NonNull` e o
+  `_match`/`_index`/`_count` do `count each`, `@dataentity` e o
   `static` de campo respondem como o motor os liga; o nome do campo, do
   método (`funct falar(self)`, o `__init__`) e do membro de enum na
   **declaração** mostra a assinatura dele; `raise Quebrou(...)` e

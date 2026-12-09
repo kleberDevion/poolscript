@@ -2761,12 +2761,11 @@ function hoverDaDeclaracao(doc, tok) {
   return md('```ps\n' + campo + '\n```\n\n' + dono + ' · declarado na linha ' + no.l);
 }
 
-/* `@dataentity`, `@NonNull` e `@static` são reconhecidos pelo motor e não são
- * variáveis: o hover deles é a explicação do decorador, não "não definido". */
+/* `@dataentity` é reconhecido pelo motor e não é variável: o hover dele é a
+ * explicação do decorador, não "não definido". `@NonNull` e `@static`
+ * saíram (2026-12-09) e caem no protocolo geral, como qualquer outro nome. */
 const DECORADORES_DO_MOTOR = {
   dataentity: 'decorador do motor: gera o `__init__` e as conversões a partir dos campos tipados',
-  NonNull: 'grafia antiga de `nonnull`: nenhum parâmetro pode chegar `Null`',
-  static: 'grafia antiga de `static`: o membro é do tipo, não da instância',
 };
 
 function hoverDeDecorador(doc, tok) {

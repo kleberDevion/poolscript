@@ -119,9 +119,8 @@ struct PSNode {
      * serializado no diff de AST/bytecode — é metadado de acesso, não código. */
     uint8_t    is_private;
     /* FUNCT_DECL: modificadores COLADOS na cabeça (`static funct m(a)`,
-     * `nonnull funct f(v)`) — a forma da linguagem; os decoradores `@static`
-     * e `@NonNull` continuam valendo e chegam ao compilador por outro caminho
-     * (pendente_static / pendente_nonnull). */
+     * `nonnull funct f(v)`) — a ÚNICA forma: os decoradores `@static` e
+     * `@NonNull` saíram em 2026-12-09. */
     uint8_t    is_static;
     uint8_t    is_nonnull;
     /* FUNCT_DECL: método sem `self` que o compilador acusou e ganhou um

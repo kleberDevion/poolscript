@@ -392,18 +392,8 @@ function membrosDaEntity(no) {
     poe({ nome: f.texto, kind: 'campo', tipo: f.texto2 || '',
           privado: !!f.private, estatica: !!f.static, linha: f.l - 1, coluna: f.c - 1 });
   }
-  /* Modificador vindo da GRAFIA ANTIGA: `@static` / `@NonNull` são nós irmãos
-   * (DecoratorStmt) na frente do método, não marcas dentro dele. Sem olhar pra
-   * eles, o mesmo método escrito das duas formas apareceria diferente no
-   * editor — um com a marca, o outro sem. */
-  let decStatic = false, decNonnull = false;
   for (const m of no.lista || []) {
-    if (m.k === 'DecoratorStmt') {
-      const dn = m.a && (m.a.lista || []).length === 1 ? m.a.lista[0].texto : null;
-      if (dn === 'static') decStatic = true;
-      if (dn === 'NonNull') decNonnull = true;
-      continue;
-    }
+    if (m.k === 'DecoratorStmt') continue;   /* decorador geral: não marca */
     if (m.k !== 'FunctDecl') continue;                   /* métodos */
     const ps = (m.lista || []).filter((p) => p && p.texto && p.texto !== 'self')
                               .map((p) => ({ nome: nomeParam(p), tipo: p.texto2 || null, default: null }));
@@ -411,10 +401,9 @@ function membrosDaEntity(no) {
      * método SEM tipo declarado pelos `return` dele (`self.f().` só oferecia
      * `type`) */
     poe({ nome: m.texto, kind: 'funct', params: ps, retorna: m.texto2 || null,
-          privado: !!m.private, estatica: !!m.static || decStatic,
-          nonnull: !!m.nonnull || decNonnull,
+          privado: !!m.private, estatica: !!m.static,
+          nonnull: !!m.nonnull,
           linha: m.l - 1, coluna: m.c - 1, corpo: m.b || null });
-    decStatic = false; decNonnull = false;
     /* campos que o CORPO cria: `self.x = …` e `private str x = …`.
      * O `valor` (a expressão atribuída) viaja no membro: é dele que sai o
      * tipo de um campo sem declaração — `self.con = psodbc.connect(...)` e

@@ -498,8 +498,8 @@ nonnull funct precisa(v) {
 precisa(Null)   # RuntimeError: nonnull: parametro 'v' em 'precisa' nao pode ser Null
 ```
 
-As grafias antigas `@static` e `@NonNull`, em linha própria, continuam
-funcionando.
+As grafias antigas `@static` e `@NonNull` **saíram** (2026-12-09): usá-las
+como decorador dá `NameError` na linha do `@`.
 
 **`global`**: dentro de uma `funct`, declara que um nome se
 refere à variável do escopo global — leituras e escritas passam a atingir
@@ -535,8 +535,9 @@ post(total_visitas)   # 1 — visível fora da funct também
 ## Decoradores: `@`
 
 Um `@nome` na linha antes de uma `funct` (ou de uma `Entity`) entrega a
-declaração a um **decorador**. Três são resolvidos na compilação — `static`,
-`nonnull` (grafias `@static`/`@NonNull`) e `@dataentity`. Todo outro decorador
+declaração a um **decorador**. Um é resolvido na compilação — `@dataentity`
+(`static` e `nonnull` são modificadores colados, não decoradores desde
+2026-12-09). Todo outro decorador
 é uma expressão sua, com um protocolo só:
 
 - **Com parênteses é chamada** (`@app.route("/x")`, `@log()`); **sem

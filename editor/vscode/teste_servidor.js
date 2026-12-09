@@ -921,8 +921,8 @@ async function main() {
    *
    * Medido antes: variável nova do `if`/laço continuava "não definida" depois
    * do bloco; `prev` lido antes da atribuição idem; `__name__`, módulo na
-   * linha do `from`/`import`, decoradores do motor (`@dataentity`,
-   * `@NonNull`), campo/model/enum/método na própria declaração e `Quebrou`
+   * linha do `from`/`import`, o decorador do motor (`@dataentity`),
+   * campo/model/enum/método na própria declaração e `Quebrou`
    * caíam no genérico. Cada caso abaixo é um desses hovers. */
   {
     const ponto = (src, trecho, n) => {
@@ -1023,12 +1023,12 @@ async function main() {
                 + '    funct falar(self) {\n        return self.nome\n    }\n}\n'
                 + 'enum Cor {\n    RED = 1\n}\n'
                 + 'model Rota() {\n    email: str(length=60)\n}\n'
-                + '@NonNull\nfunct limpa(str x) {\n}\n';
+                + 'nonnull funct limpa(str x) {\n}\n';
       const m = await conversa(SRC, [
         hovDe(52, SRC, '@dataentity', 0, 1), hovDe(53, SRC, 'str nome', 0, 4),
         hovDe(54, SRC, 'n = 1'), hovDe(55, SRC, 'falar'),
         hovDe(56, SRC, 'RED'), hovDe(57, SRC, 'email'),
-        hovDe(58, SRC, '@NonNull', 0, 1), hovDe(59, SRC, 'static'),
+        hovDe(58, SRC, 'limpa'), hovDe(59, SRC, 'static'),
       ]);
       const t52 = valor(m, 52), t53 = valor(m, 53), t54 = valor(m, 54), t55 = valor(m, 55);
       const t56 = valor(m, 56), t57 = valor(m, 57), t58 = valor(m, 58), t59 = valor(m, 59);
@@ -1038,7 +1038,8 @@ async function main() {
       conf('nome do método na declaração mostra a assinatura', t55.includes('funct falar(self)') && t55.includes('método'), t55);
       conf('membro do enum na declaração mostra o valor', t56.includes('int RED = 1') && t56.includes('enum'), t56);
       conf('campo do model na declaração mostra os parâmetros', t57.includes('str email(length=60)') && t57.includes('model'), t57);
-      conf('`@NonNull` é a grafia antiga de `nonnull`', t58.includes('@NonNull') && t58.includes('nonnull'), t58);
+      conf('`nonnull funct` na declaração mostra a assinatura (o `@NonNull` saiu)',
+           t58.includes('limpa') && !proibido(t58), t58);
       conf('`static` de campo tem a seção da linguagem', t59.includes('static') && !proibido(t59), t59);
     }
     {
@@ -1181,9 +1182,7 @@ async function main() {
       ["`static funct` numa Entity: o completion de `Tipo.` diz que e static",
        ['Entity Mat {', '    static funct soma(a, b) {', '        return a + b', '    }', '}', 'Mat.'],
        5, undefined, ['soma'], []],
-      ["`@static` (o decorador) marca o metodo igual ao modificador colado",
-       ['Entity Mat {', '    @static', '    funct soma(a, b) {', '        return a + b', '    }', '}', 'Mat.'],
-       6, undefined, ['soma'], []],
+
       ["`funct` do arquivo aparece no completion sem receptor",
        ['funct minha(a) {', '    return a', '}', 'm'], 3, undefined, ['minha'], []],
       ['`self.` dentro de `if`, campo `private str nome` do corpo e metodo HERDADO',
