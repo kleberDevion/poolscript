@@ -520,8 +520,9 @@ Os dois valem só para a funct em que estão escritos — uma funct declarada
 `static` e `nonnull` **não são palavras reservadas**: valem por posição, só na
 cabeça da declaração. `static = 1` continua sendo uma variável comum.
 
-> As grafias antigas `@static` e `@NonNull`, em linha própria acima da
-> declaração, continuam funcionando — seção [14](14-decoradores.md).
+> As grafias antigas `@static` e `@NonNull` **saíram** (2026-12-09): usá-las
+> como decorador dá `NameError`. A forma colada acima é a única — seção
+> [14](14-decoradores.md).
 
 ### 6.4.2. Ordem dos modificadores é livre
 

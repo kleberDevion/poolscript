@@ -87,7 +87,7 @@ const Caso CASOS_ERROS[] = {
   "post(C().m(1, c=2))\n",
   "", "TypeError: m() got an unexpected keyword argument 'c'", 2 },
 
-/* ── @static: sem ele, não dá pra chamar na classe ── */
+/* ── sem `static`, não dá pra chamar na classe ── */
 { "método normal chamado na classe",
   "class C {\n"
   "    funct m(self, a) {\n"
@@ -133,19 +133,17 @@ const Caso CASOS_ERROS[] = {
   "}\n"
   "post(C().autor)\n",
   "", "AttributeError: 'C' object has no attribute 'autor'. Did you mean: 'author'?", 2 },
-{ "@static com self na assinatura",
+{ "static com self na assinatura",
   "class C {\n"
-  "    @static\n"
-  "    funct m(self, a, b=10) {\n"
+  "    static funct m(self, a, b=10) {\n"
   "        return a + b\n"
   "    }\n"
   "}\n"
   "post(C.m(5))\n",
   "15", NULL, 0 },
-{ "@static sem self",
+{ "static sem self",
   "class C {\n"
-  "    @static\n"
-  "    funct m(a) {\n"
+  "    static funct m(a) {\n"
   "        return a\n"
   "    }\n"
   "}\n"
@@ -291,11 +289,10 @@ const Caso CASOS_ERROS[] = {
   "}\n",
   "pegou attr", NULL, 0 },
 
-/* ── nonnull (e o decorador @NonNull, a grafia antiga) ── */
-{ "@NonNull dentro de Entity",
+/* ── nonnull (`nonnull funct`, a única forma desde 2026-12-09) ── */
+{ "nonnull dentro de Entity recusa Null",
   "class C {\n"
-  "    @NonNull\n"
-  "    funct f(self, a) {\n"
+  "    nonnull funct f(self, a) {\n"
   "        return a\n"
   "    }\n"
   "}\n"
@@ -309,10 +306,9 @@ const Caso CASOS_ERROS[] = {
   "}\n"
   "post(C().f(Null))\n",
   "", "nonnull: parametro 'a' em 'f' nao pode ser Null", 1 },
-{ "@NonNull com valor válido passa",
+{ "nonnull com valor válido passa",
   "class C {\n"
-  "    @NonNull\n"
-  "    funct f(self, a) {\n"
+  "    nonnull funct f(self, a) {\n"
   "        return a\n"
   "    }\n"
   "}\n"

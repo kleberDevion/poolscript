@@ -417,7 +417,7 @@ list funct topo(dict g, dict e) {
                "        return self.saldo", "    }", "}"])
     g["conta"] = co
     str sa = novo(g, "saudar")
-    addEnd(r, ["@NonNull", "str funct " + sa + "(str nome) {", "    return \"olá, \" + nome", "}"])
+    addEnd(r, ["nonnull str funct " + sa + "(str nome) {", "    return \"olá, \" + nome", "}"])
     g["saudar"] = sa
     str rg = novo(g, "registra")
     addEnd(r, ["funct " + rg + "(str rotulo) {", "    return funct(f) {", "        return f", "    }", "}"])

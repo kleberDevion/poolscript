@@ -178,9 +178,9 @@ F("private lido de dentro", [
   'Entity Q:\n    s: int\n    funct ve(self):\n        return self.s\npost(Q(9).ve())',
   'funct ve(s):\n    return s\npost(ve(9))'])
 
-# ── @static x funct solta ──────────────────────────────────────────────────
+# ── static x funct solta ───────────────────────────────────────────────────
 F("static", [
-  'Entity K:\n    @static\n    funct f(self, n):\n        return n + 1\npost(K.f(4))',
+  'Entity K:\n    static funct f(self, n):\n        return n + 1\npost(K.f(4))',
   'funct f(n):\n    return n + 1\npost(f(4))'])
 
 # ── unpacking x índice ──────────────────────────────────────────────────────

@@ -971,8 +971,7 @@ const Caso CASOS_EQUIVALENCIA[] = {
   "9", NULL, 0 },
 { "equiv: static [1/2]",
   "Entity K {\n"
-  "    @static\n"
-  "    funct f(self, n) {\n"
+  "    static funct f(self, n) {\n"
   "        return n + 1\n"
   "    }\n"
   "}\n"

@@ -1024,7 +1024,7 @@ typedef struct {
                             * é da tabela `VM.arquivos`, compartilhado */
     int       eh_gerador;  /* chamar cria gerador em vez de empilhar frame */
     int       eh_async;    /* `async funct` — chamar cria fibra+future */
-    int       eh_static;   /* `@static` — chamável na Entity sem instância */
+    int       eh_static;   /* `static funct` — chamável na Entity sem instância */
     int       eh_nonnull;  /* `nonnull funct` (o buraco de alinhamento antes de `upvals`) */
     /* Variáveis de fora capturadas (closure). NULL na quase totalidade dos
      * protos: só funct DECLARADA DENTRO de outra tem. */

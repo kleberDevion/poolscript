@@ -450,10 +450,7 @@ typedef struct {
     int32_t     cap_classes;
     int32_t     cap_models;
     int32_t     cap_enums;
-    /* `@NonNull` visto, esperando a funct que ele decora. */
-    int         pendente_nonnull;
-    /* `@static` visto, esperando a funct que ele decora — vira Proto.eh_static */
-    int         pendente_static;
+
     /* profundidade de decorador EMPILHADO em compilação: cada nível guarda o
      * próprio decorador num temporário distinto (`$reg0`, `$reg1`…), senão
      * o de dentro sobrescrevia o de fora antes de ele ser usado */
@@ -503,8 +500,8 @@ typedef struct {
      * pergunta a mesma coisa à cadeia. NULL fora de classe. */
     struct CorpoClasse *corpo;
     /* A próxima funct compilada é método da classe de `corpo` (consumido no
-     * `compila_funct_em`, como o `pendente_static`): o `self` dela é dessa
-     * classe. Funct aninhada no método não é método. */
+     * `compila_funct_em`): o `self` dela é dessa classe. Funct aninhada no
+     * método não é método. */
     int pendente_metodo;
     /* Linha do fonte do nó sendo compilado agora — o `emite()` grava por
      * instrução, pra o erro de runtime dizer ONDE aconteceu. */
@@ -3719,7 +3716,9 @@ static int tp_metodo_decorado(C *c, const char *classe, PSNode *met)
         PSNode *ant = d->lista.itens[i - 1];
         if (ant->kind != N_DECORATOR_STMT || !ant->a) return 0;
         const char *dn = ant->a->lista.n == 1 ? ant->a->lista.itens[0]->texto : NULL;
-        return !(dn && (!strcmp(dn, "static") || !strcmp(dn, "NonNull") || !strcmp(dn, "dataentity")));
+        /* O único embutido é `dataentity` (`@static`/`@NonNull` saíram em
+         * 2026-12-09): qualquer outro decorador é o protocolo geral. */
+        return !(dn && !strcmp(dn, "dataentity"));
     }
     return 0;
 }
@@ -4850,20 +4849,12 @@ static void tp_emite_escrita(C *c, Unidade *u, const char *nome, SimInfo *s, int
     tp_emite_confere(c, u, rot, s->tipo, s->estado == 2);
 }
 
-/* O método é `static` (modificador colado ou `@static` na entrada de cima)? */
+/* O método é `static`? Só o modificador colado (`static funct m()`) — o
+ * decorador `@static` saiu em 2026-12-09. */
 static int tp_metodo_estatico(C *c, const char *classe, PSNode *met)
 {
-    if (met->is_static) return 1;
-    PSNode *d = tp_tipo_arq(c, classe);
-    if (!d || d->kind != N_ENTITY_DECL) return 0;
-    for (int32_t i = 1; i < d->lista.n; i++) {
-        if (!mesmo_no(d->lista.itens[i], met)) continue;
-        PSNode *ant = d->lista.itens[i - 1];
-        const char *dn = (ant->kind == N_DECORATOR_STMT && ant->a && ant->a->lista.n == 1)
-                       ? ant->a->lista.itens[0]->texto : NULL;
-        return dn && !strcmp(dn, "static");
-    }
-    return 0;
+    (void)c; (void)classe;
+    return met && met->is_static;
 }
 
 /* Método sem `self`: o erro é da DECLARAÇÃO e sai ali, antes de rodar.
@@ -4907,24 +4898,16 @@ static void tp_prepoe_self(C *c, PSNode *m)
 /* Corre os métodos de UMA classe/Entity. Idempotente (`self_faltava`): a
  * pré-passada chama pras classes do arquivo, antes de qualquer chamada ser
  * conferida; a compilação da classe chama de novo, pelas que a pré-passada
- * não vê (classe dentro de funct). O `@static` é a entrada anterior da lista,
- * como na compilação da classe. */
+ * não vê (classe dentro de funct). */
 static void tp_self_dos_metodos(C *c, PSNode *cls)
 {
     if (!cls || cls->kind != N_ENTITY_DECL) return;
-    int estatico = 0;
     for (int32_t i = 0; i < cls->lista.n && !CFALHOU(c); i++) {
         PSNode *m = cls->lista.itens[i];
         if (!m) continue;
-        if (m->kind == N_DECORATOR_STMT) {
-            PSNode *dec = m->a;
-            const char *dn = (dec && dec->lista.n == 1) ? dec->lista.itens[0]->texto : NULL;
-            if (dn && !strcmp(dn, "static")) estatico = 1;
-            continue;
-        }
+        if (m->kind == N_DECORATOR_STMT) continue;
         if (m->kind != N_FUNCT_DECL) continue;
-        int meu = estatico || m->is_static;
-        estatico = 0;
+        int meu = m->is_static;
         if (meu || m->self_faltava) continue;
         PSNode *p0 = m->lista.n > 0 ? m->lista.itens[0] : NULL;
         if (p0 && p0->i2 == 1) continue;                               /* `*args`: 7.2 */
@@ -5154,7 +5137,7 @@ static int tp_decorador_geral_antes(PSNode *cls, int32_t i)
     PSNode *ant = cls->lista.itens[i - 1];
     if (!ant || ant->kind != N_DECORATOR_STMT || !ant->a) return 0;
     const char *dn = ant->a->lista.n == 1 ? ant->a->lista.itens[0]->texto : NULL;
-    return !(dn && (!strcmp(dn, "static") || !strcmp(dn, "NonNull") || !strcmp(dn, "dataentity")));
+    return !(dn && !strcmp(dn, "dataentity"));
 }
 
 /* CONS_ESCRITO: `*no` é o `__init__`; CONS_GERADO: `*no` é a classe dona dos
@@ -7740,17 +7723,21 @@ static void stmt_no_corpo(C *c, Unidade *u, PSNode *n)
         }
 
         case N_DECORATOR_STMT: {
-            /* Três decoradores são resolvidos em COMPILAÇÃO (`static`,
-             * `NonNull`, `dataentity`): mudam como a funct é gerada. Todo
-             * OUTRO decorador é o protocolo geral, em runtime (OP_DECORA):
-             * `@obj.metodo(args)`, `@log`, `@log()` — inclusive nome que não
-             * existe, que dá NameError na linha do `@` em vez de sumir calado
-             * com a funct embaixo (era o que acontecia). */
+            /* UM decorador é resolvido em COMPILAÇÃO (`dataentity`): muda como
+             * a funct é gerada. Todo OUTRO decorador é o protocolo geral, em
+             * runtime (OP_DECORA): `@obj.metodo(args)`, `@log`, `@log()` —
+             * inclusive nome que não existe, que dá NameError na linha do `@`
+             * em vez de sumir calado com a funct embaixo (era o que
+             * acontecia).
+             *
+             * `@static` e `@NonNull` SAÍRAM (decisão dele, 2026-12-09): a
+             * forma colada é a única — `static funct m()` e
+             * `nonnull funct f(v)`. Eles agora caem no protocolo geral, e
+             * como não há objeto com esse nome, dão NameError na linha do `@`,
+             * que é o recado certo para quem escreveu a versão antiga. */
             PSNode *dec = n->a;
             const char *nome = (dec && dec->lista.n == 1) ? dec->lista.itens[0]->texto : NULL;
-            int embutido = nome && (strcmp(nome, "dataentity") == 0
-                                    || strcmp(nome, "static") == 0
-                                    || strcmp(nome, "NonNull") == 0);
+            int embutido = nome && (strcmp(nome, "dataentity") == 0);
             /* `@app.route(...)`, `@app.get(...)`, `@app.post(...)`: o corpo da
              * funct decorada é HANDLER de rota, e é o único lugar onde o
              * `request` existe (motor-6). O nome do decorador é o caminho
@@ -7854,22 +7841,10 @@ static void stmt_no_corpo(C *c, Unidade *u, PSNode *n)
                 }
                 return;
             }
+            /* O decorador fica em `$dmval`; a funct decorada é o `n->b`. Não
+             * há mais decorador que mude a compilação aqui — `@static` e
+             * `@NonNull` tomaram NameError quando o decorador foi avaliado. */
             if (!n->b) return;
-            if (nome && strcmp(nome, "static") == 0) {
-                /* Marca a funct decorada como estática (chamável na Entity
-                 * sem instância). Fora de Entity, a marca é inofensiva: só
-                 * vale na resolução de `Classe.metodo`. */
-                c->pendente_static = 1;
-                stmts_de(c, u, n->b);
-                c->pendente_static = 0;
-                return;
-            }
-            if (nome && strcmp(nome, "NonNull") == 0) {
-                c->pendente_nonnull = 1;
-                stmts_de(c, u, n->b);
-                c->pendente_nonnull = 0;
-                return;
-            }
             return;
         }
 
@@ -8084,10 +8059,10 @@ static void stmt_no_corpo(C *c, Unidade *u, PSNode *n)
             c->corpo = &corpo_aqui;
             tp_self_dos_metodos(c, n);   /* classe que a pré-passada não viu (aninhada) */
             /* Dentro de Entity o decorador é uma entrada SEPARADA do corpo
-             * (dec_sem_captura no parser): ele não embrulha a funct. Então o
-             * `@static` visto aqui vale pra PRÓXIMA funct da lista — é assim
-             * que a marca chega no Proto (Proto.eh_static). */
-            int static_pendente = 0, nonnull_pendente = 0;
+             * (dec_sem_captura no parser): ele não embrulha a funct, e o
+             * decorador vale pra PRÓXIMA funct da lista. `@static` e
+             * `@NonNull` saíram (2026-12-09): quem quiser a marca escreve
+             * `static funct`/`nonnull funct`, que chega no Proto direto. */
             /* Decorador GERAL (`@mapp.post("/x")`) em cima de um método: era
              * DESCARTADO aqui — o `continue` abaixo pulava o nó, o método
              * compilava sem registro nenhum e a rota nunca existia, calada.
@@ -8103,15 +8078,10 @@ static void stmt_no_corpo(C *c, Unidade *u, PSNode *n)
                 if (m->kind == N_DECORATOR_STMT) {
                     PSNode *dec = m->a;
                     const char *dn = (dec && dec->lista.n == 1) ? dec->lista.itens[0]->texto : NULL;
-                    if (dn && strcmp(dn, "static") == 0) static_pendente = 1;
-                    /* `@NonNull` dentro de Entity era DESCARTADO junto com o
-                     * nó do decorador: o método rodava sem checagem nenhuma
-                     * enquanto o interpretador recusava o Null. */
-                    if (dn && strcmp(dn, "NonNull") == 0) nonnull_pendente = 1;
-                    /* todo decorador que não é um dos três embutidos vai pro
-                     * protocolo geral — `@log` num método era ignorado calado */
-                    int emb = dn && (strcmp(dn, "static") == 0 || strcmp(dn, "NonNull") == 0
-                                     || strcmp(dn, "dataentity") == 0);
+                    /* todo decorador que não é o `dataentity` (o único
+                     * embutido que sobrou) vai pro protocolo geral — `@log`
+                     * num método era ignorado calado */
+                    int emb = dn && strcmp(dn, "dataentity") == 0;
                     if (dec && !emb) {
                         if (ndec_pend >= 8) { cerro(c, "limite do compilador: 8 decoradores num metodo", m); goto fim_classe; }
                         dec_pend[ndec_pend++] = dec;
@@ -8135,19 +8105,13 @@ static void stmt_no_corpo(C *c, Unidade *u, PSNode *n)
                     npares++;
                 }
                 ndec_pend = 0;
-                c->pendente_static = static_pendente;
-                c->pendente_nonnull = nonnull_pendente;
                 c->pendente_metodo = 1;
                 /* O pai é a unidade onde a classe foi declarada: na funct, o
                  * método é closure dela (escopo léxico, doc 4.6) e alcança o
                  * que ela declara, a própria classe inclusive. No topo do
                  * arquivo não muda nada: unidade de módulo não é pai. */
                 int32_t pi = compila_funct(c, m, u);
-                c->pendente_static = 0;
-                c->pendente_nonnull = 0;
                 c->pendente_metodo = 0;
-                static_pendente = 0;
-                nonnull_pendente = 0;
                 if (CFALHOU(c)) goto fim_classe;
                 def = &c->out->classes[ci];               /* realloc pode ter mexido */
                 def->met_nomes[def->nmetodos] = strdup(m->texto ? m->texto : "?");
@@ -9139,19 +9103,15 @@ static int32_t compila_funct_em(C *c, PSNode *n, Unidade *pai)
     if (idx < 0) return -1;
 
     /* Modificadores COLADOS na cabeça (`static funct m()`, `nonnull funct f()`)
-     * valem exatamente o que os decoradores antigos `@static` e `@NonNull`, que
-     * chegam aqui pelas pendências. Um OU: escrever os dois não é erro.
-     *
-     * E as pendências são CONSUMIDAS aqui: valem para ESTA funct, não para as
-     * declaradas dentro do corpo dela. `static` vazava — uma funct aninhada
-     * herdava a marca, e se o primeiro parâmetro dela se chamasse `self` ele
-     * era descartado: `inner() takes 0 positional arguments but 1 was given`,
-     * sem nenhuma relação visível com o `static` de fora. */
-    int meu_static  = c->pendente_static  || n->is_static;
-    int meu_nonnull = c->pendente_nonnull || n->is_nonnull;
+     * são a ÚNICA forma desde 2026-12-09, quando `@static` e `@NonNull`
+     * saíram. `pendente_metodo` continua: ele diz se a funct é método, e é
+     * consumido aqui para não vazar para as functs declaradas no corpo dela
+     * (uma funct aninhada herdava a marca e, com o primeiro parâmetro chamado
+     * `self`, tinha o `self` descartado: `inner() takes 0 positional arguments
+     * but 1 was given`). */
+    int meu_static  = n->is_static;
+    int meu_nonnull = n->is_nonnull;
     int eh_metodo   = c->pendente_metodo;
-    c->pendente_static  = 0;
-    c->pendente_nonnull = 0;
     c->pendente_metodo  = 0;
 
     /* `static funct f(self)` FORA de Entity: não existe instância nunca, o
@@ -9442,10 +9402,12 @@ static SimInfo *tp_topo_poe(C *c, const char *nome)
     return &c->topo[c->ntopo++].s;
 }
 
+/* `dataentity` é o único decorador resolvido em compilação desde 2026-12-09
+ * (`@static` e `@NonNull` saíram). */
 static int tp_decorador_embutido(PSNode *dec)
 {
     const char *dn = (dec && dec->lista.n == 1) ? dec->lista.itens[0]->texto : NULL;
-    return dn && (!strcmp(dn, "static") || !strcmp(dn, "NonNull") || !strcmp(dn, "dataentity"));
+    return dn && !strcmp(dn, "dataentity");
 }
 
 static void tp_pre_stmt(C *c, Unidade *mod, PSNode *s, int decorado)

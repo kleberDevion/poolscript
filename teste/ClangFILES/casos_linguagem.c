@@ -1018,12 +1018,11 @@ const Caso CASOS_LINGUAGEM[] = {
   "funct f(a) { return a }\n"
   "post(f(1, 2))\n",
   "", "takes 1 positional argument but 2 were given", -1 },
-{ "metodo, @static, padrao, *args e nomeado seguem funcionando",
+{ "metodo, static, padrao, *args e nomeado seguem funcionando",
   "Entity P {\n"
   "    funct __init__(self, n) { self.n = n }\n"
   "    funct mais(self, k) { return self.n + k }\n"
-  "    @static\n"
-  "    funct dobro(x) { return x * 2 }\n"
+  "    static funct dobro(x) { return x * 2 }\n"
   "}\n"
   "funct d(a, b = 2) { return a + b }\n"
   "funct v(*args) { return len(args) }\n"
@@ -2375,10 +2374,25 @@ const Caso CASOS_LINGUAGEM[] = {
   "post(Zero().m())\n"
   "Zero(1, 2, 3)\n",
   "", "TypeError: Zero() takes no arguments (3 given)", 2 },
-{ "@static chamado pela instancia: a mensagem diz pra chamar pela Entity",
+/* Os decoradores `@static` e `@NonNull` saíram (decisão dele, 2026-12-09).
+ * Eles não são objeto nenhum, então caem no protocolo geral e dão NameError
+ * na linha do `@` — o recado certo para quem veio da grafia antiga, em vez de
+tomar a funct em silêncio (que era o defeito original do `@static`). */
+{ "decorador `@static` saiu: NameError na linha do @",
+  "@static\nfunct f(a) { return a }\npost(f(1))\n",
+  "", "NameError: name 'static' is not defined", 2 },
+{ "decorador `@NonNull` saiu: NameError na linha do @",
+  "@NonNull\nfunct f(v) { return v }\npost(f(1))\n",
+  "", "NameError: name 'NonNull' is not defined", 2 },
+{ "`static` e `nonnull` colados continuam a unica forma e valem",
+  "Entity M {\n    static funct s(a) { return a }\n    nonnull funct n(self, v) { return v }\n}\n"
+  "post(M.s(1), M().n(2))\n", "1 2", NULL, 0 },
+{ "(`@static` e `@NonNull` também não valem dentro de Entity)",
+  "Entity M {\n    @static\n    funct s(a) { return a }\n}\n",
+  "", "NameError: name 'static' is not defined", 2 },
+{ "static chamado pela instancia: a mensagem diz pra chamar pela Entity",
   "Entity Mat {\n"
-  "    @static\n"
-  "    funct soma(a, b) {\n"
+  "    static funct soma(a, b) {\n"
   "        return a + b\n"
   "    }\n"
   "}\n"
@@ -2504,8 +2518,9 @@ const Caso CASOS_LINGUAGEM[] = {
   "import sys\npost(type(sys))\n", "module", NULL, 0 },
 /* ── `funct` e os modificadores COLADOS (`static funct`), 2026-09-06 ────────
  * A funcao passou a se chamar `funct`; `funct`/`funct` continuam valendo,
- * sao a mesma declaracao. `@static` e `@NonNull` viraram modificadores colados
- * na cabeca (`static funct m()`), e os decoradores antigos seguem funcionando.
+ * sao a mesma declaracao. `static` e `nonnull` sao modificadores COLADOS na
+ * cabeca (`static funct m()`), e sao a UNICA forma: os decoradores `@static` e
+ * `@NonNull` sairam (decisao dele, 2026-12-09).
  * A ordem dos modificadores e do usuario: a matriz inteira entra aqui, porque
  * cada ponto do parser que conhecia a cabeca tinha a sua copia a mao — e a que
  * esquecia um modificador deixava a declaracao virar statement solto, calada. */
@@ -2698,12 +2713,12 @@ const Caso CASOS_LINGUAGEM[] = {
   "", "faltou 'funct' antes de 'h': int async reaction funct h(...)", 2 },
 { "`action` como NOME comum continua valendo (nao e mais reservada)",
   "action = 5\nreaction = 2\npost(action + reaction)\n", "7", NULL, 0 },
-{ "@static continua valendo junto com o modificador colado",
-  "Entity M {\n    @static\n    funct velha(a) {\n        return a\n    }\n"
+{ "dois métodos static na mesma Entity valem",
+  "Entity M {\n    static funct velha(a) {\n        return a\n    }\n"
   "    static funct nova(a) {\n        return a\n    }\n}\n"
   "post(M.velha(1), M.nova(2))\n", "1 2", NULL, 0 },
-{ "@NonNull continua valendo",
-  "@NonNull\nfunct f(v) {\n    return v\n}\nf(Null)\n",
+{ "nonnull continua valendo (decorador @NonNull saiu em 2026-12-09)",
+  "nonnull funct f(v) {\n    return v\n}\nf(Null)\n",
   "", "nonnull: parametro 'v' em 'f' nao pode ser Null", 1 },
 { "funct dentro de decorador de rota (a cabeca com decorador conhece funct)",
   "import jinker\nfrom jinker import Jinker\n"
@@ -2718,7 +2733,7 @@ const Caso CASOS_LINGUAGEM[] = {
  * primeiro parametro dela se chamasse `self`, ele era descartado, com um
  * "takes 0 positional arguments" sem relacao visivel com o `static` de fora. */
 { "static nao vaza pra funct aninhada (decorador)",
-  "@static\nfunct outer(a) {\n    funct inner(self) {\n        return self\n    }\n"
+  "static funct outer(a) {\n    funct inner(self) {\n        return self\n    }\n"
   "    return inner(a)\n}\npost(outer(7))\n", "7", NULL, 0 },
 { "static nao vaza pra funct aninhada (modificador colado)",
   "static funct outer(a) {\n    funct inner(self) {\n        return self\n    }\n"
@@ -3463,7 +3478,7 @@ const Caso CASOS_LINGUAGEM[] = {
   "P p = P(\"Ana\")\npost(p.diz(\"ola \"))\np.diz(9)\n",
   "", "AttributedValueError: parâmetro saud de diz() esperava str, recebeu int", 2 },
 { "o tipo vale no metodo static chamado na Entity",
-  "Entity P {\n  str nome\n  @static\n  public static funct cria(str nome) { return P(nome) }\n}\n"
+  "Entity P {\n  str nome\n  public static funct cria(str nome) { return P(nome) }\n}\n"
   "post(P.cria(\"Ana\").nome)\nP.cria(1)\n",
   "", "AttributedValueError: parâmetro nome de cria() esperava str, recebeu int", 2 },
 { "o tipo vale na lambda",
@@ -3773,7 +3788,7 @@ const Caso CASOS_LINGUAGEM[] = {
  * de clausula, o segundo tipo da cabeca), e "dois comandos" so quando sao
  * mesmo dois. */
 { "decorador e metodo na mesma linha dentro da classe sao uma declaracao",
-  "class A {\n    @static funct s() { post(\"s\") }\n}\nA.s()\n", "s", NULL, 0 },
+  "class A {\n    static funct s() { post(\"s\") }\n}\nA.s()\n", "s", NULL, 0 },
 { "decorador com argumento e cabeca inteira na mesma linha, na classe",
   "Object funct marca(str n) {\n    return funct(Object f) { return f }\n}\n"
   "class A {\n    @marca(\"x\") public static str funct h(str d) { return d }\n}\npost(A.h(\"ok\"))\n", "ok", NULL, 0 },
@@ -4006,7 +4021,7 @@ const Caso CASOS_LINGUAGEM[] = {
   "class A {\n    Null funct __init__(self) {\n        self.total = 1\n    }\n    Null funct ver(self) {\n        post(total)\n    }\n}\nA().ver()\n",
   "", "NameError: name 'total' is not defined. Did you mean: 'self.total'?", 2 },
 { "metodo static nao tem self: o campo de instancia sai sem dica",
-  "class A {\n    int base_v = 1\n    @static\n    Null funct s() {\n        post(base_v)\n    }\n}\nA.s()\n",
+  "class A {\n    int base_v = 1\n    static Null funct s() {\n        post(base_v)\n    }\n}\nA.s()\n",
   "", "NameError: name 'base_v' is not defined\n", 2 },
 { "dica nao troca metade das letras: valor nao vira False",
   "post(valor)\n", "", "NameError: name 'valor' is not defined\n", 2 },
@@ -4509,8 +4524,8 @@ const Caso CASOS_LINGUAGEM[] = {
 { "metodo com default: argumentos demais diz o intervalo",
   "Entity C {\n    funct soma(self, a, b = 2) {\n        return a + b\n    }\n}\nc = C()\nc.soma(1, 2, 3)\n",
   "", "TypeError: soma() takes from 2 to 3 positional arguments but 4 were given", 2 },
-{ "@static com default: argumentos demais diz o intervalo sem contar self",
-  "Entity C {\n    @static\n    funct soma(a, b = 2) {\n        return a + b\n    }\n}\nC.soma(1, 2, 3)\n",
+{ "static com default: argumentos demais diz o intervalo sem contar self",
+  "Entity C {\n    static funct soma(a, b = 2) {\n        return a + b\n    }\n}\nC.soma(1, 2, 3)\n",
   "", "TypeError: soma() takes from 1 to 2 positional arguments but 3 were given", 2 },
 { "funct sem default segue com a frase simples",
   "funct f(a) {\n    return a\n}\npost(f(1, 2))\n",
@@ -4901,10 +4916,10 @@ const Caso CASOS_LINGUAGEM[] = {
   "opts = {\"auth\": \"none\"}\n@app.route(\"/y\", **opts)\nfunct g() {\n    return \"g\"\n}\n"
   "post(app.opcoes[\"/y\"], app.rotas[\"/y\"]())\n",
   "{'auth': 'jwt', 'methods': ['GET']} {'auth': 'jwt', 'methods': ['GET']}\n{'auth': 'none'} g", NULL, 0 },
-{ "variadico: lambda, metodo, @static e gerador com *args",
+{ "variadico: lambda, metodo, static e gerador com *args",
   "g = funct(*args) {\n    return args\n}\npost(g(1, 2))\n"
   "Entity C {\n    funct m(self, *args, **kwarg) {\n        return [args, kwarg]\n    }\n"
-  "    @static\n    funct s(*args) {\n        return args\n    }\n}\npost(C().m(1, k=2), C.s(3, 4))\n"
+  "    static funct s(*args) {\n        return args\n    }\n}\npost(C().m(1, k=2), C.s(3, 4))\n"
   "funct ger(*args) {\n    for each a in args {\n        yield a * 10\n    }\n}\npost(list(ger(1, 2)))\npost(list(ger(*[3])))\n",
   "(1, 2)\n[(1,), {'k': 2}] (3, 4)\n[10, 20]\n[30]", NULL, 0 },
 /* Furo vizinho, medido: a funct que um decorador devolve captura o argumento
@@ -4949,7 +4964,7 @@ const Caso CASOS_LINGUAGEM[] = {
 { "async: closure async chamada por nome mantem as celulas",
   "funct externa(v) {\n    async funct interna(a) {\n        return [a, v]\n    }\n    return interna\n}\nf = externa(10)\npost(await f(a=1))\n",
   "[1, 10]", NULL, 0 },
-/* só a funct solta e a @static viravam fibra; o método rodava inline */
+/* só a funct solta e a static viravam fibra; o método rodava inline */
 { "variadico: async como metodo de instancia devolve future nos 4 caminhos de chamada",
   "Entity C {\n    async funct m(self, a) {\n        return a\n    }\n}\nc = C()\nf = c.m\n"
   "post(type(c.m(1)), type(c.m(*[1])), type(c.m(a=1)), type(f(1)))\n",
@@ -4957,8 +4972,8 @@ const Caso CASOS_LINGUAGEM[] = {
 { "async: metodo async como callback do C (map) devolve os futures",
   "Entity C {\n    async funct m(self, a) {\n        return a\n    }\n}\nc = C()\npost(await map([1, 2], c.m))\n",
   "[1, 2]", NULL, 0 },
-{ "async: @static async chamada pela Entity",
-  "Entity C {\n    @static\n    async funct s(self, a) {\n        return a\n    }\n}\npost(await C.s(3))\n",
+{ "async: static async chamada pela Entity",
+  "Entity C {\n    static async funct s(self, a) {\n        return a\n    }\n}\npost(await C.s(3))\n",
   "3", NULL, 0 },
 /* a fibra guardava 32 argumentos crus; passar disso era TypeError */
 { "async: *args com 40 argumentos (a fibra nao tem teto de 32)",
@@ -5023,15 +5038,15 @@ const Caso CASOS_LINGUAGEM[] = {
 { "instancia: base() entrega o self ao __init__(*args) do pai sem self",
   "Entity A {\n    funct __init__(*a) {\n        post(len(a), type(a[0]))\n    }\n}\nEntity B(A) {\n    funct __init__(self) {\n        base().__init__(1, 2)\n    }\n}\nB()\n",
   "3 B", NULL, 0 },
-/* @static: o callback do C e o decorador contavam o buraco do self na frase */
-{ "variadico: callback do C esconde o buraco do @static na frase de aridade, como o OP_CALL",
-  "Entity C {\n    @static\n    funct s(self) {\n        return 1\n    }\n}\npost(map([7], C.s))\n",
+/* static: o callback do C e o decorador contavam o buraco do self na frase */
+{ "variadico: callback do C esconde o buraco do static na frase de aridade, como o OP_CALL",
+  "Entity C {\n    static funct s(self) {\n        return 1\n    }\n}\npost(map([7], C.s))\n",
   "", "TypeError: s() takes 0 positional arguments but 1 was given", 1 },
-{ "variadico: decorador esconde o buraco do @static na frase de aridade, como o OP_CALL",
-  "Entity C {\n    @static\n    funct s(self) {\n        return 1\n    }\n}\n@C.s\nfunct h() {\n    return 1\n}\n",
+{ "variadico: decorador esconde o buraco do static na frase de aridade, como o OP_CALL",
+  "Entity C {\n    static funct s(self) {\n        return 1\n    }\n}\n@C.s\nfunct h() {\n    return 1\n}\n",
   "", "TypeError: s() takes 0 positional arguments but 1 was given", 1 },
-{ "static: funct @static ligada solta como callback esconde o buraco do self",
-  "Entity C {\n    @static\n    funct s(self) {\n        return 1\n    }\n}\nf = C.s\npost(map([7], f))\n",
+{ "static: funct static ligada solta como callback esconde o buraco do self",
+  "Entity C {\n    static funct s(self) {\n        return 1\n    }\n}\nf = C.s\npost(map([7], f))\n",
   "", "TypeError: s() takes 0 positional arguments but 1 was given", 1 },
 /* nonnull: o buraco UNSET do self era acusado como parâmetro Null */
 { "variadico: nonnull + static com self nao acusa o buraco do self como Null",

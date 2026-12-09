@@ -13,6 +13,6 @@
 #ifndef PS_VERSAO_H
 #define PS_VERSAO_H
 
-#define PS_VERSAO "20.0.53"
+#define PS_VERSAO "20.0.54"
 
 #endif /* PS_VERSAO_H */

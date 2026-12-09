@@ -5,16 +5,17 @@ Um **decorador** é um marcador `@nome` escrito na linha **antes** de uma
 Jinga tem o `@dataentity` embutido e uma forma geral `@objeto.metodo(...)`
 usada por bibliotecas para registrar handlers.
 
-Dois marcadores que eram decoradores viraram **modificadores colados** na
-declaração: `static` e `nonnull`. As grafias `@static` e `@NonNull`, em linha
-própria, continuam funcionando — as duas primeiras seções cobrem as duas
-formas.
+Dois marcadores que **eram** decoradores viraram **modificadores colados** na
+declaração: `static` e `nonnull`. As grafias antigas `@static` e `@NonNull`
+**saíram** (decisão de 2026-12-09): hoje são nome comum, e usá-las como
+decorador dá `NameError: name 'static' is not defined` (ou `'NonNull'`) na
+linha do `@`.
 
 Verificado na VM.
 
 ---
 
-## 14.1. `static` — método sem `self` (Entity), e o `@static` antigo
+## 14.1. `static` — método sem `self` (Entity)
 
 Dentro de uma `Entity`, marca um método que **não recebe `self`** e é chamado
 **na própria Entity**, não numa instância (ver seção 7.4). O modificador vem
@@ -37,16 +38,7 @@ tipo. Chamar um `static` pela instância é erro:
 funct 'soma' e static: chame pela Entity (Tipo.soma(...)), nao pela instancia
 ```
 
-A grafia antiga, em linha própria, faz exatamente o mesmo:
 
-```ps
-Entity Mat {
-    @static
-    funct soma(a, b) {
-        return a + b
-    }
-}
-```
 
 O modificador vale só para a funct em que está escrito — uma funct declarada
 **dentro** do corpo dela não herda a marca.
@@ -83,7 +75,7 @@ Null — só os parâmetros reais são conferidos.
 
 ---
 
-## 14.2. `nonnull` — barra argumento nulo (e o `@NonNull` antigo)
+## 14.2. `nonnull` — barra argumento nulo
 
 Marca uma `funct` cujos **argumentos não podem ser `Null`**. Passar `Null` num
 parâmetro levanta erro antes do corpo rodar:
@@ -99,15 +91,6 @@ saudar(Null)             # RuntimeError: nonnull: parametro 'nome' em 'saudar' n
 
 A checagem é sobre os **parâmetros** (a entrada), não sobre o valor de retorno,
 e um valor padrão que avalie pra `Null` também é barrado.
-
-A grafia antiga continua valendo, com o mesmo efeito e a mesma mensagem:
-
-```ps
-@NonNull
-funct saudar(nome) {
-    return "olá, " + nome
-}
-```
 
 `static` e `nonnull` **não são palavras reservadas**: valem por posição, só na
 cabeça da declaração. Fora dali são nome comum — `nonnull = 1` é uma variável.
@@ -427,9 +410,9 @@ y = 1
 
 ## 14.6. Resumo
 
-- **`static`** (colado; `@static` é a grafia antiga) — método de Entity sem
+- **`static`** (colado; `@static` saiu em 2026-12-09) — método de Entity sem
   `self`, chamado na Entity.
-- **`nonnull`** (colado; `@NonNull` é a grafia antiga) — recusa argumento
+- **`nonnull`** (colado; `@NonNull` saiu em 2026-12-09) — recusa argumento
   `Null` na funct.
 - **`@dataentity`** — marca uma Entity de dados (construtor de campos tipados já
   é automático); conversões `asdict`/`astuple`/`aslist`/`asjson` vêm da lib
