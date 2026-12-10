@@ -215,12 +215,28 @@
     "declarations": {
       "patterns": [
         {
-          "match": "\\b(funct)\\s+([A-Za-z_]\\w*)",
+          "comment": "funct + NOME + `(` na MESMA linha (`funct saldo(`, `str funct saldo(`). O lookahead do `(` e o que separa definicao de chamada.",
+          "match": "\\b(funct)\\s+(?:[A-Za-z_][\\w]*\\s+)*([A-Za-z_][\\w]*)\\s*(?=\\()",
           "captures": {
             "1": {
               "name": "storage.type.function.jinga keyword.declaration.function.jinga keyword.jinga"
             },
             "2": {
+              "name": "entity.name.function.jinga"
+            }
+          }
+        },
+        {
+          "comment": "ALLMAN: `funct` numa linha e o NOME na de baixo. O TextMate tokeniza LINHA A LINHA, entao o `\\s+` da regra acima nunca atravessa a quebra -- o nome caia em cor de CHAMADA. O end CONSOME a linha do nome (largura positiva).",
+          "begin": "\\b(funct)\\s*$",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.function.jinga keyword.declaration.function.jinga keyword.jinga"
+            }
+          },
+          "end": "^[ \\t]*([A-Za-z_][\\w]*)",
+          "endCaptures": {
+            "1": {
               "name": "entity.name.function.jinga"
             }
           }
