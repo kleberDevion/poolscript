@@ -3636,10 +3636,15 @@ const char *const *ps_parser_tipos_decl(void)
         int n = 0;
         for (int i = 0; i < PS_N_TIPOS && n < 63; i++)
             if (PS_TIPOS_INFO[i].decl) lista[n++] = PS_TIPOS_INFO[i].nome;
-        for (int i = 0; i < PS_N_APELIDOS && n < 63; i++)
-            if (PS_TIPOS_APELIDOS[i].grafia
-                    && PS_TIPOS_INFO[PS_TIPOS_APELIDOS[i].cod].decl)
+        for (int i = 0; i < PS_N_APELIDOS && n < 63; i++) {
+            /* a sentinela da tabela vazia tem cod = -1: confere a FAIXA antes
+             * de indexar (o gcc avisa "subscript -4" quando só a grafia é
+             * testada, porque não vê a correlação grafia<->cod) */
+            int k = PS_TIPOS_APELIDOS[i].cod;
+            if (PS_TIPOS_APELIDOS[i].grafia && k >= 0 && k < PS_N_TIPOS
+                    && PS_TIPOS_INFO[k].decl)
                 lista[n++] = PS_TIPOS_APELIDOS[i].grafia;
+        }
         lista[n] = NULL;
     }
     return lista;
