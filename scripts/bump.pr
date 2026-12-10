@@ -110,12 +110,12 @@ bool funct troca_nos_marcados(str marca, str velha, str nova) {
 }
 
 
-Null funct grava(str caminho, str texto) {
+void funct grava(str caminho, str texto) {
     os.writeFile(caminho, texto)
 }
 
 
-Null funct mostra_marcadas(str caminho, str marca, int quantas, list sem, str velha) {
+void funct mostra_marcadas(str caminho, str marca, int quantas, list sem, str velha) {
     post("  " + str(quantas) + "x  " + caminho + " (linhas com " + marca + ")")
     if len(sem) > 0 {
         post("      marcadas sem a " + velha + ", conferir: linha " + ", ".join(sem))
@@ -124,7 +124,7 @@ Null funct mostra_marcadas(str caminho, str marca, int quantas, list sem, str ve
 
 
 # Só mostra, sem trocar: quantas linhas marcadas têm `versao` e quais não têm.
-Null funct mostra_onde(str marca, str versao) {
+void funct mostra_onde(str marca, str versao) {
     for each caminho in MARCADOS {
         list r = troca_marcadas(os.readFile(caminho), marca, versao, versao)
         mostra_marcadas(caminho, marca, r[1], r[2], versao)

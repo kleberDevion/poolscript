@@ -125,10 +125,10 @@ list funct blocos_de(str txt) {
 
 
 # Os tokens do texto pelo lexer do motor, em r["toks"] (lista vazia se ele
-# não leu). `Null funct` com o dict de volta, como o `roda` do
+# não leu). `void funct` com o dict de volta, como o `roda` do
 # `confere_saida_doc.pr`: numa funct tipada o valor de chamada solta
 # (`os.writeFile` devolve str) conta como saída dela.
-Null funct tokens_de(str texto, dict r) {
+void funct tokens_de(str texto, dict r) {
     r["toks"] = []
     if os.isdir(TMP) {
         os.rmdir(TMP, force=True)

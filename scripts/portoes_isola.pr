@@ -62,7 +62,7 @@ str PERFIL_MAC = '''(version 1)
 # O que vai na frente do comando pra isolar a rodada, pela máquina: em `r`,
 # "prefixo" (a lista), "nome" (o que o relatório diz) e, sem isolador, "falta"
 # (o que instalar). A rodada acontece em `trab + "/ex"`.
-Null funct isolador(str trab, dict r) {
+void funct isolador(str trab, dict r) {
     str sis = sys.platform()
     if sis == "darwin" and acha_programa("sandbox-exec") != "" {
         os.writeFile(trab + "/isola.sb", PERFIL_MAC)
@@ -112,7 +112,7 @@ list funct cmd_kill(int grupo, str sinal) {
 
 # Roda o `cmd_kill` e põe em `r` o código do `kill` ("rc") e o que ele
 # escreveu no stderr ("erro"): é o que a prova confere.
-Null funct mata_grupo(int grupo, str sinal, dict r) {
+void funct mata_grupo(int grupo, str sinal, dict r) {
     Process p = os.run(cmd_kill(grupo, sinal), capture="live")
     r["rc"] = p.wait()
     r["erro"] = p.read_err()
@@ -188,7 +188,7 @@ str funct prepara_isolamento(str trab, str portao, dict iso) {
 # 0) nas duas rodadas: o `--sem-jit` é o mesmo que `JINGA_JIT=0` (o motor faz
 # o `setenv`, `docs/Jinga.md`), e só numa das rodadas o programa veria a
 # variável a mais no `os.environ`.
-Null funct executa(str pasta, list prefixo, str nome, str arquivo, bool jit, flo prazo, dict r) {
+void funct executa(str pasta, list prefixo, str nome, str arquivo, bool jit, flo prazo, dict r) {
     str modo = "JINGA_JIT=1"
     if not jit {
         modo = "JINGA_JIT=0"

@@ -96,7 +96,7 @@ str funct sonda(str chamado, str args, str rotulo) {
 
 
 str funct cabeca(str imp) {
-    return (imp + "\nNull funct mr_anota(str mr_linha) {\n    using open(\"" + TMP + "/r.txt\", \"a\") as mr_arq {\n"
+    return (imp + "\nvoid funct mr_anota(str mr_linha) {\n    using open(\"" + TMP + "/r.txt\", \"a\") as mr_arq {\n"
             + "        mr_arq.write(mr_linha.replace(\"\\n\", \" \") + \"\\n\")\n    }\n}\n")
 }
 
@@ -105,7 +105,7 @@ str funct cabeca(str imp) {
 # `input()` le o fim) e a saida lida ate o fim. A sonda nao tem prazo: medido
 # em 2026-10-13, nenhum nativo trava com argumento Null ou vazio, e o que
 # encerra o programa (`sys.exit`) cai no modo de uma chamada por programa.
-Null funct executa(str fonte) {
+void funct executa(str fonte) {
     os.writeFile(TMP + "/p.pr", fonte)
     os.writeFile(TMP + "/r.txt", "")
     str volta = os.cwd()
@@ -165,7 +165,7 @@ int PORTA = 29600
 
 
 # Espera a porta aceitar conexão, por até 5 s.
-Null funct espera_porta(int porta) {
+void funct espera_porta(int porta) {
     int n = 0
     bool ok = False
     while n < 100 and not ok {
@@ -250,7 +250,7 @@ dict funct roda_cliente(dict s, str criado, int porta) {
 # As sondas dentro da rota (PoolFileUpload): o servidor roda o handler com o
 # receptor, e o cliente manda o multipart e espera. O resultado é escrito pelo
 # servidor no mesmo `r.txt` das outras sondas.
-Null funct roda_rota(dict s, list mb, int porta, dict saida) {
+void funct roda_rota(dict s, list mb, int porta, dict saida) {
     str expr = mb[5].replace("@P@", str(porta)).replace("@W@", str(porta + 1))
     str fonte = ("import jinker\nfrom jinker import request\n" + cabeca("")
                  + "Jinker mr_app = jinker.Jinker(name=\"mede\")\n"

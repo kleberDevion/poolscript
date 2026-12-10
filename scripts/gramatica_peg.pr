@@ -274,7 +274,7 @@ dict funct le_gramatica(str texto) {
 }
 
 
-Null funct confere_refs(dict g, dict no, str de) {
+void funct confere_refs(dict g, dict no, str de) {
     str k = no["k"]
     if k == "ref" {
         if not (no["n"] in g["regras"]) and not (no["n"] in g["ordem"]) {
@@ -735,7 +735,7 @@ int funct faixas() {
 # gravada ao lado dele (`p1.pr.tok`, `p1.pr.ast`), em `n` laços do shell em
 # paralelo. O `os.run` que captura a saída abre um processo novo a cada
 # chamada, e o laço do shell sai bem mais barato.
-Null funct chama_motor(list arqs, str trab, int n, list modos) {
+void funct chama_motor(list arqs, str trab, int n, list modos) {
     dict sufixo = {"--tokens": ".tok", "--ast": ".ast"}
     list listas = []
     int j = 0
@@ -1066,7 +1066,7 @@ int funct menos_usada(dict no, list opcoes, dict s) {
 }
 
 
-Null funct expande(dict g, dict prof, dict no, dict s, int nivel, int teto, list saida) {
+void funct expande(dict g, dict prof, dict no, dict s, int nivel, int teto, list saida) {
     str k = no["k"]
     if k == "txt" {
         addEnd(saida, no["t"])

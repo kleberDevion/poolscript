@@ -19,7 +19,7 @@ Os exemplos pressupõem:
 ```ps contexto
 from jinker import JinkerResponse, jsonify
 list lista = []
-Null funct registra_falha(int codigo) { post(codigo) }
+void funct registra_falha(int codigo) { post(codigo) }
 ```
 
 ```ps

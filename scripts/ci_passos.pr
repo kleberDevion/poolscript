@@ -51,7 +51,7 @@ str funct valor(str l) {
     return v
 }
 
-Null funct para(str msg) {
+void funct para(str msg) {
     post("ci_passos: " + msg)
     sys.exit(1)
 }
@@ -215,13 +215,13 @@ list funct passos(list ls, int i) {
     return [saida, j]
 }
 
-Null funct grava(str caminho, str texto) {
+void funct grava(str caminho, str texto) {
     os.writeFile(caminho, texto)
 }
 
 # Lê um workflow e grava os jobs Linux dele em `saida`. `fora` e `gravados`
 # acumulam entre os workflows.
-Null funct le_workflow(str raiz, str arq, str saida, list fora, list gravados) {
+void funct le_workflow(str raiz, str arq, str saida, list fora, list gravados) {
     list ls = os.readFile(raiz + "/.github/workflows/" + arq).split("\n")
     list env_wf = []
     int i = 0

@@ -55,7 +55,7 @@ flo PRAZO = 60.0
 
 # ── a conversa com o servidor do editor ──────────────────────────────────────
 
-Null funct notifica(dict c, str metodo, dict params) {
+void funct notifica(dict c, str metodo, dict params) {
     manda_mensagem(c["sock"], {"jsonrpc": "2.0", "method": metodo, "params": params})
 }
 
@@ -124,7 +124,7 @@ dict funct abre_servidor() {
 
 # Encerra pelo protocolo (`shutdown` e `exit`) e espera o processo sair; o
 # processo que não sai pelo protocolo é derrubado.
-Null funct fecha_servidor(dict c) {
+void funct fecha_servidor(dict c) {
     if "sock" in c {
         try {
             pede(c, "shutdown", {})
@@ -146,7 +146,7 @@ Null funct fecha_servidor(dict c) {
 
 # ── o bloco, do lado do motor ────────────────────────────────────────────────
 
-Null funct grava(str caminho, str texto) {
+void funct grava(str caminho, str texto) {
     os.writeFile(caminho, texto)
 }
 
@@ -265,7 +265,7 @@ list funct rotulos_de(dict resp) {
 # `Name` com tipo, na funct e na lambda) põem em `tipos` (nome -> lista); o
 # nome que também se liga de outro jeito (laço, compreensão, catch, apelido de
 # import, funct, classe, enum...) vai pra `outros`.
-Null funct anda_decl(Object n, dict tipos, dict outros) {
+void funct anda_decl(Object n, dict tipos, dict outros) {
     if type(n) == "list" {
         for each v in n {
             if type(v) == "dict" or type(v) == "list" {
@@ -403,7 +403,7 @@ dict funct achado(str md, dict b, str lugar, int linha, str desc) {
 }
 
 
-Null funct confere_bloco(dict c, dict meta, str md, dict b, str prog, str arq, int n_ctx,
+void funct confere_bloco(dict c, dict meta, str md, dict b, str prog, str arq, int n_ctx,
                          list achados, dict conta) {
     dict j = {}
     try {

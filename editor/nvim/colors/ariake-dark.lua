@@ -135,6 +135,10 @@ hi("Todo",           { fg = c.constante, bold = true })
 hi("psFunctKw",  { fg = c.suporte })                  -- funct / action / reaction
 hi("psClassKw",  { fg = c.tipo })                     -- Entity / class / model / enum
 hi("psModifier", { fg = c.keyword, italic = true })   -- private / public / static / nonnull
+-- Tipos de largura fixa (`int8_t`, `flo256_t`…): NOME de tipo, não palavra
+-- primitiva. Teal fixo #4EC9B0 — a mesma cor que o tema do VS Code dá a
+-- `entity.name.type.jinga` (pedido do dono, 2026-12-09).
+hi("psTipoLargura", { fg = "#4EC9B0" })
 
 -- ── treesitter ──────────────────────────────────────────────────────────────
 hi("@comment",              { link = "Comment" })

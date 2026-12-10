@@ -34,20 +34,27 @@ MARCA = "\" GERADO: "
 # `\s*(?=\()`: builtin só pinta quando CHAMADO (`route = 1` fica variável).
 REGRAS = [
     ["storage.type.jinga",             "\\\\b(", ")\\\\b(?!\\\\s*=[^=])"],
+    # Os tipos de largura fixa (`int8_t`…`flo256_t`): NOME de tipo, não palavra
+    # primitiva — o teal #4EC9B0 do C# (`Int32`, não `int`). Vem DEPOIS da
+    # regra acima: no TextMate, a última regra que casa vence.
+    ["entity.name.type.jinga",         "\\\\b(", ")\\\\b(?!\\\\s*=[^=])"],
     ["support.function.builtin.jinga", "\\\\b(", ")\\\\s*(?=\\\\()"],
     ["support.class.exception.jinga",  "\\\\b(", ")\\\\b"],
 ]
 
 
 funct nomes_de(meta) {
+    largura = meta["tipos_largura"]
     tipos = []
     for each t in meta["tipos_declaraveis"] {
+        if largura.contains(t) { continue }
         if not tipos.contains(t) { addEnd(tipos, t) }
     }
     for each a in meta["tipos_apelidos"].keys() {
         if not tipos.contains(a) { addEnd(tipos, a) }
     }
     for each t in meta["tipos_nomes"] {
+        if largura.contains(t) { continue }
         if not tipos.contains(t) { addEnd(tipos, t) }
     }
     builtins = []
@@ -58,14 +65,23 @@ funct nomes_de(meta) {
     for each x in meta["excecoes"] {
         addEnd(excecoes, x["nome"])
     }
-    return [tipos, builtins, excecoes]
+    return [tipos, builtins, excecoes, largura]
 }
 
 
 # A linha `"match": "..."` gerada para a regra `i`, com a indentação da linha
-# que ela substitui.
-funct linha_match(indent, i, nomes) {
-    return indent + "\"match\": \"" + REGRAS[i][1] + "|".join(nomes) + REGRAS[i][2] + "\""
+# que ela substitui. A lista de nomes de uma regra NÃO é sempre `listas[i]`:
+# as duas de tipo (storage e o nome de largura) saem de `listas[0]` e
+# `listas[3]`, e as outras duas de `listas[1]`/`listas[2]`.
+funct lista_da_regra(i, listas) {
+    if i == 0 { return listas[0] }
+    if i == 1 { return listas[3] }   # entity.name.type.jinga <- tipos_largura
+    if i == 2 { return listas[1] }   # builtin
+    return listas[2]                  # excecao
+}
+
+funct linha_match(indent, i, listas) {
+    return indent + "\"match\": \"" + REGRAS[i][1] + "|".join(lista_da_regra(i, listas)) + REGRAS[i][2] + "\""
 }
 
 
@@ -76,7 +92,7 @@ funct gera(linhas, listas) {
         t = l.strip()
         if pendente >= 0 and t.startswith("\"match\":") {
             indent = l[0:len(l) - len(l.lstrip())]
-            addEnd(saida, linha_match(indent, pendente, listas[pendente]))
+            addEnd(saida, linha_match(indent, pendente, listas))
             pendente = -1
             continue
         }
@@ -143,6 +159,11 @@ funct gera_vim(linhas, listas, apelidos) {
         gv_geradas = []
         if gv_qual == "tipos" {
             gv_geradas = instrucao_vim("syn keyword psType    ", gv_tipos)
+        }
+        elif gv_qual == "largura" {
+            # Tipos de largura fixa: grupo proprio (psTipoLargura), que o tema
+            # pinta no teal #4EC9B0 pedido pelo dono.
+            gv_geradas = instrucao_vim("syn keyword psTipoLargura", listas[3])
         }
         elif gv_qual == "apelidos" {
             # Sem apelido (2026-12-09) a lista vem vazia: nenhuma instrução,

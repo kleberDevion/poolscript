@@ -55,3 +55,8 @@ PS_TIPO(FLO64,  "flo64_t",  aceita_flo,  1, 0, 1, 0)
 PS_TIPO(FLO32,  "flo32_t",  aceita_flo,  1, 0, 1, 0)
 PS_TIPO(FLO16,  "flo16_t",  aceita_flo,  1, 0, 1, 0)
 PS_TIPO(FLO8,   "flo8_t",   aceita_flo,  1, 0, 1, 0)
+/* `void`: o tipo de retorno de quem NÃO devolve valor (2026-12-09). Substitui
+ * o `Null funct` — o `Null` deixa de carregar esse papel. Vale só na cabeça
+ * de uma funct (`decl=1`); não é valor, então não entra em `is`, `count` nem
+ * como tipo de variável. */
+PS_TIPO(VOID,   "void",     aceita_void, 0, 0, 0, 0)

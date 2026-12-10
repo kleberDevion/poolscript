@@ -64,7 +64,14 @@ flutuante de N bits de mantissa (a precisão cresce com o nome — é o que o
 pedido cobra). O valor continua `int`/`flo`; a largura é a restrição da
 declaração, como o `char`. 17 casos na suíte e `examples/largura.pr`.
 
-## 5. `void` no lugar de `Null` em funct sem retorno
+## 5. `void` no lugar de `Null` em funct sem retorno — FEITO (2026-12-09, 20.0.56)
+
+`void funct` substituiu `Null funct`. O `Null` deixou de ser tipo de retorno e
+de variável; quem escreve `Null funct` recebe
+`'Null funct' saiu: a funct que nao devolve valor e 'void funct'`. O valor que
+uma `void funct` devolve continua sendo `Null` (fim e `return Null`), e o
+checador trata `void` como `Null` na análise (`f().foo()` recusado antes de
+rodar). 130 casos migrados; `void` não é declarável como variável.
 
 ```pool
 void funct main(){

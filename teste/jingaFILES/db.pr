@@ -266,7 +266,7 @@ funct exercita(nome, drv, porta) {
 }
 
 # O SQL Server, pelo ODBC: o que o caminho dele corta ou recusa.
-Null funct exercita_mssql(DbConnection con) {
+void funct exercita_mssql(DbConnection con) {
     post("===== mssql")
     DbCursor cur = con.cursor()
     # motor-32: cada valor vinha num buffer de 4 KB, com uma leitura só, e o

@@ -2680,7 +2680,7 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
   "class A {\n    public static int total = 1\n    funct n(self, total) {\n        return total\n    }\n}\npost(A().n(\"p\"))\n",
   "p", NULL, 0 },
 { "NonNull colado, na grafia do decorador antigo",
-  "NonNull funct e(v) {\n    return v\n}\ne(Null)\n",
+  "nonnull funct e(v) {\n    return v\n}\ne(Null)\n",
   "", "nonnull: parametro 'v' em 'e' nao pode ser Null", 1 },
 /* ── a ordem dos modificadores e LIVRE, inclusive dentro da Entity ─────────
  * `public int static funct r(n)` dentro de Entity compilava e a funct saia SEM
@@ -2977,7 +2977,7 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
 { "funct aninhada no metodo le e grava o private da classe",
   "class C {\n    private int x = 7\n    int funct dobra(self) {\n"
   "        int funct le() {\n            return self.x\n        }\n"
-  "        Null funct grava(int v) {\n            self.x = v\n        }\n"
+  "        void funct grava(int v) {\n            self.x = v\n        }\n"
   "        grava(le() * 2)\n        return self.x\n    }\n}\nC c = C()\npost(c.dobra())\n",
   "14", NULL, 0 },
 { "o private do pai nao barra o publico de mesmo nome da filha",
@@ -3198,9 +3198,9 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
 { "sobrescrita sem tipo de retorno sobre um metodo tipado: erro",
   "class Pai {\n    str funct m(self) {\n        return \"a\"\n    }\n}\nclass Filha(Pai) {\n    funct m(self) {\n        return 5\n    }\n}\n",
   "", "TypeError: m() de Filha nao declara o retorno e sobrescreve m() de Pai, que devolve str: declare str funct m", 2 },
-{ "sobrescrita de um Null funct que devolve valor: erro",
-  "class Pai {\n    Null funct m(self) {\n        post(\"pai\")\n    }\n}\nclass Filha(Pai) {\n    int funct m(self) {\n        return 1\n    }\n}\n",
-  "", "TypeError: m() de Filha devolve int e sobrescreve m() de Pai, que devolve Null", 2 },
+{ "sobrescrita de um void funct que devolve valor: erro",
+  "class Pai {\n    void funct m(self) {\n        post(\"pai\")\n    }\n}\nclass Filha(Pai) {\n    int funct m(self) {\n        return 1\n    }\n}\n",
+  "", "TypeError: m() de Filha devolve int e sobrescreve m() de Pai, que devolve void", 2 },
 { "sobrescrita que devolve a subclasse, e o private do pai nao e sobrescrito: valem",
   "class Animal {\n    str nome = \"a\"\n}\nclass Cao(Animal) {\n}\nclass Pai {\n    Animal funct bicho(self) {\n        return Animal()\n    }\n"
   "    private int funct seg(self) {\n        return 1\n    }\n}\nclass Filha(Pai) {\n    Cao funct bicho(self) {\n        return Cao()\n    }\n"
@@ -3797,24 +3797,24 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
 { "`json`NAO e mais tipo (apelido saiu, 2026-12-09): so o modulo, e sem import e NameError",
   "json d = {\"a\": 1}\n", "", "dois comandos na mesma linha", 2 },
 
-/* ── `Null funct`: a funct que nao devolve valor (2026-10-05) ───────────────
- * `static Null funct main()` virava tres comandos (`static`, `Null` e a funct
+/* ── `void funct`: a funct que nao devolve valor (2026-10-05) ───────────────
+ * `static void funct main()` virava tres comandos (`static`, `Null` e a funct
  * sem tipo) e o erro saia no `static`. Decisao dele: a funct que nao devolve
  * — return seco ou `return Null`, o fim devolve Null, devolver valor e erro, e
  * o `post` de qualquer coisa vale (a regra da saida e de funct com valor). */
-{ "static Null funct main vale (o arquivo dele)",
-  "import os\n\n\nstatic Null funct main(){\n    \n}\n", "", NULL, 0 },
-{ "Null funct: post de qualquer coisa e return seco",
-  "Null funct main() {\n    post(\"rodando\", 1)\n    return\n}\nmain()\n", "rodando 1", NULL, 0 },
-{ "Null funct: o fim e o return Null devolvem Null",
-  "Null funct f() {\n    int x = 1\n}\nNull funct g() {\n    return Null\n}\npost(f(), g())\n", "Null Null", NULL, 0 },
-{ "Null funct: devolver valor e erro antes de rodar",
-  "Null funct f() {\n    return 1\n}\npost(f())\n", "", "AttributedValueError: retorno de f() esperava Null, recebeu int", 2 },
-{ "Null funct: valor que so se sabe rodando e conferido no return",
-  "Null funct f(list l) {\n    return l[0]\n}\nf([1])\n", "", "AttributedValueError: retorno de f() esperava Null, recebeu int", 1 },
-{ "Null funct em metodo, static e async",
-  "class C {\n    Null funct m(self) {\n        post(\"m\")\n    }\n    static Null funct s() {\n        post(\"s\")\n    }\n}\n"
-  "Null async funct a() {\n    post(\"a\")\n}\nC().m()\nC.s()\nawait a()\n", "m\ns\na", NULL, 0 },
+{ "static void funct main vale (o arquivo dele)",
+  "import os\n\n\nstatic void funct main(){\n    \n}\n", "", NULL, 0 },
+{ "void funct: post de qualquer coisa e return seco",
+  "void funct main() {\n    post(\"rodando\", 1)\n    return\n}\nmain()\n", "rodando 1", NULL, 0 },
+{ "void funct: o fim e o return Null devolvem Null",
+  "void funct f() {\n    int x = 1\n}\nvoid funct g() {\n    return Null\n}\npost(f(), g())\n", "Null Null", NULL, 0 },
+{ "void funct: devolver valor e erro antes de rodar",
+  "void funct f() {\n    return 1\n}\npost(f())\n", "", "AttributedValueError: retorno de f() esperava void, recebeu int", 2 },
+{ "void funct: valor que so se sabe rodando e conferido no return",
+  "void funct f(list l) {\n    return l[0]\n}\nf([1])\n", "", "AttributedValueError: retorno de f() esperava void, recebeu int", 1 },
+{ "void funct em metodo, static e async",
+  "class C {\n    void funct m(self) {\n        post(\"m\")\n    }\n    static void funct s() {\n        post(\"s\")\n    }\n}\n"
+  "void async funct a() {\n    post(\"a\")\n}\nC().m()\nC.s()\nawait a()\n", "m\ns\na", NULL, 0 },
 
 /* ── dois comandos na mesma linha exigem `;` (2026-10-05) ───────────────────
  * Sem separador a linha se partia calada e o erro caia longe da causa
@@ -3846,14 +3846,16 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
   "class C { int x = 1 int y = 2 }\n", "", "SyntaxError: dois membros na mesma linha: separe com ';' ou quebre a linha", 2 },
 { "membros na mesma linha com ; valem, metodo no meio",
   "class C { int x = 1; int funct a(self) { return self.x }; str s = \"z\" }\nC c = C()\npost(c.a(), c.s)\n", "1 z", NULL, 0 },
-{ "funct esquecido com static e Null diz a linha montada, no nome",
-  "static Null f() { post(1) }\n", "", "SyntaxError: faltou 'funct' antes de 'f': static Null funct f(...)", 2 },
-{ "funct esquecido com Null async e com nonnull",
-  "Null async f() { post(1) }\n", "", "faltou 'funct' antes de 'f': Null async funct f(...)", 2 },
+{ "`static Null f()` nao passa: Null nao e tipo de retorno",
+  "static Null f() { post(1) }\n", "", "NameError: name 'static' is not defined", 2 },
+{ "`Null async f()` tambem nao: o Null nao abre a cabeca",
+  "Null async f() { post(1) }\n", "", "dois comandos na mesma linha", 2 },
+{ "`void funct` com a cabeca esquecida diz a linha montada, no nome",
+  "static void f() { post(1) }\n", "", "SyntaxError: faltou 'funct' antes de 'f': static void funct f(...)", 2 },
 { "funct esquecido com classe como tipo de retorno",
   "class Ponto { int x = 0 }\nPonto f() { return Ponto() }\n", "", "faltou 'funct' antes de 'f': Ponto funct f(...)", 2 },
-{ "funct esquecido dentro da classe",
-  "class C {\n    static Null f() {\n        post(1)\n    }\n}\n", "", "faltou 'funct' antes de 'f': static Null funct f(...)", 2 },
+{ "funct esquecido dentro da classe (static void)",
+  "class C {\n    static void f() {\n        post(1)\n    }\n}\n", "", "faltou 'funct' antes de 'f': static void funct f(...)", 2 },
 { "palavra da cabeca digitada errado diz a certa",
   "funtc f() {\n    post(1)\n}\n", "", "SyntaxError: 'funtc' nao existe. Did you mean: 'funct'?", 2 },
 { "nome solto digitado errado e NameError nele, com a palavra-chave na dica",
@@ -3867,7 +3869,7 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
 { "nome solto que existe seguido de comando sao dois comandos mesmo",
   "int x = 1\nint retrun = 2\nint funct f() {\n    retrun x\n}\n", "", "SyntaxError: dois comandos na mesma linha: separe com ';' ou quebre a linha", 2 },
 { "uniao no parametro e no campo: a mesma frase, no |",
-  "Null funct f(int|str x) { post(x) }\n", "", "tipo uniao ('int|str') nao vale na declaracao", 2 },
+  "void funct f(int|str x) { post(x) }\n", "", "tipo uniao ('int|str') nao vale na declaracao", 2 },
 { "else depois do guard diz que o guard nao tem else",
   "if __name__ == \"main\" {\n    post(\"main\")\n} else {\n    post(\"importado\")\n}\n", "", "SyntaxError: o guard 'if __name__ == \"main\"' nao tem 'else'", 2 },
 { "elif depois do else e clausula fora do lugar",
@@ -3882,22 +3884,24 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
   "list l = [x for each x in [1, 2, 3] if x > 1]\npost(l)\n", "[2, 3]", NULL, 0 },
 { "modificador depois do tipo na declaracao de campo dentro do construtor",
   "class P {\n    funct __init__(self, str n) {\n        str private name = n\n    }\n    str funct nome(self) { return self.name }\n}\npost(P(\"ana\").nome())\n", "ana", NULL, 0 },
-{ "dois tipos de retorno na cabeca e erro no segundo (o Null nao some calado)",
-  "Null int funct f() { return 1 }\npost(f())\n", "", "SyntaxError: dois tipos de retorno na cabeca da funct: 'Null' e 'int' (fica um so)", 2 },
+{ "dois tipos de retorno na cabeca e erro no segundo",
+  "str int funct f() { return 1 }\npost(f())\n", "", "SyntaxError: dois tipos de retorno na cabeca da funct: 'str' e 'int' (fica um so)", 2 },
 { "dois tipos na lambda tambem",
-  "Object h = Null int funct() { return 1 }\n", "", "dois tipos de retorno na cabeca da funct: 'Null' e 'int'", 2 },
+  "Object h = str int funct() { return 1 }\n", "", "dois tipos de retorno na cabeca da funct: 'str' e 'int'", 2 },
+{ "`void` sozinho nao e valor: `post(void)` da NameError",
+  "post(void)\n", "", "NameError: name 'void' is not defined", 2 },
 { "modificador digitado errado na cabeca diz o certo",
-  "pirvate Null funct m() { post(1) }\n", "", "SyntaxError: modificador 'pirvate' nao existe. Did you mean: 'private'?", 2 },
+  "pirvate void funct m() { post(1) }\n", "", "SyntaxError: modificador 'pirvate' nao existe. Did you mean: 'private'?", 2 },
 { "modificador repetido na cabeca",
   "static static funct f() { post(1) }\n", "", "SyntaxError: 'static' repetido na cabeca da funct", 2 },
 { "public e private na mesma cabeca",
   "public private funct f() { post(1) }\n", "", "SyntaxError: 'public' e 'private' na mesma cabeca: a funct e uma ou a outra", 2 },
-{ "Null so e tipo no retorno: variavel",
-  "Null x = Null\npost(x)\n", "", "SyntaxError: 'Null' so e tipo no retorno de funct (Null funct f() { ... }): a variavel leva um tipo de valor", 2 },
-{ "Null so e tipo no retorno: parametro e campo",
-  "Null funct f(Null x) { post(x) }\n", "", "'Null' so e tipo no retorno de funct (Null funct f() { ... }): o parametro leva um tipo de valor", 2 },
-{ "Null so e tipo no retorno: campo da classe nas duas grafias",
-  "class C { campo: Null = Null }\n", "", "'Null' so e tipo no retorno de funct (Null funct f() { ... }): o campo leva um tipo de valor", 2 },
+{ "Null nao e tipo em variavel (o void funct e a forma)",
+  "Null x = Null\npost(x)\n", "", "SyntaxError: 'Null' nao e tipo: a variavel leva um tipo de valor (quem nao devolve valor e 'void funct')", 2 },
+{ "Null nao e tipo em parametro nem campo",
+  "void funct f(Null x) { post(x) }\n", "", "'Null' nao e tipo: o parametro leva um tipo de valor (quem nao devolve valor e 'void funct')", 2 },
+{ "Null nao e tipo em campo da classe",
+  "class C { campo: Null = Null }\n", "", "'Null' nao e tipo: o campo leva um tipo de valor (quem nao devolve valor e 'void funct')", 2 },
 
 /* ── o arquivo dele de 2026-10-05: `while x < 10.000.000.000` com o `{` na
  * linha de baixo. O numero com ponto de milhar virava `10.000` + `.000` e o
@@ -4026,7 +4030,7 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
 { "in como nome de variavel com tipo",
   "str in = \"a\"\n", "", "SyntaxError: 'in' e palavra reservada da linguagem e nao pode ser usada como nome de variavel", 2 },
 { "palavra reservada como nome de parametro com tipo acusa o nome",
-  "Null funct f(int count) {\n}\n", "", "SyntaxError: 'count' e palavra reservada da linguagem e nao pode ser usada como nome de parametro", 2 },
+  "void funct f(int count) {\n}\n", "", "SyntaxError: 'count' e palavra reservada da linguagem e nao pode ser usada como nome de parametro", 2 },
 { "palavra reservada como nome de campo",
   "class C {\n    int count = 0\n}\n", "", "SyntaxError: 'count' e palavra reservada da linguagem e nao pode ser usada como nome de campo", 2 },
 /* A aspa de dentro fecha a string: a frase diz isso, na aspa. */
@@ -4062,16 +4066,16 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
  * Membro de instância pelo nome solto, dentro do método, sugere `self.x`; e a
  * dica nunca troca metade das letras (`valor` virava 'False'). */
 { "campo pelo nome solto no metodo sugere self.campo",
-  "class Conta {\n    int saldo = 0\n    Null funct ver(self) {\n        post(saldo)\n    }\n}\nConta c = Conta()\nc.ver()\n",
+  "class Conta {\n    int saldo = 0\n    void funct ver(self) {\n        post(saldo)\n    }\n}\nConta c = Conta()\nc.ver()\n",
   "", "NameError: name 'saldo' is not defined. Did you mean: 'self.saldo'?", 2 },
 { "campo do pai, dentro de funct aninhada no metodo, sugere self.campo",
-  "class P {\n    int base_v = 1\n}\nclass F(P) {\n    Null funct ver(self) {\n        funct g() {\n            post(base_v)\n        }\n        g()\n    }\n}\nF().ver()\n",
+  "class P {\n    int base_v = 1\n}\nclass F(P) {\n    void funct ver(self) {\n        funct g() {\n            post(base_v)\n        }\n        g()\n    }\n}\nF().ver()\n",
   "", "NameError: name 'base_v' is not defined. Did you mean: 'self.base_v'?", 2 },
 { "self.x gravado em outro metodo tambem e membro: sugere self.x",
-  "class A {\n    Null funct __init__(self) {\n        self.total = 1\n    }\n    Null funct ver(self) {\n        post(total)\n    }\n}\nA().ver()\n",
+  "class A {\n    void funct __init__(self) {\n        self.total = 1\n    }\n    void funct ver(self) {\n        post(total)\n    }\n}\nA().ver()\n",
   "", "NameError: name 'total' is not defined. Did you mean: 'self.total'?", 2 },
 { "metodo static nao tem self: o campo de instancia sai sem dica",
-  "class A {\n    int base_v = 1\n    static Null funct s() {\n        post(base_v)\n    }\n}\nA.s()\n",
+  "class A {\n    int base_v = 1\n    static void funct s() {\n        post(base_v)\n    }\n}\nA.s()\n",
   "", "NameError: name 'base_v' is not defined\n", 2 },
 { "dica nao troca metade das letras: valor nao vira False",
   "post(valor)\n", "", "NameError: name 'valor' is not defined\n", 2 },
@@ -4195,10 +4199,10 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
   "int piso = 3\nclass K {\n    int funct m(self) {\n        try {\n            int v = 50\n            raise Boom(\"x\")\n        } catch (e) {\n            return piso\n        }\n    }\n}\npost(K().m())\n",
   "3", NULL, 0 },
 { "post no catch chama o post, nao o valor que um local do try deixou no slot",
-  "Null funct f() {\n    try {\n        Object o = len\n        raise Boom(\"x\")\n    } catch (e) {\n        post(\"pegou\")\n    }\n}\nf()\n",
+  "void funct f() {\n    try {\n        Object o = len\n        raise Boom(\"x\")\n    } catch (e) {\n        post(\"pegou\")\n    }\n}\nf()\n",
   "pegou", NULL, 0 },
 { "erro saindo do catch pro finally: o post do finally e o post, e o erro novo propaga",
-  "Null funct f() {\n    try {\n        raise Quebrou(\"a\")\n    } catch (Quebrou e) {\n        raise Outro(\"do catch\")\n    } finally {\n        post(\"finally\")\n    }\n}\ntry {\n    f()\n} catch (Outro e) {\n    post(\"fora\")\n}\n",
+  "void funct f() {\n    try {\n        raise Quebrou(\"a\")\n    } catch (Quebrou e) {\n        raise Outro(\"do catch\")\n    } finally {\n        post(\"finally\")\n    }\n}\ntry {\n    f()\n} catch (Outro e) {\n    post(\"fora\")\n}\n",
   "finally\nfora", NULL, 0 },
 { "no topo, a variavel do try nao existe depois do bloco quando houve erro",
   "try {\n    int vazou = 5\n    raise Quebrou(\"x\")\n} catch (Quebrou e) {\n    post(\"pegou\")\n}\npost(vazou)\n",
@@ -4404,7 +4408,7 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
   "enum Cor {\n    RED,\n    GREEN\n}\npost(Cor.type())\n", "",
   "AttributeError: type object 'Cor' has no attribute 'type'", 2 },
 { ".type() saiu: funct",
-  "Null funct g() {\n    post(1)\n}\ng.type()\n", "", "AttributeError: 'funct' object has no method 'type'", 2 },
+  "void funct g() {\n    post(1)\n}\ng.type()\n", "", "AttributeError: 'funct' object has no method 'type'", 2 },
 { ".type() saiu: funcao de modulo",
   "import sockets\nsockets.socket.type()\n", "", "AttributeError: 'funct' object has no method 'type'", 2 },
 { ".type() saiu: metodo ligado",
@@ -4436,13 +4440,13 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
   "import sockets\nsockets.socket.sendall(1, \"x\")\n", "",
   "AttributeError: 'funct' object has no method 'sendall'", 2 },
 { "membro de funct do arquivo: erro antes de rodar",
-  "Null funct g() {\n    post(1)\n}\ng.foo()\n", "", "AttributeError: 'funct' object has no method 'foo'", 2 },
+  "void funct g() {\n    post(1)\n}\ng.foo()\n", "", "AttributeError: 'funct' object has no method 'foo'", 2 },
 { "membro lido de metodo ligado: erro antes de rodar",
   "post(\"a\".upper.foo)\n", "", "AttributeError: 'funct' object has no attribute 'foo'", 2 },
 { "membro de Null: erro antes de rodar", "post(Null.foo())\n", "",
   "AttributeError: 'Null' object has no method 'foo'", 2 },
 { "membro do Null que a funct devolve: erro antes de rodar",
-  "Null funct f() {\n    post(1)\n}\nf().foo()\n", "", "AttributeError: 'Null' object has no method 'foo'", 2 },
+  "void funct f() {\n    post(1)\n}\nf().foo()\n", "", "AttributeError: 'Null' object has no method 'foo'", 2 },
 /* O nome escrito e a PRIMEIRA PALAVRA de um membro (`send` -> `send_linux`):
  * pela distancia de edicao ficava longe demais e o erro saia sem dica. Dois
  * membros com a mesma primeira palavra = nao se sabe qual, e nao sugere. */
@@ -4767,7 +4771,7 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
 { "@log() e fabrica: com parenteses o decorador e o que a chamada devolve",
   "funct log() {\n    funct dec(f) {\n        post(\"decorou\")\n        return f\n    }\n    return dec\n}\n@log()\nfunct h() {\n    return 2\n}\npost(h())\n",
   "decorou\n2", NULL, 0 },
-{ "decorador que devolve Null mantem a funct",
+{ "decorador que devolve void mantem a funct",
   "funct reg(f) {\n    post(\"reg\")\n}\n@reg\nfunct h() {\n    return 3\n}\npost(h())\n",
   "reg\n3", NULL, 0 },
 { "decorador que devolve str: o nome vira a str",
@@ -4826,7 +4830,7 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
 { "async funct com parametro chamado self conta os argumentos como a sincrona",
   "async funct f(self, x) {\n    return [self, x]\n}\npost(await f(1, 2))\n",
   "[1, 2]", NULL, 0 },
-{ "decorador em metodo que devolve Null mantem o metodo",
+{ "decorador em metodo que devolve void mantem o metodo",
   "funct nada(f) {\n    return Null\n}\nEntity C {\n    @nada\n    funct m(self) {\n        return \"original\"\n    }\n}\npost(C().m())\n",
   "original", NULL, 0 },
 { "@reg sobre Entity: o decorador recebe a funct do 1o metodo",
@@ -5402,7 +5406,7 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
 { "saida como valor vale fora da funct tipada, e a chamada direta e a lambda continuam (lote 6a)",
   "int funct direto() {\n    post(7)\n    return 4\n}\n"
   "funct livre() {\n    Object p = post\n    p(\"livre\")\n}\n"
-  "Null funct sem_valor() {\n    Object p = post\n    p(\"null funct\")\n}\n"
+  "void funct sem_valor() {\n    Object p = post\n    p(\"null funct\")\n}\n"
   "int funct com_lambda() {\n    map([\"da lambda\"], funct(str x) { post(x) })\n    return 5\n}\n"
   "post(direto())\nlivre()\nsem_valor()\npost(com_lambda())\n",
   "7\n4\nlivre\nnull funct\nda lambda\n5", NULL, 0 },
@@ -5458,7 +5462,7 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
   "1 [5, 5]", NULL, 0 },
 { "escrita a global de dentro de um laco com funct citando o nome chega (lote 6b)",
   "int total = 0\n"
-  "Null funct f() {\n"
+  "void funct f() {\n"
   "    for each i in [1, 2, 3] {\n"
   "        total = total + i\n"
   "        int funct le() { return total }\n"
@@ -6151,10 +6155,10 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
   "pegou na chamada: antes de ceder (linha 2)", NULL, 0 },
 { "sys.exit na tarefa criada dentro de tarefa roda o finally do pai e sai (lote 6c)",
   "import sys\n"
-  "async Null funct filho() {\n"
+  "async void funct filho() {\n"
   "    sys.exit(3)\n"
   "}\n"
-  "async Null funct pai() {\n"
+  "async void funct pai() {\n"
   "    try {\n"
   "        Object f = filho()\n"
   "        post(\"nao chega\")\n"
@@ -6611,7 +6615,7 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
 { "using fecha no return, no break e no continue (lote 6d)",
   "import os\n"
   "str CAM = \"ps_6d_using.txt\"\n"
-  "Null funct grava() {\n"
+  "void funct grava() {\n"
   "    using open(CAM, \"w\") as h {\n"
   "        h.write(\"dado\")\n"
   "        return\n"
@@ -6847,7 +6851,7 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
  * uma regra só; bytes.fromint/toint/get/slice/new com inteiro grande e sem o
  * `(int)` que cortava; round com casas negativas; date.hora só inteiro. */
 { "int() e flo() pelo leitor unico: sinal, 600 digitos, NUL, digito de outra escrita e byte (lote 7b)",
-  "Null funct tenta(str rot, Object f) {\n"
+  "void funct tenta(str rot, Object f) {\n"
   "    try {\n"
   "        post(rot, f())\n"
   "    } catch (Exception e) {\n"
@@ -6951,7 +6955,7 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
   "post(c == c, c == d, c == e, f == g)\n",
   "True False True 1 0\nTrue False\nTrue True False True", NULL, 0 },
 { "bool e inteiro grande em todo argumento inteiro, uma regra so (lote 7b)",
-  "Null funct tenta(str rot, Object f) {\n"
+  "void funct tenta(str rot, Object f) {\n"
   "    try {\n"
   "        post(rot, f())\n"
   "    } catch (Exception e) {\n"
@@ -6982,7 +6986,7 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
   "k [True, 98]", NULL, 0 },
 { "bytes: fromint, toint, get, slice e new com inteiro grande, sem cortar o tamanho; count de byte e long (lote 7b)",
   "import bytes\n"
-  "Null funct tenta(str rot, Object f) {\n"
+  "void funct tenta(str rot, Object f) {\n"
   "    try {\n"
   "        post(rot, f())\n"
   "    } catch (Exception e) {\n"

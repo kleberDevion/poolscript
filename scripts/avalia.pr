@@ -57,9 +57,9 @@ str funct normaliza(str s) {
 }
 
 # Grava o programa e roda o motor nele (o --check e a execução), deixando os
-# resultados em arquivos da pasta. É `Null funct` porque o valor do
+# resultados em arquivos da pasta. É `void funct` porque o valor do
 # os.writeFile e do os.cmd não é o tipo de quem os chamaria.
-Null funct grava_e_roda(str pasta, str prog) {
+void funct grava_e_roda(str pasta, str prog) {
     os.writeFile(pasta + "/p.pr", prog + "\n")
     str j = sys.executable
     os.cmd("cd '" + pasta + "' && timeout 10 '" + j + "' --check p.pr > c.txt 2>&1; echo $? > crc.txt; timeout 10 '" + j + "' p.pr > o.txt 2> e.txt < /dev/null; echo $? > rc.txt")

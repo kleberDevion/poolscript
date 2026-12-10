@@ -416,12 +416,12 @@ confere("--check: true minúsculo é NameError com a dica True, na coluna dele",
 r = roda([POOL, "--bytecode"], entrada="bool b = True\n")
 confere("--bytecode mostra o booleano como True", "; True" in r["saida"] and not ("; true" in r["saida"]))
 # Dois comandos na mesma linha: o erro sai no começo do segundo, não numa
-# palavra do primeiro (`static Null funct main()` acusava o `static`)
+# palavra do primeiro (`static void funct main()` acusava o `static`)
 r = roda([POOL, "--check"], entrada="int x = 1 int y = 2\n")
 confere("--check: dois comandos colados é SyntaxError no começo do segundo",
         "dois comandos na mesma linha" in r["saida"] and "\"linha\":1,\"coluna\":11" in r["saida"])
-r = roda([POOL, "--check"], entrada="static Null funct main() {\n    post(1)\n}\n")
-confere("--check: static Null funct passa", "\"ok\":true" in r["saida"])
+r = roda([POOL, "--check"], entrada="static void funct main() {\n    post(1)\n}\n")
+confere("--check: static void funct passa", "\"ok\":true" in r["saida"])
 # O erro cai na CAUSA: o `f` sem funct, o `retrun` digitado errado (NameError
 # na linha dele, com a palavra-chave na dica), o `Null` usado como tipo de
 # variável — nunca "dois comandos" numa palavra que não é a causa

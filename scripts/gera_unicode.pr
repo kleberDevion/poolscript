@@ -72,7 +72,7 @@ str funct hx(int v) {
 }
 
 # as marcas de uma propriedade binária, lidas de um arquivo de faixas
-Null funct marca(list props, str caminho, str nome, int bit) {
+void funct marca(list props, str caminho, str nome, int bit) {
     for each l in linhas(caminho) {
         list p = l.split(";")
         if p[1].strip() == nome {

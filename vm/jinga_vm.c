@@ -11140,6 +11140,10 @@ static int aceita_obj(const Value *v)
 /* `long`: inteiro de qualquer tamanho — cabendo ou não em 64 bits. */
 static int aceita_long(const Value *v)  { return EH_INTEIRO(*v); }
 static int aceita_byte(const Value *v)  { return EH_BYTES(*v); }
+/* `void` não é valor de nada: só existe como tipo de retorno de quem não
+ * devolve. A pertinência é sempre falsa, então nenhuma variável `void` aceita
+ * escrita — e o compilador recusa `void x = ...` na declaração. */
+static int aceita_void(const Value *v)  { (void)v; return 0; }
 
 /* A largura fixa do tipo (`ps_tipo_largura`). É a MESMA tabela de
  * `ps_tipos.h`, repetida aqui porque a VM monta o próprio enum (`TIPO_*`) e
@@ -33017,6 +33021,21 @@ void ps_metadata_json(FILE *saida)
             if (i) fputc(',', f);
             fprintf(f, "\n  ");
             jm_txt(f, td[i]);
+        }
+    }
+    /* Os tipos de LARGURA FIXA (`int8_t`…`flo256_t`), também da tabela: o
+     * realce os pinta como NOME de tipo (teal #4EC9B0), não como palavra
+     * primitiva — é a convenção do C# (`int` azul, `Int32` teal). Sai daqui
+     * para o editor não ter lista digitada. */
+    fprintf(f, "\n ],\n \"tipos_largura\": [");
+    {
+        int n = 0;
+        for (size_t i = 0; i < sizeof(TIPOS) / sizeof(TIPOS[0]); i++) {
+            int lb = 0, lf = 0;
+            if (!ps_tipo_largura((int)i, &lb, &lf)) continue;
+            if (n++) fputc(',', f);
+            fprintf(f, "\n  ");
+            jm_txt(f, TIPOS[i].nome);
         }
     }
     fprintf(f, "\n ],\n \"keywords\": [");

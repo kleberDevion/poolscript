@@ -64,7 +64,7 @@ str TMP = "ps_confere_saida_tmp_" + str(date.timestamp_ms())
 # ligado ou não (o resultado em `r`, como no `executa`). Com `preparo` (o
 # contexto da página, quando o bloco roda sem ele), o preparo roda antes, na
 # mesma pasta: é o que cria o que a página pressupõe (um arquivo, uma tabela).
-Null funct roda(str trab, list prefixo, str preparo, str codigo, str entrada, bool jit, flo prazo,
+void funct roda(str trab, list prefixo, str preparo, str codigo, str entrada, bool jit, flo prazo,
                 dict r) {
     str pasta = trab + "/ex"
     if os.isdir(pasta) {
@@ -90,7 +90,7 @@ Null funct roda(str trab, list prefixo, str preparo, str codigo, str entrada, bo
 
 
 # O bloco passa no --check sozinho, sem o contexto da página? (em `r["ok"]`)
-Null funct checa_sozinho(str trab, str codigo, dict r) {
+void funct checa_sozinho(str trab, str codigo, dict r) {
     os.writeFile(trab + "/sozinho.pr", codigo + "\n")
     str s = os.run([sys.executable, "--check", trab + "/sozinho.pr"], capture=True)
     r["ok"] = s.strip().startswith("{\"ok\":true")

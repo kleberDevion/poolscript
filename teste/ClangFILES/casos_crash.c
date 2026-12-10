@@ -63,12 +63,12 @@ const Caso CASOS_CRASH[] = {
   "erro: the repetition number is too large (linha 3)\nerro: the repetition number is too large (linha 8)\nTrue False", NULL, 0 },
 /* ── sonda 2, parser e compilador: recursao e tetos (lote 3) ──────────────── */
 { "return dentro de finally nao recompila o finally sem fim (era segfault)",
-  "Null funct f() {\n    try {\n        post(\"corpo\")\n    } finally {\n        return\n    }\n}\nf()\npost(\"depois\")\n", "corpo\ndepois", NULL, 0 },
+  "void funct f() {\n    try {\n        post(\"corpo\")\n    } finally {\n        return\n    }\n}\nf()\npost(\"depois\")\n", "corpo\ndepois", NULL, 0 },
 { "return no try e no finally, break no finally dentro de laco",
   "int funct g() {\n    try {\n        return 1\n    } finally {\n        return 2\n    }\n}\npost(g())\n"
   "for each i in [1, 2] {\n    try {\n        post(\"tenta\", i)\n    } finally {\n        break\n    }\n}\npost(\"fim\")\n", "2\ntenta 1\nfim", NULL, 0 },
 { "return no try com finally roda o finally uma vez, e o fim normal tambem",
-  "Null funct h(int n) {\n    try {\n        if n > 0 {\n            post(\"ret\", n)\n            return\n        }\n    } finally {\n        post(\"finally\", n)\n    }\n    post(\"fim\", n)\n}\nh(5)\nh(0)\n",
+  "void funct h(int n) {\n    try {\n        if n > 0 {\n            post(\"ret\", n)\n            return\n        }\n    } finally {\n        post(\"finally\", n)\n    }\n    post(\"fim\", n)\n}\nh(5)\nh(0)\n",
   "ret 5\nfinally 5\nfinally 0\nfim 0", NULL, 0 },
 { "soma plana de 8000 termos compila e roda (a cadeia a esquerda nao e recursao)",
   /* gerado pelo proprio programa: 8000 termos a mao nao cabem aqui */
@@ -83,7 +83,7 @@ const Caso CASOS_CRASH[] = {
   "import os\nimport sys\n"
   "str b = \"if True { \" * 8000 + \"post(1)\" + \" }\" * 8000 + \"\\n\"\n"
   "using open(\"b.pr\", \"w\") as f { f.write(b) }\n"
-  "str d = \"funct a(Object f) { return f }\\n\" + \"@a\\n\" * 20000 + \"Null funct h() { post(1) }\\nh()\\n\"\n"
+  "str d = \"funct a(Object f) { return f }\\n\" + \"@a\\n\" * 20000 + \"void funct h() { post(1) }\\nh()\\n\"\n"
   "using open(\"d.pr\", \"w\") as f { f.write(d) }\n"
   "for each nome in [\"b.pr\", \"d.pr\"] {\n"
   "    Process p = os.run([sys.executable, \"--check\", nome], capture=\"live\")\n"
@@ -172,7 +172,7 @@ const Caso CASOS_CRASH[] = {
    * sai antes de rodar, apontando a instrucao que chega ao maximo */
   "import os\nimport sys\n"
   "list partes = []\nfor each i in range(1, 70001) { partes.append(str(i)) }\n"
-  "using open(\"a.pr\", \"w\") as f { f.write(\"Null funct f(*a) { post(len(a)) }\\nf(\" + \", \".join(partes) + \")\\npost(\\\"depois\\\")\\n\") }\n"
+  "using open(\"a.pr\", \"w\") as f { f.write(\"void funct f(*a) { post(len(a)) }\\nf(\" + \", \".join(partes) + \")\\npost(\\\"depois\\\")\\n\") }\n"
   "Process p = os.run([sys.executable, \"a.pr\"], capture=\"live\")\n"
   "str e = \"\"\nwhile True {\n    str parte = p.read_err(65536)\n    if parte == \"\" { break }\n    e = e + parte\n}\nstr t = p.read(65536)\nint rc = p.wait()\n"
   "post(rc, t.strip() == \"\", \"RecursionError: pilha de valores insuficiente (70001 valores)\" in e, \"linha 2\" in e)\n",
@@ -180,8 +180,8 @@ const Caso CASOS_CRASH[] = {
 { "3000 argumentos dentro de async funct: a fibra tem 2048 valores, o erro diz a conta e 1000 cabem",
   "import os\nimport sys\n"
   "list partes = []\nfor each i in range(1, 3001) { partes.append(str(i)) }\n"
-  "using open(\"b.pr\", \"w\") as f { f.write(\"Null funct f(*a) { post(len(a)) }\\nasync Null funct g() {\\n    f(\" + \", \".join(partes) + \")\\n}\\nawait g()\\npost(\\\"depois\\\")\\n\") }\n"
-  "using open(\"c.pr\", \"w\") as f { f.write(\"Null funct f(*a) { post(len(a)) }\\nasync Null funct g() {\\n    f(\" + \", \".join(partes[0:1000]) + \")\\n}\\nawait g()\\npost(\\\"depois\\\")\\n\") }\n"
+  "using open(\"b.pr\", \"w\") as f { f.write(\"void funct f(*a) { post(len(a)) }\\nasync void funct g() {\\n    f(\" + \", \".join(partes) + \")\\n}\\nawait g()\\npost(\\\"depois\\\")\\n\") }\n"
+  "using open(\"c.pr\", \"w\") as f { f.write(\"void funct f(*a) { post(len(a)) }\\nasync void funct g() {\\n    f(\" + \", \".join(partes[0:1000]) + \")\\n}\\nawait g()\\npost(\\\"depois\\\")\\n\") }\n"
   "Process p = os.run([sys.executable, \"b.pr\"], capture=\"live\")\n"
   "str e = \"\"\nwhile True {\n    str parte = p.read_err(65536)\n    if parte == \"\" { break }\n    e = e + parte\n}\nstr t = p.read(65536)\nint rc = p.wait()\n"
   "post(rc, t.strip() == \"\", \"pilha de valores insuficiente (3001 valores)\" in e)\n"
