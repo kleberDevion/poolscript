@@ -3767,6 +3767,9 @@ static const char *tp_ret_decl(PSNode *decl)
     if (decl->is_async) return "future";
     if (tp_tem_yield(decl->b)) return "generator";
     if (!decl->texto2) return NULL;
+    /* `void funct` devolve `Null`: para a análise, é o tipo do valor (a
+     * `Null funct` dizia isso, e `f().foo()` era erro antes de rodar). */
+    if (!strcmp(decl->texto2, "void")) return "Null";
     return tp_canon(decl->texto2);
 }
 
@@ -3850,16 +3853,20 @@ static void tp_confere_sobrescrita(C *c, PSNode *cls)
             PSNode *pm = pn ? tp_metodo_dono(c, pn, m->texto, 0, &dono) : NULL;
             if (!pm) continue;
             const char *pt = tp_ret_decl(pm);
+            /* a frase mostra o que está ESCRITO: `tp_ret_decl` devolve `Null`
+             * para a `void funct` (é o valor), mas quem lê espera `void`. */
+            const char *pt_esc = (pt && !strcmp(pt, "Null") && pm->texto2
+                                  && !strcmp(pm->texto2, "void")) ? "void" : pt;
             if (!pt || pm->is_private || tp_metodo_decorado(c, dono, pm)) break;
             PSNode tmp;
             if (!m->texto2)
                 terro(c, no_do_nome(m, &tmp), "TypeError",
                       "%s() de %s nao declara o retorno e sobrescreve %s() de %s, que devolve %s: declare %s funct %s",
-                      m->texto, cls->texto, m->texto, dono, pt, pt, m->texto);
+                      m->texto, cls->texto, m->texto, dono, pt_esc, pt_esc, m->texto);
             else if (tp_aceita(c, pt, tp_canon(m->texto2), NULL, 1) == T_NAO)
                 terro(c, no_do_nome(m, &tmp), "TypeError",
                       "%s() de %s devolve %s e sobrescreve %s() de %s, que devolve %s",
-                      m->texto, cls->texto, tp_canon(m->texto2), m->texto, dono, pt);
+                      m->texto, cls->texto, tp_canon(m->texto2), m->texto, dono, pt_esc);
             break;
         }
     }
@@ -5809,7 +5816,7 @@ static int tp_arg_de_saida(C *c, Unidade *u, PSNode *call)
  * curso (`c->alvo_chamado`): esse é a chamada direta, conferida. */
 static void tp_saida_como_valor(C *c, Unidade *u, PSNode *n)
 {
-    if (!u->tipo_ret_nome || !strcmp(u->tipo_ret_nome, "Null") || n == c->alvo_chamado) return;
+    if (!u->tipo_ret_nome || !strcmp(u->tipo_ret_nome, "void") || n == c->alvo_chamado) return;
     if (tp_saida_do_alvo(c, u, n) == -1) return;
     /* o nome como foi escrito: `sys.stdout.write`, `os.warn`, `f.write` */
     const PSNode *partes[8];
@@ -5838,9 +5845,10 @@ static void tp_saida_como_valor(C *c, Unidade *u, PSNode *n)
 static void tp_confere_saida(C *c, Unidade *u, PSNode *n)
 {
     c->saida_tipo = NULL;
-    /* `Null funct` não devolve valor: a regra da saída é de funct que devolve
-     * (decisão dele, 2026-10-05: `post` de qualquer coisa vale nela) */
-    if (!u->tipo_ret_nome || !strcmp(u->tipo_ret_nome, "Null")) return;
+    /* `void funct` não devolve valor: a regra da saída é de funct que devolve
+     * (decisão dele, 2026-10-05: `post` de qualquer coisa vale nela). O
+     * especificador era `Null` e virou `void` (2026-12-09). */
+    if (!u->tipo_ret_nome || !strcmp(u->tipo_ret_nome, "void")) return;
     int idx = tp_arg_de_saida(c, u, n);
     if (idx == -1) return;
     int pos = 0, talvez = 0;
@@ -5858,7 +5866,11 @@ static void tp_confere_saida(C *c, Unidade *u, PSNode *n)
         pos++;
     }
     if (!talvez) return;
-    c->saida_tipo = u->tipo_ret_nome;
+    /* Para a ANÁLISE, o retorno de uma `void funct` é `Null` (é o valor que
+     * ela devolve): sem isto o checador parava de ver `f().foo()` e recusava
+     * em runtime em vez de antes de rodar (a `Null funct` dava isso). */
+    c->saida_tipo = (u->tipo_ret_nome && !strcmp(u->tipo_ret_nome, "void"))
+                    ? "Null" : u->tipo_ret_nome;
     c->saida_indice = idx;
     snprintf(c->saida_rotulo, sizeof(c->saida_rotulo), "saída de %s()", u->nome_funct ? u->nome_funct : "?");
 }
@@ -7453,14 +7465,16 @@ static void stmt_no_corpo(C *c, Unidade *u, PSNode *n)
             /* funct tipada: todo `return` devolve o tipo dela */
             if (u->tipo_ret_nome && !(!n->a && c->dentro_count_each > 0)) {
                 if (!n->a) {
-                    /* na `Null funct` o `return` seco é o jeito de sair */
-                    if (!u->tipo_ret && strcmp(u->tipo_ret_nome, "Null") != 0)
+                    /* na `void funct` o `return` seco é o jeito de sair */
+                    if (!u->tipo_ret && strcmp(u->tipo_ret_nome, "void") != 0)
                         terro(c, n, "AttributedValueError",
                               "%s() devolve %s, e `return` sem valor devolveria Null",
                               u->nome_funct ? u->nome_funct : "?", u->tipo_ret_nome);
-                } else if (!(u->tipo_ret && n->a->kind == N_LITERAL && n->a->lit == L_NULL)) {
-                    /* `return Null` numa `int`/`bool funct` é o `return` seco:
-                     * o sentinela (0 / True) */
+                } else if (!(n->a->kind == N_LITERAL && n->a->lit == L_NULL
+                             && (u->tipo_ret || !strcmp(u->tipo_ret_nome, "void")))) {
+                    /* `return Null` numa `int`/`bool funct` é o `return` seco
+                     * (o sentinela: 0 / True), e na `void funct` é o return
+                     * seco (2026-12-09: a `Null funct` aceitava do mesmo jeito). */
                     const char *vt = tp_de(c, u, n->a);
                     int v = tp_aceita(c, u->tipo_ret_nome, vt, n->a, 1);
                     if (v == T_NAO)
@@ -9453,8 +9467,8 @@ static int32_t compila_funct_em(C *c, PSNode *n, Unidade *pai)
     stmts_de(c, &u, n->b);
     /* Chegar ao fim devolve Null, e Null não é valor de nenhum tipo escrito
      * — a não ser `int`/`bool`, cujo fim é o sentinela 0/True, e a própria
-     * `Null funct`, que não devolve valor. Gerador devolve o gerador. */
-    if (u.tipo_ret_nome && !u.tipo_ret && strcmp(u.tipo_ret_nome, "Null") != 0
+     * `void funct`, que não devolve valor. Gerador devolve o gerador. */
+    if (u.tipo_ret_nome && !u.tipo_ret && strcmp(u.tipo_ret_nome, "void") != 0
             && !tp_tem_yield(n->b) && !tp_termina(n->b))
         terro(c, n, "AttributedValueError",
               "%s() devolve %s e pode chegar ao fim sem return (o fim devolveria Null)",

@@ -24,7 +24,7 @@ list ARQS_CASOS = ["teste/ClangFILES/casos_linguagem.c", "teste/ClangFILES/casos
 
 # Guarda `texto` como um ou mais trechos de até MAX caracteres, cortando
 # entre parágrafos; parágrafo maior que 2·MAX (código longo) é cortado seco.
-Null funct poe(list textos, str fonte, str texto) {
+void funct poe(list textos, str fonte, str texto) {
     str t = texto.strip()
     if t == "" { return }
     if len(t) <= MAX {
@@ -63,7 +63,7 @@ list funct lista_md(str dir) {
 }
 
 # Uma seção por título do markdown; `#` dentro de bloco de código não é título.
-Null funct secoes_md(list textos, str arq) {
+void funct secoes_md(list textos, str arq) {
     str titulo = ""
     list corpo = []
     bool em_codigo = False
@@ -82,7 +82,7 @@ Null funct secoes_md(list textos, str arq) {
 
 # Uma seção vira trecho se tem texto (o que vem antes do 1º título costuma
 # ser vazio).
-Null funct secao(list textos, str arq, str titulo, list corpo) {
+void funct secao(list textos, str arq, str titulo, list corpo) {
     str texto = "\n".join(corpo).strip()
     if texto == "" and titulo == "" { return }
     poe(textos, arq + " :: " + titulo, "# " + titulo + "\n" + texto)

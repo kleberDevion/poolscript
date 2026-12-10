@@ -24,7 +24,7 @@ str GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 # Uma linha na saída, já escrita: o driver mata o par no fim, e o que
 # ficasse no buffer se perdia.
-Null funct anota(str s) {
+void funct anota(str s) {
     post(s)
     sys.stdout.flush()
 }
@@ -112,7 +112,7 @@ bool funct precisa(Object c, list buf, int n) {
 
 
 # Um frame do servidor: sem máscara.
-Null funct manda(Object c, int opcode, byte dados) {
+void funct manda(Object c, int opcode, byte dados) {
     int n = len(dados)
     list cab = [0x80 | opcode]
     if n < 126 {
@@ -157,7 +157,7 @@ bool funct aperta_mao(Object c, list buf) {
 
 
 # Atende uma conexão até o close ou o fim.
-Null funct atende(Object c) {
+void funct atende(Object c) {
     list buf = [bytes.new(0)]
     if not aperta_mao(c, buf) {
         return

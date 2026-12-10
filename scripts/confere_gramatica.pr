@@ -73,7 +73,7 @@ dict PONTUACAO = {"LPAREN": "(", "RPAREN": ")", "LBRACK": "[", "RBRACK": "]", "L
 # ── os programas ───────────────────────────────────────────────────────────
 
 # Grava o programa e guarda de onde ele veio.
-Null funct novo(list progs, str trab, str texto, dict de) {
+void funct novo(list progs, str trab, str texto, dict de) {
     str arq = trab + "/p" + str(progs.len() + 1) + ".pr"
     os.writeFile(arq, texto)
     de["arq"] = arq
@@ -86,7 +86,7 @@ Null funct novo(list progs, str trab, str texto, dict de) {
 # Os blocos da doc, como no portão `check` do P1: cada bloco ```ps (com
 # `jinga`, `ps contexto` e `ps sem-rodar`) com os ```ps contexto anteriores da
 # página na frente.
-Null funct da_doc(list progs, list paginas, str trab) {
+void funct da_doc(list progs, list paginas, str trab) {
     for each md in lista_md("docs") {
         str contexto = ""
         for each b in blocos_de(os.readFile(md)) {
@@ -303,7 +303,7 @@ list funct confere_lexico(dict formas, list linhas, list todos) {
 
 # Guarda um achado: a página, a impressão (o programa junto do que se
 # conferiu) e o texto pra quem lê.
-Null funct acha(list achados, dict p, str o_que, str frase) {
+void funct acha(list achados, dict p, str o_que, str frase) {
     addEnd(achados, {"pagina": p["pagina"], "codigo": p["codigo"] + "\n#gramatica " + o_que,
                      "onde": p["onde"] + ": " + frase, "linha": p["linha"]})
 }
@@ -322,7 +322,7 @@ str funct lugar_de(dict p, int l) {
 
 
 # Confere um programa: o léxico, a gramática contra o parser e os dois modos.
-Null funct confere(dict g, dict formas, dict p, dict chk, list achados, dict conta, dict cob) {
+void funct confere(dict g, dict formas, dict p, dict chk, list achados, dict conta, dict cob) {
     str tok_txt = le_ou_vazio(p["arq"] + ".tok")
     str ast_txt = le_ou_vazio(p["arq"] + ".ast")
     if not tok_txt.startswith("{") or not ast_txt.startswith("{") {

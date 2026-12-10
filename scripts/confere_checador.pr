@@ -82,7 +82,7 @@ int PORTA_BASE = 28970
 # ── o que a doc diz de cada membro ───────────────────────────────────────────
 
 # Junta `nome` na lista de `d[chave]`, sem repetir.
-Null funct junta(dict d, str chave, str nome) {
+void funct junta(dict d, str chave, str nome) {
     if not (chave in d) {
         d[chave] = []
     }
@@ -156,7 +156,7 @@ str funct nome_antes(str s, int fim) {
 # Uma assinatura (`os.run(args: list | str, capture: bool = False)`): os
 # nomes dos parâmetros vão pra `nomes_doc[membro]`, e o 1º tipo de cada um pra
 # `tipos_doc[membro][parâmetro]`.
-Null funct le_assinatura(str s, dict nomes_doc, dict tipos_doc) {
+void funct le_assinatura(str s, dict nomes_doc, dict tipos_doc) {
     int ab = s.find("(")
     if ab <= 0 {
         return
@@ -201,7 +201,7 @@ Null funct le_assinatura(str s, dict nomes_doc, dict tipos_doc) {
 # Os nomes que as chamadas de um exemplo passam por nome
 # (`cors(app, origins=lista)`): `nome=` dentro dos parênteses, fora de outros
 # parênteses, e que não seja `==`.
-Null funct le_exemplo(str texto, dict nomes_doc) {
+void funct le_exemplo(str texto, dict nomes_doc) {
     int i = 0
     while i < texto.len() {
         if texto[i] == "(" {
@@ -226,7 +226,7 @@ Null funct le_exemplo(str texto, dict nomes_doc) {
 
 # Lê a doc inteira: os títulos com assinatura, os blocos ```assinatura e os
 # exemplos (```ps, ```ps contexto, ```ps sem-rodar).
-Null funct le_doc(dict nomes_doc, dict tipos_doc) {
+void funct le_doc(dict nomes_doc, dict tipos_doc) {
     for each md in lista_md("docs") {
         str txt = os.readFile(md)
         for each l in txt.splitlines() {
@@ -387,7 +387,7 @@ list funct chamadas_de(dict mb, dict nomes_doc, dict tipos_doc, dict boas) {
 # (`jinker.cors(jinker.Jinker())`, `regex.compile("a")`): o nome chamado ->
 # os argumentos. A chamada R do membro usa estes argumentos quando a doc não
 # dá o tipo dos parâmetros. Põe em `boas`.
-Null funct chamadas_boas(dict donos, dict boas) {
+void funct chamadas_boas(dict donos, dict boas) {
     for each t in donos.keys() {
         str e = donos[t][1].replace("@TMP@", ".")
         int ab = e.find("(")
@@ -433,9 +433,9 @@ str funct texto_de(dict mb, list c) {
 
 # ── os dois lados ────────────────────────────────────────────────────────────
 
-# Grava o arquivo. É `Null funct` porque, numa funct tipada, a chamada solta
+# Grava o arquivo. É `void funct` porque, numa funct tipada, a chamada solta
 # que devolve valor (o `os.writeFile`) conta como saída dela.
-Null funct grava(str caminho, str texto) {
+void funct grava(str caminho, str texto) {
     os.writeFile(caminho, texto)
 }
 
@@ -526,7 +526,7 @@ dict funct confere(str trab, str fonte) {
 # A anotação de cada chamada, num arquivo da pasta da rodada: o que o programa
 # escreveu antes de sair (`sys.exit`) ou de travar fica.
 str funct anota_def(str pasta) {
-    return ("Null funct p2_anota(str p2_l) {\n    using open(\"" + pasta
+    return ("void funct p2_anota(str p2_l) {\n    using open(\"" + pasta
             + "/p2_r.txt\", \"a\") as p2_a {\n"
             + "        p2_a.write(p2_l.replace(\"\\n\", \" \") + \"\\n\")\n    }\n}\n")
 }
@@ -712,7 +712,7 @@ str funct servidor(dict mb, list cs, list indices, str pasta, int porta) {
 str funct cliente(dict mb, list cs, list indices, str pasta, int porta) {
     str url = "http://127.0.0.1:" + str(porta)
     str s = ("import os\nimport sys\nimport request\nimport sockets\n" + anota_def(pasta)
-             + "Null funct p2_grava(str c, str t) {\n    os.writeFile(c, t)\n}\n"
+             + "void funct p2_grava(str c, str t) {\n    os.writeFile(c, t)\n}\n"
              + "p2_grava(\"up.txt\", \"conteudo do upload\")\n"
              + "Process p2_srv = os.run([sys.executable, \"srv.pr\"], capture=\"live\")\n"
              + "int p2_n = 0\nbool p2_pronto = False\n"
@@ -867,7 +867,7 @@ bool funct vale_null(str r) {
 # Os achados de um membro: cada chamada em que os lados não concordam. A
 # chamada sobre um membro que vale Null não se compara: vai pra
 # `sem_comparar` (a leitura da propriedade que vale Null deu certo).
-Null funct compara(dict mb, list cs, list linhas, dict chk, dict r1, dict r2, list achados,
+void funct compara(dict mb, list cs, list linhas, dict chk, dict r1, dict r2, list achados,
                    list sem_comparar) {
     int i = 0
     for each c in cs {

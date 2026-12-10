@@ -366,11 +366,11 @@ static int eh_tipo_de_retorno(PSToken *t)
     if (eh_mod_funct(t)) return 0;
     /* Nome do usuário: classe, Entity, model, apelido de tipo. */
     if (t->type == T_IDENT || t->type == T_IDENT_UPPER) return 1;
-    /* `Null funct f()`: a funct que não devolve valor. O
-     * `Null` é literal, não nome, e sem esta linha a cabeça não era
-     * reconhecida: `static Null funct main()` virava três comandos e o erro
-     * saía no `static`. */
-    if (t->type == T_NULL) return 1;
+    /* `Null funct f()` era a funct que não devolve valor. SAIU (2026-12-09):
+     * o especificador é `void funct` (o `void` é tipo contextual da tabela).
+     * O `Null` deixa de ser tipo de retorno — quem escrever `Null funct`
+     * recebe o erro de cabeça mal escrita, que nomeia o `void`. */
+    if (t->type == T_NULL) return 0;
     if (t->type != T_KW) return 0;
     /* palavra-chave que é tipo declarável, pela tabela única (ps_tipos.def) */
     const PSTipoInfo *ti = ps_tipo_info(t->texto);
@@ -552,6 +552,25 @@ static int corpo_depois_dos_parenteses(P *p, int j)
  * nada na linguagem começa assim. */
 static int recusa_funct_esquecida(P *p)
 {
+    /* `Null` na frente de uma cabeça (`Null funct f()`, `static Null funct`,
+     * `Null async funct`): era o especificador de "não devolve valor", que
+     * virou `void` (2026-12-09). A frase é a de migração — manda trocar, em vez
+     * de acusar "dois comandos" ou "faltou funct", que apontam o lugar errado.
+     * Procura o `Null` depois dos modificadores da cabeça. */
+    for (int base = 0; base < 4; base++) {
+        PSToken *q = espia(p, base);
+        if (q->type != T_NULL) continue;
+        /* `Null funct`, `Null async funct`, `Null int funct`: depois do `Null`
+         * vem no máximo dois nomes de cabeça e o `funct` */
+        int k = 0;
+        while (k < 2 && (espia(p, base + 1 + k)->type == T_IDENT
+                         || espia(p, base + 1 + k)->type == T_IDENT_UPPER
+                         || espia(p, base + 1 + k)->type == T_KW)) k++;
+        if (espia(p, base + 1 + k)->sym == PS_SYM_FUNCT) {
+            perro(p, "'Null funct' saiu: a funct que nao devolve valor e 'void funct'", q);
+            return 1;
+        }
+    }
     int j = 0;
     while (eh_mod_de_cabeca(espia(p, j)) || eh_tipo_de_retorno(espia(p, j))) j++;
     if (j < 2) return 0;
@@ -596,7 +615,15 @@ static int recusa_funct_esquecida(P *p)
  * variavel", "o campo", "o parametro". */
 static void recusa_null_como_tipo(P *p, PSToken *t, const char *quem)
 {
-    perro_f(p, t, "'Null' so e tipo no retorno de funct (Null funct f() { ... }): %s leva um tipo de valor",
+    perro_f(p, t, "'Null' nao e tipo: %s leva um tipo de valor (quem nao devolve valor e 'void funct')",
+            quem);
+}
+
+/* `void` é tipo de RETORNO de quem não devolve valor; uma variável/campo/parâmetro `void`
+ * não tem valor possivel, e a frase diz isso em vez de "tipo desconhecido". */
+static void recusa_void_como_tipo(P *p, PSToken *t, const char *quem)
+{
+    perro_f(p, t, "'void' so vale no retorno de funct (void funct f() { ... }): %s leva um tipo de valor",
             quem);
 }
 
@@ -652,6 +679,12 @@ static int recusa_tipo_de_valor(P *p, const char *quem)
     }
     if (t->type == T_NULL && (espia(p, 1)->type == T_IDENT || espia(p, 1)->type == T_IDENT_UPPER)) {
         recusa_null_como_tipo(p, t, quem);
+        return 1;
+    }
+    /* `void` numa variável/campo/parâmetro: não há valor possivel */
+    if (t->texto && !strcmp(t->texto, "void")
+            && (espia(p, 1)->type == T_IDENT || espia(p, 1)->type == T_IDENT_UPPER)) {
+        recusa_void_como_tipo(p, t, quem);
         return 1;
     }
     return 0;
@@ -3736,6 +3769,19 @@ static PSNode *exige_fim_de_comando(P *p, int32_t ini, PSNode *r, int membro)
         case T_INT: case T_FLO: case T_STR: case T_FSTRING: case T_BOOL:
         case T_NULL: case T_COLOR: case T_BYTES: case T_AT:
         case T_LPAREN: case T_LBRACK:
+            /* `Null funct f()`: o especificador de "não devolve valor" virou
+             * `void` (2026-12-09). A frase certa, e não "dois comandos". */
+            if (t->type == T_NULL) {
+                /* `Null funct`, `Null async funct`, `Null int funct`: o
+                 * especificador de "não devolve valor" virou `void`
+                 * (2026-12-09). Depois do `Null` vem até dois nomes e o `funct`. */
+                int k = 0;
+                while (k < 2 && (espia(p, 1 + k)->type == T_IDENT
+                                 || espia(p, 1 + k)->type == T_IDENT_UPPER
+                                 || espia(p, 1 + k)->type == T_KW)) k++;
+                if (espia(p, 1 + k)->sym == PS_SYM_FUNCT)
+                    perro(p, "'Null funct' saiu: a funct que nao devolve valor e 'void funct'", t);
+            }
             break;
         default:
             return r;
@@ -3770,6 +3816,27 @@ static PSNode *statement(P *p)
     int itens = p->itens;               /* comando (corpo de lambda) não é item */
     p->itens = 0;
     pula_separadores(p);
+    /* `Null funct` / `static Null funct` / `Null async funct`: a migração
+     * para `void` (2026-12-09) tem que vencer ANTES de qualquer outro erro,
+     * senão o `Null` vira NameError/"dois comandos" e aponta o lugar errado.
+     * Olha adiante sem consumir: modificador(es) + `Null` + até dois nomes +
+     * `funct`. */
+    {
+        int k = 0;
+        while (k < 4 && (eh_mod_de_cabeca(espia(p, k)) || espia(p, k)->type == T_IDENT
+                         || espia(p, k)->type == T_IDENT_UPPER)) {
+            if (espia(p, k)->type == T_NULL) break;
+            k++;
+        }
+        if (espia(p, k)->type == T_NULL) {
+            int m2 = k + 1;
+            while (m2 < k + 3 && !eh_kw_funct(espia(p, m2)) && (espia(p, m2)->type == T_IDENT
+                                  || espia(p, m2)->type == T_IDENT_UPPER
+                                  || espia(p, m2)->type == T_KW)) m2++;
+            if (espia(p, m2)->sym == PS_SYM_FUNCT)
+                perro(p, "'Null funct' saiu: a funct que nao devolve valor e 'void funct'", espia(p, k));
+        }
+    }
     int32_t ini = p->pos;
     PSNode *r = statement_no(p);
     fecha_no(p, r, ini);
@@ -3880,6 +3947,38 @@ static PSNode *statement_no(P *p)
     PSToken *t = atual(p);
 
     if (t->type == T_EOF) return NULL;
+    /* `static Null funct f()`: o `Null` vem DEPOIS do modificador, então o
+     * `statement_no` recebe o `static` e nunca vê o `Null`. A mesma
+     * migração, olhando adiante pelos modificadores de cabeça. */
+    /* Caminha a cabeça (`static`, `async`, tipo) até achar um `Null`
+     * seguido de `funct`. */
+    {
+        int k = 0;
+        while (k < 4 && (eh_mod_de_cabeca(espia(p, k)) || eh_tipo_de_retorno(espia(p, k)))) k++;
+        if (espia(p, k)->type == T_NULL) {
+            int m2 = k + 1;
+            while (m2 < k + 3 && !eh_kw_funct(espia(p, m2))
+                   && (espia(p, m2)->type == T_IDENT || espia(p, m2)->type == T_IDENT_UPPER
+                       || espia(p, m2)->type == T_KW)) m2++;
+            if (eh_kw_funct(espia(p, m2)))
+                perro(p, "'Null funct' saiu: a funct que nao devolve valor e 'void funct'", espia(p, k));
+        }
+    }
+
+    /* `Null funct f()` (e `static Null`, `Null async`, `Null int funct`): o
+     * especificador de "não devolve valor" virou `void` (2026-12-09). Aqui, e
+     * não no fim do comando: o `Null` é lido como expressão, e sem esta
+     * recusa o `funct` vira o "segundo comando" (o `^` aponta o lugar errado). */
+    if (t->type == T_NULL) {
+        /* depois do `Null` vem o `funct` (direto, ou depois de `async`/tipo);
+         * o laço NÃO pode consumir o próprio `funct` */
+        int k = 1;
+        while (k < 3 && !eh_kw_funct(espia(p, k))
+               && (espia(p, k)->type == T_IDENT || espia(p, k)->type == T_IDENT_UPPER
+                   || espia(p, k)->type == T_KW)) k++;
+        if (eh_kw_funct(espia(p, k)))
+            perro(p, "'Null funct' saiu: a funct que nao devolve valor e 'void funct'", t);
+    }
 
     if (eh_palavra_de_clausula(t)) { recusa_clausula_solta(p, t); return NULL; }
 

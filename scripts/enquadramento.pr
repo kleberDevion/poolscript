@@ -8,7 +8,7 @@
 import json
 
 # Manda `obj` como uma mensagem.
-Null funct manda_mensagem(socket sock, dict obj) {
+void funct manda_mensagem(socket sock, dict obj) {
     byte corpo = json.stringify(obj).encode()
     sock.sendall(("Content-Length: " + str(len(corpo)) + "\r\n\r\n").encode() + corpo)
 }

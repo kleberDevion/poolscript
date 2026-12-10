@@ -67,8 +67,12 @@ syn match   psModelParam "\<\%(length\|regex\|in\|not_in\|min\|max\|optional\|of
 " ── tipos ───────────────────────────────────────────────────────────────────
 " GERADO: tipos
 syn keyword psType     str int flo bool list dict tup char Object long byte
-      \ int256_t int128_t int64_t int32_t int16_t int8_t flo256_t flo128_t
-      \ flo64_t flo32_t flo16_t flo8_t type PoolFile
+      \ type PoolFile void
+" Tipos de largura fixa (int8_t..flo256_t): NOME de tipo, não palavra primitiva.
+" O tema os pinta no teal #4EC9B0, como `Int32` no C# — não como `int`.
+" GERADO: largura
+syn keyword psTipoLargura int256_t int128_t int64_t int32_t int16_t int8_t
+      \ flo256_t flo128_t flo64_t flo32_t flo16_t flo8_t
 " Nenhum apelido de tipo (sairam em 2026-12-09): cada tipo tem a grafia canônica,
 " e `string`/`String`/`json`/`object`… são nome comum.
 " GERADO: apelidos
@@ -143,6 +147,9 @@ hi def link psFunctKw      Keyword
 hi def link psClassKw      Structure
 hi def link psFuncName     Function
 hi def link psTypeName     Type
+" Tipos de largura fixa: tema que define psTipoLargura (o ariake-dark dá o
+" teal #4EC9B0) vence; sem ele, cai em Type, como os demais tipos.
+hi def link psTipoLargura  Type
 hi def link psBuiltin      @function.builtin
 hi def link psException    @type.builtin
 hi def link psBoolean      Boolean

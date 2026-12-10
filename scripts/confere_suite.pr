@@ -104,7 +104,7 @@ bool funct modulo_gerado(dict chk, str texto) {
 # ── a regra 3: o erro rodando que a doc promete pegar antes de rodar ─────────
 
 # Os nós da árvore, todos, numa lista (a árvore em `json` do `--ast`).
-Null funct nos_de(Object no, list saida) {
+void funct nos_de(Object no, list saida) {
     if type(no) == "dict" {
         dict d = no
         if "k" in d {
@@ -272,7 +272,7 @@ str funct promete(list nos, str erro, list modulos) {
 }
 
 
-Null funct acha(list achados, dict c, str regra, str frase) {
+void funct acha(list achados, dict c, str regra, str frase) {
     addEnd(achados, {"pagina": c["chave"], "codigo": c["texto"] + "\n#p4 " + regra,
                      "onde": c["chave"] + ": " + frase, "linha": 1})
 }
@@ -280,7 +280,7 @@ Null funct acha(list achados, dict c, str regra, str frase) {
 
 # As três regras num caso: `c` (o caso, com o arquivo e o texto) e `chk` (a
 # resposta do `--check`).
-Null funct classifica(dict c, dict chk, list modulos, list achados, dict conta) {
+void funct classifica(dict c, dict chk, list modulos, list achados, dict conta) {
     if not ("ok" in chk) {
         acha(achados, c, "sem resposta", "o --check não respondeu")
     } elif c["rc"] == 1 {
@@ -350,7 +350,7 @@ Null funct classifica(dict c, dict chk, list modulos, list achados, dict conta) 
 
 # A prova de que cada regra reprova: três casos de fora da suíte, cada um com a
 # expectativa que contradiz o motor. Cada regra tem que achar o dela.
-Null funct prova(str trab) {
+void funct prova(str trab) {
     list falsos = [
         {"nome": "regra 1", "rc": 0, "erro": Null, "texto": "post(nome_que_nao_existe)\n"},
         {"nome": "regra 2", "rc": 2, "erro": "SyntaxError: inventado", "texto": "post(1)\n"},

@@ -280,7 +280,7 @@ bool funct guarda(list casos, dict vistos, dict c) {
 }
 
 
-Null funct de_parsing(dict g, list casos, dict vistos, int n) {
+void funct de_parsing(dict g, list casos, dict vistos, int n) {
     list pecas = LETRAS + BRANCOS + BRANCOS + QUASE
     int i = 0
     while i < n {
@@ -295,7 +295,7 @@ Null funct de_parsing(dict g, list casos, dict vistos, int n) {
 
 # O `printf` mostra cada argumento entre colchetes: é o exemplo da página. Só
 # no Linux e no macOS, onde o `printf` existe como programa.
-Null funct de_run(dict g, list casos, dict vistos, int n) {
+void funct de_run(dict g, list casos, dict vistos, int n) {
     list pecas = ["a", "b", "ç", "日", "\U00020BB7", "1", "-", "=", "$", "|", ";", ">", "*", "#", "~",
                   " ", " ", " ", "\t", "\n", "'", "'", "\"", "\"", "\\", "\\"]
     int i = 0
@@ -343,7 +343,7 @@ str FONTE_CSV = ("import os\n"
 
 # Cabeçalho e linhas com aspas, vírgula e quebra dentro do campo, linha vazia,
 # linha com campo a mais ou a menos, nome repetido, e o fim `\n` ou `\r\n`.
-Null funct de_csv(dict g, list casos, dict vistos, int n) {
+void funct de_csv(dict g, list casos, dict vistos, int n) {
     int i = 0
     while i < n {
         str fim = "\r\n" if sorteia(g, 2) == 0 else "\n"
@@ -388,7 +388,7 @@ Null funct de_csv(dict g, list casos, dict vistos, int n) {
 }
 
 
-Null funct poe_validos(dict g, list bs, int ate) {
+void funct poe_validos(dict g, list bs, int ate) {
     int n = sorteia(g, ate + 1)
     int i = 0
     while i < n {
@@ -403,7 +403,7 @@ Null funct poe_validos(dict g, list bs, int ate) {
 # UTF-8 bom com, três vezes em quatro, um trecho que não é UTF-8: byte de
 # continuação solto, sequência longa demais, substituto, acima do U+10FFFF,
 # byte que nunca aparece e sequência cortada no fim ou no meio.
-Null funct de_utf8(dict g, list casos, dict vistos, int n) {
+void funct de_utf8(dict g, list casos, dict vistos, int n) {
     int i = 0
     while i < n {
         list bs = []
@@ -465,7 +465,7 @@ str FONTE_MKDIR = ("import os\n"
                    + "    }\n"
                    + "    return e\n"
                    + "}\n"
-                   + "Null funct arvore(str p, str pre) {\n"
+                   + "void funct arvore(str p, str pre) {\n"
                    + "    list nomes = []\n"
                    + "    dict tipos = {}\n"
                    + "    for each it in os.ls(p) {\n"
@@ -504,7 +504,7 @@ str funct fonte_mkdir(list ops) {
 # a divergência de cada caso tem uma causa só. Só no Linux e no macOS: as
 # frases de erro são as do POSIX (`[Errno 17] File exists`), e no Windows o
 # próprio Python dá outras.
-Null funct de_mkdir(dict g, list casos, dict vistos, int n) {
+void funct de_mkdir(dict g, list casos, dict vistos, int n) {
     int i = 0
     while i < n {
         list ops = [[caminho(g), sorteia(g, 2) == 0]]
@@ -522,7 +522,7 @@ str FONTE_ARGV = ("import os\nimport sys\n"
                   + "post(os.run(<<LISTA>>, capture=True))\n")
 
 # O programa filho mostra o `sys.argv` dele, um por linha, entre colchetes.
-Null funct de_argv(dict g, list casos, dict vistos, int n) {
+void funct de_argv(dict g, list casos, dict vistos, int n) {
     int i = 0
     while i < n {
         int na = sorteia(g, 7)
@@ -654,7 +654,7 @@ list DRIVER = [
 
 # ── rodar no motor ─────────────────────────────────────────────────────────
 
-Null funct grava(str caminho, str texto) {
+void funct grava(str caminho, str texto) {
     os.writeFile(caminho, texto)
 }
 

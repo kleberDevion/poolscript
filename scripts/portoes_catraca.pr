@@ -67,7 +67,7 @@ str funct linha_nova(str portao, str pagina, str codigo, int linha) {
 
 # As falhas conhecidas do `portao` neste sistema, em `r`: a chave
 # "página TAB impressão" vale o item. As linhas mal escritas vão pra `ruins`.
-Null funct conhecidas_de(str portao, dict r, list ruins) {
+void funct conhecidas_de(str portao, dict r, list ruins) {
     if not os.exists(CATRACA) {
         return
     }
@@ -120,7 +120,7 @@ Null funct conhecidas_de(str portao, dict r, list ruins) {
 # - "conhecidos": o texto de cada achado que é item aberto;
 # - "consertadas": o texto de cada entrada de página visitada que não falhou;
 # - "ruins": as linhas mal escritas do arquivo.
-Null funct aplica(str portao, list achados, list paginas, dict r) {
+void funct aplica(str portao, list achados, list paginas, dict r) {
     dict conhecidas = {}
     list ruins = []
     conhecidas_de(portao, conhecidas, ruins)
@@ -162,9 +162,9 @@ Null funct aplica(str portao, list achados, list paginas, dict r) {
 
 # O relatório da catraca: as conhecidas, as consertadas e as linhas ruins.
 # Põe `r["reprova"]` em True quando a catraca sozinha já reprova (consertada
-# ou linha ruim). É `Null funct` porque imprime: numa funct tipada, o `post`
+# ou linha ruim). É `void funct` porque imprime: numa funct tipada, o `post`
 # conta como saída dela.
-Null funct relata(dict r) {
+void funct relata(dict r) {
     post("falhas conhecidas (itens abertos da lista):", r["conhecidos"].len())
     for each c in r["conhecidos"] {
         post("  " + c)

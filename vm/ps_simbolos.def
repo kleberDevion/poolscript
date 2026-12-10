@@ -179,6 +179,9 @@ PS_SIMBOLO(COR_TEAL,    "teal",     PS_CAT_COR, 0)
 PS_SIMBOLO(CTX_STATIC,      "static",  PS_CAT_CTX, PS_F_MOD)
 PS_SIMBOLO(CTX_NONNULL,     "nonnull", PS_CAT_CTX, PS_F_MOD)
 PS_SIMBOLO(CTX_NONNULL_CAPS,"NonNull", PS_CAT_CTX, PS_F_MOD)
+/* `void`: tipo de retorno de quem não devolve valor. Contextual (não
+ * reservado) e tipo — `void funct main()` vale; `void = 1` continua nome. */
+PS_SIMBOLO(CTX_VOID,        "void",    PS_CAT_CTX, PS_F_TIPO_TO)
 PS_SIMBOLO(CTX_BASE,        "base",    PS_CAT_CTX, PS_F_CTX_RES)
 PS_SIMBOLO(CTX_FLOAT,       "float",   PS_CAT_CTX, PS_F_TIPO_TO)
 

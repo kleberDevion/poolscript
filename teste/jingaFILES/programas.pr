@@ -68,17 +68,17 @@ str funct novo(dict g, str prefixo) {
 
 # ── o escopo: os nomes declarados, com o tipo ──────────────────────────────
 
-Null funct entra(dict e) {
+void funct entra(dict e) {
     addEnd(e["pilha"], {})
 }
 
 
-Null funct sai(dict e) {
+void funct sai(dict e) {
     e["pilha"].pop()
 }
 
 
-Null funct declara(dict e, str nome, str tipo) {
+void funct declara(dict e, str nome, str tipo) {
     e["pilha"][e["pilha"].len() - 1][nome] = tipo
 }
 
@@ -553,9 +553,9 @@ list funct variantes(dict g, dict p) {
 
 # ── os oráculos ────────────────────────────────────────────────────────────
 
-# Grava o arquivo. É `Null funct` porque, numa funct tipada, o valor que o
+# Grava o arquivo. É `void funct` porque, numa funct tipada, o valor que o
 # `os.writeFile` devolve contaria como saída dela.
-Null funct grava(str arq, str texto) {
+void funct grava(str arq, str texto) {
     os.writeFile(arq, texto)
 }
 
