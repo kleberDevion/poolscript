@@ -1413,6 +1413,57 @@ int  j_valor(VM *vm, JLeitor *j, Value *out, int prof);
 int  ps_vm_fixa_raiz(VM *vm, Value v);
 const char *ps_vm_nome_do_tipo_valor(Value v);
 int  ps_vm_valor_para_texto(TxtBuf *t, const Value *v, int dentro);
+
+/* ── Fase 3a: o driver do qrcode (vm/drv_qr.c) ───────────────────────────
+ *
+ * Mesma regra da Fase 2: entra o que o driver CHAMA, e nada além. O
+ * `MOD_QRCODE` é a tabela de membros que o GET_MEMBER consulta, e por isso
+ * tem de ser visível de fora; os auxiliares (qr_* , met_qr_*) continuam
+ * `static` no drv_qr.c. */
+/* `MembroMod`/`ModuloNat` são o tipo das tabelas de membros de módulo. O
+ * núcleo faz `sizeof(MOD_QRCODE)/sizeof(MOD_QRCODE[0])` na tabela de módulos
+ * (MODULOS), então o tipo e a tabela atravessam. */
+typedef struct { const char *nome; FnNativa fn; int eh_valor; const char *params; } MembroMod;
+typedef struct { const char *nome; const MembroMod *membros; int n; } ModuloNat;
+extern const MembroMod MOD_QRCODE[];
+/* MetodoNat: tabela de métodos de um tipo (a do QR atravessa; as outras
+ * continuam no núcleo). */
+typedef int (*FnMetodo)(VM *vm, Value alvo, Value *args, int n, Value *out);
+typedef struct { const char *nome; FnMetodo fn; const char *params; } MetodoNat;
+/* O tamanho vai NO declarador (`[4]`): assim `sizeof` funciona aqui e o
+ * compilador RECUSA um array com outra contagem no driver. Conteúdo em
+ * `extern const int`/enum não serviria — não é constante de
+ * inicialização em C. */
+extern const MetodoNat METODOS_QRBUILD[4], METODOS_QRIMAGE[3];
+extern const MembroMod MOD_QRCODE[7];
+int  ps_vm_erro_aridade(VM *vm, const char *nome, int minimo, int maximo, int n);
+int  ps_vm_erro_sistema(VM *vm, int e, const char *cam, const char *cam2);
+int  ps_vm_erro_salvar(VM *vm, const char *caminho);
+int  ps_vm_devolve_texto(VM *vm, Value *out, const char *buf, int len);
+int  ps_vm_junta_caminho(char *out, size_t cap, const char *a, const char *b);
+int  ps_vm_grava_e_fecha(FILE *f, const void *dados, size_t n);
+int  ps_vm_sem_byte_nulo(VM *vm, const PSString *s, const char *oque, const char *nenhum);
+int  ps_vm_arg_inteiro(Value v, int64_t *dest);
+int  ps_qr_met_qrf_bytes(VM *vm, Value alvo, Value *args, int n, Value *out);
+int  ps_qr_met_qrf_save(VM *vm, Value alvo, Value *args, int n, Value *out);
+int  ps_vm_erro_nao_inteiro(VM *vm, Value v);
+PSString *ps_vm_novo_bytes(VM *vm, const char *dados, int n);
+PSPoolFile *ps_vm_novo_poolfile(VM *vm, const char *caminho);
+
+/* As macros do núcleo que o driver usa. Elas carregam `return -1`, então
+ * moram aqui, e quem as expande é o TU que as chama. */
+#define PS_VM_BERRO(vm, tipo, ...) do { \
+    snprintf((vm)->erro, sizeof((vm)->erro), __VA_ARGS__); \
+    snprintf((vm)->erro_tipo, sizeof((vm)->erro_tipo), "%s", (tipo)); \
+    return -1; \
+} while (0)
+#define PS_VM_ARGS_MET(vm, nome, quant) do { \
+    if (n != (quant)) return ps_vm_erro_aridade(vm, (nome), (quant), (quant), n); \
+} while (0)
+#define PS_VM_INTEIRO_OU_ERRO(vm, v, dest) do { \
+    if (!ps_vm_arg_inteiro((v), &(dest))) return ps_vm_erro_nao_inteiro((vm), (v)); \
+} while (0)
+
 /* De vm_debug.c, chamadas pelo núcleo. */
 void ps_debug_porta(int porta);
 int  ps_dbg_porta_ativa(void);

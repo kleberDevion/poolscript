@@ -267,7 +267,7 @@ static void mpz_de_val(mpz_t z, Value v)
  * nativos aceitava bool e a outra metade dizia que bool "não pode ser
  * interpretado como inteiro", e o inteiro grande era recusado com a frase
  * "'int' object cannot be interpreted as an integer". 1 se é inteiro. */
-static inline int arg_inteiro(Value v, int64_t *out)
+int ps_vm_arg_inteiro(Value v, int64_t *out)
 {
     if (v.t == V_INT)  { *out = v.as.i; return 1; }
     if (v.t == V_BOOL) { *out = v.as.b ? 1 : 0; return 1; }
@@ -277,7 +277,7 @@ static inline int arg_inteiro(Value v, int64_t *out)
 
 /* A frase de quem não é inteiro, a mesma pra todo nativo. */
 const char *ps_vm_nome_do_tipo_valor(Value v);
-static int erro_nao_inteiro(VM *vm, Value v)
+int ps_vm_erro_nao_inteiro(VM *vm, Value v)
 {
     snprintf(vm->erro, sizeof(vm->erro), "'%s' object cannot be interpreted as an integer",
              ps_vm_nome_do_tipo_valor(v));
@@ -287,7 +287,7 @@ static int erro_nao_inteiro(VM *vm, Value v)
 
 /* `int64_t x; INTEIRO_OU_ERRO(vm, args[1], x);` dentro de um nativo */
 #define INTEIRO_OU_ERRO(vm, v, dest) do { \
-    if (!arg_inteiro((v), &(dest))) return erro_nao_inteiro((vm), (v)); \
+    if (!ps_vm_arg_inteiro((v), &(dest))) return ps_vm_erro_nao_inteiro((vm), (v)); \
 } while (0)
 
 /* Dígitos decimais de um bignum, em buffer malloc (o chamador dá free). */
@@ -377,7 +377,7 @@ static int val_iguais(const Value *a, const Value *b);
 static int model_valida(const PSModel *m, const Value *v);
 static int utf8_conta(const char *s, int len);
 static int utf8_le(const char *s, int len, int i, uint32_t *cp);
-static int junta_caminho(char *out, size_t cap, const char *a, const char *b);
+int ps_vm_junta_caminho(char *out, size_t cap, const char *a, const char *b);
 static int str_ncp(PSString *s);
 static int str_byte_de(PSString *s, int64_t cp);
 
@@ -2054,8 +2054,8 @@ static int float_para_texto(char *buf, size_t cap, double d)
 /* `params` lista os nomes dos parâmetros, separados por vírgula, na ordem —
  * é o que permite `regex.sub(..., count=2)`. NULL quer dizer "não aceita
  * nome", que é o certo pra membro só posicional. */
-typedef struct { const char *nome; FnNativa fn; int eh_valor; const char *params; } MembroMod;
-typedef struct { const char *nome; const MembroMod *membros; int n; } ModuloNat;
+/* MembroMod/ModuloNat moram no jinga_vm_interno.h (o drv_qr.c define
+ * MOD_QRCODE daquele tipo). */
 
 /* Tamanho do NOME dentro de um segmento de `params`. A string aceita
  * `nome=default` ("timeout=30") pra o motor ser a fonte da assinatura
@@ -2745,13 +2745,12 @@ static int nativa_post(VM *vm, Value *args, int n, Value *out)
 const char *ps_vm_nome_do_tipo_valor(Value v);
 
 /* definido adiante; o len é o primeiro builtin e já precisa dele */
-static int erro_aridade(VM *vm, const char *nome, int minimo, int maximo, int n);
 
 static int nativa_len(VM *vm, Value *args, int n, Value *out)
 {
     /* mesma redação de todo mundo agora — o `erro_aridade` produz exatamente
      * este texto, então não há motivo pra este sítio ter cópia própria */
-    if (n != 1) return erro_aridade(vm, "len", 1, 1, n);
+    if (n != 1) return ps_vm_erro_aridade(vm, "len", 1, 1, n);
     Value v = args[0];
     if (v.t == V_NULL) { *out = MK_INT(0); return 0; }   /* len(Null) = 0, como o interp */
     /* string conta CARACTERES (codepoints), como o método s.len() e o
@@ -2974,7 +2973,7 @@ static int frase_caminho_texto(char *buf, size_t cap, const char *oque, const ch
  * (`ps_frase_byte_nulo`): ValueError ANTES da chamada de sistema. Toda
  * entrada de texto que vira caminho, argumento de programa ou nome de
  * variável de ambiente passa por aqui. */
-static int sem_byte_nulo(VM *vm, const PSString *s, const char *oque, const char *nenhum)
+int ps_vm_sem_byte_nulo(VM *vm, const PSString *s, const char *oque, const char *nenhum)
 {
     if (!ps_frase_byte_nulo(vm->erro, sizeof(vm->erro), oque, nenhum, s->chars, (size_t)s->len))
         return 0;
@@ -2983,9 +2982,9 @@ static int sem_byte_nulo(VM *vm, const PSString *s, const char *oque, const char
 }
 
 /* O caso comum: o texto é um caminho */
-#define CAMINHO_SEM_NUL(vm, s, oque) sem_byte_nulo((vm), (s), (oque), "nome de arquivo")
+#define CAMINHO_SEM_NUL(vm, s, oque) ps_vm_sem_byte_nulo((vm), (s), (oque), "nome de arquivo")
 
-static int erro_sistema(VM *vm, int e, const char *cam, const char *cam2)
+int ps_vm_erro_sistema(VM *vm, int e, const char *cam, const char *cam2)
 {
     /* o caminho que é texto: a frase da causa, no tipo que o errno já dava
      * (o `catch` de quem pega OSError continua pegando) */
@@ -3011,7 +3010,7 @@ static int erro_sistema(VM *vm, int e, const char *cam, const char *cam2)
 
 /* "nao consegui salvar 'x'" (o PNG do QR), com a causa quando o caminho é
  * texto (`frase_caminho_texto`) */
-static int erro_salvar(VM *vm, const char *caminho)
+int ps_vm_erro_salvar(VM *vm, const char *caminho)
 {
     static const char pre[] = "nao consegui salvar: ";
     memcpy(vm->erro, pre, sizeof(pre));
@@ -3088,7 +3087,7 @@ static int conta_faltantes(int de, int ate, const int *marcado)
  * tabela de 131 nomes à toa. Aqui a redação é uma só, a da maioria
  * esmagadora.
  */
-static int erro_aridade(VM *vm, const char *nome, int minimo, int maximo, int n)
+int ps_vm_erro_aridade(VM *vm, const char *nome, int minimo, int maximo, int n)
 {
     /* a frase é a mesma que o checador usa antes de rodar (ps_retornos.c) */
     ps_frase_aridade(vm->erro, sizeof(vm->erro), nome, minimo, maximo, n);
@@ -3120,12 +3119,12 @@ static int arg_exige_dict(VM *vm, Value v, const char *quem)
 }
 
 #define EXIGE_ARGS(vm, nome, quant) do { \
-    if (n != (quant)) return erro_aridade(vm, (nome), (quant), (quant), n); \
+    if (n != (quant)) return ps_vm_erro_aridade(vm, (nome), (quant), (quant), n); \
 } while (0)
 
 /* Constrói uma PSString a partir de um buffer C. Centraliza o "sem memória",
  * que todo builtin que devolve texto precisaria repetir. */
-static int devolve_texto(VM *vm, Value *out, const char *buf, int len)
+int ps_vm_devolve_texto(VM *vm, Value *out, const char *buf, int len)
 {
     PSString *s = nova_string(vm, buf, len);
     if (!s) BERRO(vm, "MemoryError", "sem memoria");
@@ -3138,7 +3137,7 @@ static int nativa_str(VM *vm, Value *args, int n, Value *out)
     EXIGE_ARGS(vm, "str", 1);
     TXTBUF_AUTO t = {0};
     if (ps_vm_valor_para_texto(&t, &args[0], 0) != 0) { BERRO(vm, "MemoryError", "sem memoria em str()"); }
-    int r = devolve_texto(vm, out, t.b ? t.b : "", t.n);
+    int r = ps_vm_devolve_texto(vm, out, t.b ? t.b : "", t.n);
     return r;
 }
 
@@ -3305,7 +3304,7 @@ static int nativa_int(VM *vm, Value *args, int n, Value *out)
     if (n == 0) { *out = MK_INT(0); return 0; }   /* int() -> 0, como o interp */
     /* aceita 0 ou 1: a frase é a da regra (`at most 1`), não "exactly one" —
      * o medidor de aridades pega a frase que não bate com o mínimo medido */
-    if (n > 1) return erro_aridade(vm, "int", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "int", 0, 1, n);
     Value v = args[0];
     if (v.t == V_INT)   { *out = v; return 0; }
     if (EH_BIGINT(v))   { *out = v; return 0; }   /* bignum já é int */
@@ -3484,7 +3483,7 @@ static int nativa_type(VM *vm, Value *args, int n, Value *out)
 {
     EXIGE_ARGS(vm, "type", 1);
     const char *t = ps_vm_nome_do_tipo_valor(args[0]);
-    return devolve_texto(vm, out, t, (int)strlen(t));
+    return ps_vm_devolve_texto(vm, out, t, (int)strlen(t));
 }
 
 static int nativa_abs(VM *vm, Value *args, int n, Value *out)
@@ -3527,7 +3526,7 @@ static int nativa_abs(VM *vm, Value *args, int n, Value *out)
  */
 static int nativa_pow(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 2 || n > 3) return erro_aridade(vm, "pow", 2, 3, n);
+    if (n < 2 || n > 3) return ps_vm_erro_aridade(vm, "pow", 2, 3, n);
     Value a = args[0], b = args[1];
     if (a.t == V_BOOL) { a.t = V_INT; a.as.i = a.as.b ? 1 : 0; }
     if (b.t == V_BOOL) { b.t = V_INT; b.as.i = b.as.b ? 1 : 0; }
@@ -3639,11 +3638,11 @@ static int arredonda_flo_negativo(double d, int64_t casas, double *out)
 
 static int nativa_round(VM *vm, Value *args, int n, Value *out)
 {
-    if (n != 1 && n != 2) return erro_aridade(vm, "round", 1, 2, n);
+    if (n != 1 && n != 2) return ps_vm_erro_aridade(vm, "round", 1, 2, n);
     /* As casas sao conferidas ANTES do atalho de int: `round(1, "a")` devolvia
      * 1 em silencio porque o `return 0` do inteiro vinha primeiro. */
     int64_t casas_arg = 0;
-    if (n == 2 && !arg_inteiro(args[1], &casas_arg)) return erro_nao_inteiro(vm, args[1]);
+    if (n == 2 && !ps_vm_arg_inteiro(args[1], &casas_arg)) return ps_vm_erro_nao_inteiro(vm, args[1]);
     Value v = args[0];
     if (v.t == V_BOOL) v = MK_INT(v.as.b ? 1 : 0);
     if (EH_INTEIRO(v)) {
@@ -3717,7 +3716,7 @@ static int base_para_texto(VM *vm, Value *args, int n, Value *out,
         buf[j++] = prefixo[0]; buf[j++] = prefixo[1];
         memcpy(buf + j, d, strlen(d));
         j += (int)strlen(d);
-        int rc = devolve_texto(vm, out, buf, j);
+        int rc = ps_vm_devolve_texto(vm, out, buf, j);
         free(buf); free(dig);
         return rc;
     }
@@ -3736,7 +3735,7 @@ static int base_para_texto(VM *vm, Value *args, int n, Value *out,
     if (neg) buf[j++] = '-';
     buf[j++] = prefixo[0]; buf[j++] = prefixo[1];
     while (k) buf[j++] = digitos[--k];
-    return devolve_texto(vm, out, buf, j);
+    return ps_vm_devolve_texto(vm, out, buf, j);
 }
 
 static int nativa_hex(VM *vm, Value *a, int n, Value *o) { return base_para_texto(vm, a, n, o, "hex", "0x", 16); }
@@ -3800,7 +3799,7 @@ static int nativa_chr(VM *vm, Value *args, int n, Value *out)
         b[k++] = (char)(0x80 | ((cp >> 6) & 0x3F));
         b[k++] = (char)(0x80 | (cp & 0x3F));
     }
-    return devolve_texto(vm, out, b, k);
+    return ps_vm_devolve_texto(vm, out, b, k);
 }
 
 
@@ -4011,8 +4010,8 @@ static int lista_push(VM *vm, PSList *l, Value v)
  * implícita: `range(int(x))`). */
 static int num_de_range(VM *vm, Value v, int64_t *out)
 {
-    if (arg_inteiro(v, out)) return 0;
-    return erro_nao_inteiro(vm, v);
+    if (ps_vm_arg_inteiro(v, out)) return 0;
+    return ps_vm_erro_nao_inteiro(vm, v);
 }
 
 
@@ -4089,7 +4088,7 @@ static __attribute__((noinline)) int range_grande_no_laco(VM *vm, Value *slots)
 
 static int nativa_range(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 3) return erro_aridade(vm, "range", 1, 3, n);
+    if (n < 1 || n > 3) return ps_vm_erro_aridade(vm, "range", 1, 3, n);
     int64_t lim[3] = { 0, 0, 1 };
     for (int i = 0; i < n; i++)
         if (num_de_range(vm, args[i], &lim[i]) != 0) return -1;
@@ -4182,7 +4181,7 @@ static int drena_gerador(VM *vm, Value g, Value *out)
  * apareceu. Nenhum dos 7903 casos fixos tinha topado com isso. */
 static int nativa_tup(VM *vm, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "tup", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "tup", 0, 1, n);
     PSList *l;
     if (n == 0) {
         l = lista_com_cap(vm, 0, OBJ_TUPLE);
@@ -4223,7 +4222,7 @@ static int nativa_tup(VM *vm, Value *args, int n, Value *out)
  * essas três são as únicas sem ambiguidade. */
 static int nativa_dict(VM *vm, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "dict", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "dict", 0, 1, n);
     PSDict *d = novo_dict(vm, 8);
     if (!d) BERRO(vm, "MemoryError", "sem memoria em dict()");
     *out = MK_OBJ(d);                     /* alcançável antes de qualquer alocação */
@@ -4269,7 +4268,7 @@ static int nativa_dict(VM *vm, Value *args, int n, Value *out)
 
 static int nativa_list(VM *vm, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "list", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "list", 0, 1, n);
     if (n == 1 && EH_GERADOR(args[0])) return drena_gerador(vm, args[0], out);
     PSList *l;
     if (n == 0) {
@@ -4326,7 +4325,7 @@ static FnNativa tipo_conversor(int32_t idx)
 
 static int nativa_sum(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "sum", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "sum", 1, 2, n);
     if (arg_exige_seq(vm, args[0], "sum") != 0) return -1;
     PSList *l = COMO_LIST(args[0]);
     double  sd = 0;
@@ -4382,7 +4381,7 @@ static int nativa_sum(VM *vm, Value *args, int n, Value *out)
 /* min/max: com um argumento itera; com vários compara os próprios. */
 static int extremo(VM *vm, Value *args, int n, Value *out, const char *nome, int maior)
 {
-    if (n < 1) return erro_aridade(vm, nome, 1, 99, n);
+    if (n < 1) return ps_vm_erro_aridade(vm, nome, 1, 99, n);
     if (n == 1) {
         /* um argumento: itera. Vale string e dict, não só lista. */
         int tam = iteravel_tam(&args[0]);
@@ -4775,9 +4774,8 @@ static int sb_cp(SBuf *s, uint32_t cp)
     return 0;
 }
 
-/* Assinatura de um método nativo: o alvo vem separado dos argumentos. */
-typedef int (*FnMetodo)(VM *vm, Value alvo, Value *args, int n, Value *out);
-typedef struct { const char *nome; FnMetodo fn; const char *params; } MetodoNat;
+/* Assinatura de um método nativo: o alvo vem separado dos argumentos.
+ * `FnMetodo` e `MetodoNat` moram no jinga_vm_interno.h (o drv_qr.c usa). */
 
 #define MERRO(vm, tipo, ...) do { \
     snprintf((vm)->erro, sizeof((vm)->erro), __VA_ARGS__); \
@@ -4794,7 +4792,7 @@ typedef struct { const char *nome; FnMetodo fn; const char *params; } MetodoNat;
 } while (0)
 
 #define ARGS_MET(vm, nome, quant) do { \
-    if (n != (quant)) return erro_aridade(vm, (nome), (quant), (quant), n); \
+    if (n != (quant)) return ps_vm_erro_aridade(vm, (nome), (quant), (quant), n); \
 } while (0)
 
 /* Entrega o SBuf como PSString, sempre liberando o buffer. */
@@ -4926,7 +4924,7 @@ static int no_conjunto(const char *set, int slen, uint32_t cp)
 static int met_apara(VM *vm, Value alvo, Value *args, int n, Value *out,
                      const char *quem, int esq, int dir)
 {
-    if (n > 1) return erro_aridade(vm, quem, 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, quem, 0, 1, n);
     PSString *s = COMO_STRING(alvo);
     const char *set = NULL;
     int slen = 0;
@@ -5041,14 +5039,14 @@ static int faixa_busca(VM *vm, PSString *s, Value *args, int n, const char *quem
     int64_t i0 = 0, i1 = total;
     /* int, bool e inteiro grande (este fica no extremo: satura como a faixa) */
     if (n >= 2 && args[1].t != V_NULL) {
-        if (!arg_inteiro(args[1], &i0))
+        if (!ps_vm_arg_inteiro(args[1], &i0))
             MERRO(vm, "TypeError",
                   "slice indices must be integers or Null");
         if (i0 < 0) i0 = i0 < -total ? 0 : i0 + total;
         if (i0 > total) { *b0 = s->len; *b1 = s->len - 1; return 0; }
     }
     if (n >= 3 && args[2].t != V_NULL) {
-        if (!arg_inteiro(args[2], &i1))
+        if (!ps_vm_arg_inteiro(args[2], &i1))
             MERRO(vm, "TypeError",
                   "slice indices must be integers or Null");
         if (i1 < 0) i1 = i1 < -total ? 0 : i1 + total;
@@ -5064,7 +5062,7 @@ static int met_busca(VM *vm, Value alvo, Value *args, int n, Value *out,
                      const char *quem, int reverso, int levanta)
 {
     if (n < 1 || n > 3)
-        return erro_aridade(vm, quem, 1, 3, n);
+        return ps_vm_erro_aridade(vm, quem, 1, 3, n);
     PSString *s = COMO_STRING(alvo), *sub;
     if (exige_str(vm, args[0], quem, &sub) != 0) return -1;
     int b0 = 0, b1 = s->len;
@@ -5099,7 +5097,7 @@ static int met_rindex(VM *v, Value a, Value *g, int n, Value *o) { return met_bu
 static int met_count(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     if (n < 1 || n > 3)
-        return erro_aridade(vm, "count", 1, 3, n);
+        return ps_vm_erro_aridade(vm, "count", 1, 3, n);
     PSString *s = COMO_STRING(alvo), *sub;
     if (exige_str(vm, args[0], "count", &sub) != 0) return -1;
     int b0 = 0, b1 = s->len;
@@ -5119,7 +5117,7 @@ static int met_count(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_len(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "len", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "len", 0, 0, n);
     PSString *s = COMO_STRING(alvo);
     *out = MK_INT(str_ncp(s));
     return 0;
@@ -5195,7 +5193,7 @@ static int met_isprintable(VM *v, Value a, Value *g, int n, Value *o){ (void)g; 
  * vazio. São regras diferentes de propósito. */
 static int met_split(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n > 2) return erro_aridade(vm, "split", 0, 2, n);
+    if (n > 2) return ps_vm_erro_aridade(vm, "split", 0, 2, n);
     PSString *s = COMO_STRING(alvo);
     PSString *sep = NULL;
     if (n >= 1 && args[0].t != V_NULL) {
@@ -5270,7 +5268,7 @@ static int cp_antes(const PSString *s, int fim, uint32_t *cp)
  * numa lista que cresce, virada no fim. */
 static int met_rsplit(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n > 2) return erro_aridade(vm, "rsplit", 0, 2, n);
+    if (n > 2) return ps_vm_erro_aridade(vm, "rsplit", 0, 2, n);
     if (n >= 1 && args[0].t != V_NULL && !EH_STRING(args[0]))
         MERRO(vm, "TypeError", "must be str or Null, not %s", ps_vm_nome_do_tipo_valor(args[0]));
     int64_t limite = -1;
@@ -5337,7 +5335,7 @@ static int met_rsplit(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_splitlines(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "splitlines", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "splitlines", 0, 0, n);
     PSString *s = COMO_STRING(alvo);
     PSList *l = lista_com_cap(vm, 4, OBJ_LIST);
     if (!l) MERRO(vm, "MemoryError", "sem memoria em splitlines()");
@@ -5436,7 +5434,7 @@ static int met_replace_lista(VM *vm, Value alvo, PSList *alvos, Value novo,
 static int met_replace(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     /* `new` nao tem valor padrao (doc): `replace("a")` apagava as letras */
-    if (n < 2 || n > 3) return erro_aridade(vm, "replace", 2, 3, n);
+    if (n < 2 || n > 3) return ps_vm_erro_aridade(vm, "replace", 2, 3, n);
     int64_t limite = -1;
     if (n == 3) INTEIRO_OU_ERRO(vm, args[2], limite);
     /* alvo em lista: `.replace(["-", "_"], ".")` */
@@ -5575,7 +5573,7 @@ static int erro_largura(VM *vm, const char *quem, Value v)
 static int met_preenche(VM *vm, Value alvo, Value *args, int n, Value *out,
                         const char *quem, int modo)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, quem, 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, quem, 1, 2, n);
     PSString *s = COMO_STRING(alvo);
     int64_t larg;
     INTEIRO_OU_ERRO(vm, args[0], larg);
@@ -5649,7 +5647,7 @@ static int met_zfill(VM *vm, Value alvo, Value *args, int n, Value *out)
 
 static int met_expandtabs(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "expandtabs", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "expandtabs", 0, 1, n);
     PSString *s = COMO_STRING(alvo);
     int64_t passo = 8;
     if (n == 1) INTEIRO_OU_ERRO(vm, args[0], passo);
@@ -5977,7 +5975,7 @@ static int met_format_map(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_isidentifier(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "isidentifier", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "isidentifier", 0, 0, n);
     PSString *s = COMO_STRING(alvo);
     if (s->len == 0) { *out = MK_BOOL(0); return 0; }
     /* A regra do nome da PRÓPRIA linguagem (doc 1.4, o lexer): letra ASCII ou
@@ -6143,7 +6141,7 @@ static int met_l_insert(VM *vm, Value alvo, Value *args, int n, Value *out)
 
 static int met_l_pop(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "pop", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "pop", 0, 1, n);
     PSList *l = COMO_LIST(alvo);
     int64_t i = -1;
     if (n == 1) INTEIRO_OU_ERRO(vm, args[0], i);   /* o tipo antes da lista vazia */
@@ -6175,19 +6173,19 @@ static int met_l_remove(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_l_index(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     if (n < 1 || n > 3)
-        return erro_aridade(vm, "index", 1, 3, n);
+        return ps_vm_erro_aridade(vm, "index", 1, 3, n);
     PSList *l = COMO_LIST(alvo);
     int64_t de = 0, ate = l->len;
     /* Sem o "or Null" que o `str.find` tem: aqui a faixa não aceita Null,
      * então a frase é a mais curta (sem o "__index__" de antes, que a
      * linguagem não tem). int, bool e inteiro grande, que satura. */
     if (n >= 2) {
-        if (!arg_inteiro(args[1], &de))
+        if (!ps_vm_arg_inteiro(args[1], &de))
             MERRO(vm, "TypeError", "slice indices must be integers");
         if (de < 0) de = de < -(int64_t)l->len ? 0 : de + l->len;
     }
     if (n >= 3) {
-        if (!arg_inteiro(args[2], &ate))
+        if (!ps_vm_arg_inteiro(args[2], &ate))
             MERRO(vm, "TypeError", "slice indices must be integers");
         if (ate < 0) ate = ate < -(int64_t)l->len ? 0 : ate + l->len;
         if (ate > l->len) ate = l->len;
@@ -6230,7 +6228,7 @@ static int met_l_contains(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_l_reverse(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "reverse", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "reverse", 0, 0, n);
     PSList *l = COMO_LIST(alvo);
     for (int i = 0, j = l->len - 1; i < j; i++, j--) {
         Value t = l->itens[i]; l->itens[i] = l->itens[j]; l->itens[j] = t;
@@ -6242,7 +6240,7 @@ static int met_l_reverse(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_l_sort(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "sort", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "sort", 0, 0, n);
     PSList *l = COMO_LIST(alvo);
     for (int i = 1; i < l->len; i++) {          /* inserção: estável, igual ao sorted() */
         Value chave = l->itens[i];
@@ -6269,7 +6267,7 @@ static int met_l_sort(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_l_clear(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "clear", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "clear", 0, 0, n);
     COMO_LIST(alvo)->len = 0;
     *out = MK_NULL();
     return 0;
@@ -6278,7 +6276,7 @@ static int met_l_clear(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_l_copy(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "copy", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "copy", 0, 0, n);
     PSList *l = COMO_LIST(alvo);
     PSList *r = lista_com_cap(vm, l->len, OBJ_LIST);
     if (!r) MERRO(vm, "MemoryError", "sem memoria em copy()");
@@ -6291,7 +6289,7 @@ static int met_l_copy(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_l_len(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "len", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "len", 0, 0, n);
     *out = MK_INT(COMO_LIST(alvo)->len);
     return 0;
 }
@@ -6333,7 +6331,7 @@ static int met_d_items(VM *v, Value a, Value *g, int n, Value *o)  { (void)g; if
 
 static int met_d_get(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "get", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "get", 1, 2, n);
     if (dict_get(COMO_DICT(alvo), &args[0], out) != 0)
         *out = (n == 2) ? args[1] : MK_NULL();     /* ausente devolve Null, não erro */
     return 0;
@@ -6349,7 +6347,7 @@ static int met_d_has(VM *vm, Value alvo, Value *args, int n, Value *out)
 
 static int met_d_pop(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "pop", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "pop", 1, 2, n);
     if (dict_del(COMO_DICT(alvo), &args[0], out) != 0) {
         if (n == 2) { *out = args[1]; return 0; }
         /* Mesmo texto do `d["z"]` e do `d.z`: as tres respondem a mesma
@@ -6383,7 +6381,7 @@ static int met_d_update(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_d_clear(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "clear", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "clear", 0, 0, n);
     dict_limpa(COMO_DICT(alvo));
     *out = MK_NULL();
     return 0;
@@ -6392,7 +6390,7 @@ static int met_d_clear(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_d_copy(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "copy", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "copy", 0, 0, n);
     PSDict *d = COMO_DICT(alvo);
     PSDict *r = novo_dict(vm, d->count > 0 ? d->count : 1);
     if (!r) MERRO(vm, "MemoryError", "sem memoria em copy()");
@@ -6411,7 +6409,7 @@ static int met_d_copy(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_d_len(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "len", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "len", 0, 0, n);
     *out = MK_INT(COMO_DICT(alvo)->count);
     return 0;
 }
@@ -6428,14 +6426,13 @@ static int arq_exige(VM *vm, Value v, const char *quem, PSArquivo **out)
     return 0;
 }
 
-static PSString *novo_bytes(VM *vm, const char *dados, int n);   /* def. abaixo */
 
 /* Devolve o conteúdo lido como BYTES se o arquivo é binário, senão string —
  * igual ao FileHandle do interp (read() de "rb" dá bytes, de "r" dá str). */
 static int devolve_leitura(VM *vm, SBuf *b, int binario, Value *out)
 {
     if (!binario) return devolve_sbuf(vm, b, out);
-    PSString *by = novo_bytes(vm, b->b ? b->b : "", b->n);
+    PSString *by = ps_vm_novo_bytes(vm, b->b ? b->b : "", b->n);
     free(b->b);
     b->b = NULL; b->n = 0; b->cap = 0;   /* mesma regra do devolve_sbuf (SBUF_AUTO) */
     if (!by) MERRO(vm, "MemoryError", "sem memoria");
@@ -6446,7 +6443,7 @@ static int devolve_leitura(VM *vm, SBuf *b, int binario, Value *out)
 static int met_a_read(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n > 1) return erro_aridade(vm, "read", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "read", 0, 1, n);
     PSArquivo *a;
     if (arq_exige(vm, alvo, "read", &a) != 0) return -1;
     int64_t limite = -1;                /* int64: o `long` do Windows tem 32 bits */
@@ -6474,7 +6471,7 @@ static int met_a_read(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_a_readline(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "readline", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "readline", 0, 0, n);
     PSArquivo *a;
     if (arq_exige(vm, alvo, "readline", &a) != 0) return -1;
     SBUF_AUTO b = {0};
@@ -6490,7 +6487,7 @@ static int met_a_readline(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_a_readlines(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "readlines", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "readlines", 0, 0, n);
     PSArquivo *a;
     if (arq_exige(vm, alvo, "readlines", &a) != 0) return -1;
     PSList *l = lista_com_cap(vm, 8, OBJ_LIST);
@@ -6506,7 +6503,7 @@ static int met_a_readlines(VM *vm, Value alvo, Value *args, int n, Value *out)
             if (c == '\n') break;
         }
         if (!viu) { break; }
-        PSString *linha = a->binario ? novo_bytes(vm, b.b ? b.b : "", b.n)
+        PSString *linha = a->binario ? ps_vm_novo_bytes(vm, b.b ? b.b : "", b.n)
                                      : nova_string(vm, b.b ? b.b : "", b.n);
         if (!linha) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
         if (l->len >= l->cap && cresce_lista(vm, l) != 0) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
@@ -6548,20 +6545,20 @@ static int met_a_write(VM *vm, Value alvo, Value *args, int n, Value *out)
     if (EH_STRING(args[0])) {
         PSString *ss = COMO_STRING(args[0]);
         if (arq_grava(a->f, ss->chars, (size_t)ss->len, &e) != 0)
-            return erro_sistema(vm, e, NULL, NULL);
+            return ps_vm_erro_sistema(vm, e, NULL, NULL);
         *out = MK_INT((int64_t)ss->len);
         return 0;
     }
     if (EH_BYTES(args[0])) {                 /* bytes crus (ex.: req.content) */
         PSString *by = COMO_BYTES(args[0]);
         if (arq_grava(a->f, by->chars, (size_t)by->len, &e) != 0)
-            return erro_sistema(vm, e, NULL, NULL);
+            return ps_vm_erro_sistema(vm, e, NULL, NULL);
         *out = MK_INT((int64_t)by->len);
         return 0;
     }
     if (ps_vm_valor_para_texto(&t, &args[0], 0) != 0) { MERRO(vm, "MemoryError", "sem memoria"); }
     if (arq_grava(a->f, t.b ? t.b : "", (size_t)t.n, &e) != 0)
-        return erro_sistema(vm, e, NULL, NULL);
+        return ps_vm_erro_sistema(vm, e, NULL, NULL);
     *out = MK_INT((int64_t)t.n);
     return 0;
 }
@@ -6580,13 +6577,13 @@ static int met_a_writelines(VM *vm, Value alvo, Value *args, int n, Value *out)
         if (EH_BYTES(l->itens[i])) {
             PSString *by = COMO_BYTES(l->itens[i]);
             if (arq_grava(a->f, by->chars, (size_t)by->len, &e) != 0)
-                return erro_sistema(vm, e, NULL, NULL);
+                return ps_vm_erro_sistema(vm, e, NULL, NULL);
             continue;
         }
         TXTBUF_AUTO t = {0};
         if (ps_vm_valor_para_texto(&t, &l->itens[i], 0) != 0) { MERRO(vm, "MemoryError", "sem memoria"); }
         if (arq_grava(a->f, t.b ? t.b : "", (size_t)t.n, &e) != 0)
-            return erro_sistema(vm, e, NULL, NULL);
+            return ps_vm_erro_sistema(vm, e, NULL, NULL);
     }
     *out = MK_NULL();
     return 0;
@@ -6595,7 +6592,7 @@ static int met_a_writelines(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_a_close(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "close", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "close", 0, 0, n);
     if (!EH_ARQUIVO(alvo))
         MERRO(vm, "TypeError", "close() argument 1 must be PoolFile, not %s",
               ps_vm_nome_do_tipo_valor(alvo));
@@ -6610,7 +6607,7 @@ static int met_a_close(VM *vm, Value alvo, Value *args, int n, Value *out)
         a->f = NULL; a->fechado = 1;
         errno = 0;
         if (fclose(f) != 0)
-            return erro_sistema(vm, errno ? errno : EIO, NULL, NULL);
+            return ps_vm_erro_sistema(vm, errno ? errno : EIO, NULL, NULL);
     }
     *out = MK_NULL();
     return 0;
@@ -6642,7 +6639,7 @@ static void apaga_meia_copia(const char *caminho, const DestinoAberto *d)
  * pasta -> deriva o nome do próprio arquivo). Devolve o caminho final. */
 static int met_a_save(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "save", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "save", 0, 1, n);
     /* `caminho=Null` (o default que a tabela declara) = ausente, como nos
      * vizinhos `=Null`; recusava o próprio default com TypeError */
     if (n == 1 && args[0].t != V_NULL && !EH_STRING(args[0]))
@@ -6662,8 +6659,8 @@ static int met_a_save(VM *vm, Value alvo, Value *args, int n, Value *out)
     const char *base = ps_ultimo_sep(a->caminho);
     base = base ? base + 1 : a->caminho;
     char caminho[PS_CAMINHO_MAX];
-    if (junta_caminho(caminho, sizeof(caminho), destino, eh_pasta ? base : NULL) != 0)
-        return erro_sistema(vm, ENAMETOOLONG, destino, NULL);
+    if (ps_vm_junta_caminho(caminho, sizeof(caminho), destino, eh_pasta ? base : NULL) != 0)
+        return ps_vm_erro_sistema(vm, ENAMETOOLONG, destino, NULL);
 
     /* copia byte-a-byte, só se o destino for outro arquivo */
     char *rpa = realpath(caminho, NULL), *rpo = realpath(a->caminho, NULL);
@@ -6672,9 +6669,9 @@ static int met_a_save(VM *vm, Value alvo, Value *args, int n, Value *out)
     if (!mesmo) {
         cria_pais(caminho);
         FILE *src = fopen(a->caminho, "rb");
-        if (!src) return erro_sistema(vm, errno, a->caminho, NULL);
+        if (!src) return ps_vm_erro_sistema(vm, errno, a->caminho, NULL);
         FILE *dst = fopen(caminho, "wb");
-        if (!dst) { int e = errno; fclose(src); return erro_sistema(vm, e, caminho, NULL); }
+        if (!dst) { int e = errno; fclose(src); return ps_vm_erro_sistema(vm, e, caminho, NULL); }
         DestinoAberto aberto;
         destino_aberto(dst, &aberto);
         /* Os TRÊS pontos são conferidos, e cada um pega uma falha diferente:
@@ -6692,7 +6689,7 @@ static int met_a_save(VM *vm, Value alvo, Value *args, int n, Value *out)
         if (fclose(dst) != 0 && !e) e = errno ? errno : EIO;
         if (e) {
             apaga_meia_copia(caminho, &aberto);   /* não deixa meia cópia fingindo que serve */
-            return erro_sistema(vm, e, NULL, NULL);
+            return ps_vm_erro_sistema(vm, e, NULL, NULL);
         }
     }
     PSString *s = nova_string(vm, caminho, (int)strlen(caminho));
@@ -6723,7 +6720,7 @@ static const MetodoNat METODOS_ARQ[] = {
 
 static int nativa_open(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 3) return erro_aridade(vm, "open", 1, 3, n);
+    if (n < 1 || n > 3) return ps_vm_erro_aridade(vm, "open", 1, 3, n);
     if (!EH_STRING(args[0])) BERRO(vm, "TypeError", "open() argument 1 must be str, not %s",
                                   ps_vm_nome_do_tipo_valor(args[0]));
     const char *modo = "r";
@@ -6770,14 +6767,14 @@ static int nativa_open(VM *vm, Value *args, int n, Value *out)
     {
         struct stat st;
         if (stat(cam->chars, &st) == 0 && S_ISDIR(st.st_mode))
-            return erro_sistema(vm, EISDIR, cam->chars, NULL);
+            return ps_vm_erro_sistema(vm, EISDIR, cam->chars, NULL);
     }
     /* o campo `caminho` guarda o nome inteiro: o que não cabe nele (nem no
      * sistema) é o erro do sistema, antes de abrir */
     if ((size_t)cam->len >= sizeof(((PSArquivo *)0)->caminho))
-        return erro_sistema(vm, ENAMETOOLONG, cam->chars, NULL);
+        return ps_vm_erro_sistema(vm, ENAMETOOLONG, cam->chars, NULL);
     FILE *f = fopen(cam->chars, cfmodo);
-    if (!f) return erro_sistema(vm, errno, cam->chars, NULL);
+    if (!f) return ps_vm_erro_sistema(vm, errno, cam->chars, NULL);
 
     PSArquivo *a = calloc(1, sizeof(PSArquivo));
     if (!a) { fclose(f); BERRO(vm, "MemoryError", "sem memoria"); }
@@ -6794,7 +6791,7 @@ static int nativa_open(VM *vm, Value *args, int n, Value *out)
 
 
 /* ── bytes ──────────────────────────────────────────────────────────────── */
-static PSString *novo_bytes(VM *vm, const char *dados, int n)
+PSString *ps_vm_novo_bytes(VM *vm, const char *dados, int n)
 {
     PSString *b = malloc(sizeof(PSString) + (size_t)n + 1);
     if (!b) return NULL;
@@ -6853,7 +6850,7 @@ static int codec_args(VM *vm, Value *args, int n, const char *quem, int *codec, 
 {
     *codec = CODEC_UTF8; *pol = ERRO_STRICT;
     if (n > 2) { snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "TypeError");
-                 return erro_aridade(vm, quem, 0, 2, n); }
+                 return ps_vm_erro_aridade(vm, quem, 0, 2, n); }
     if (n >= 1 && args[0].t != V_NULL) {
         if (!EH_STRING(args[0])) { snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "TypeError");
             snprintf(vm->erro, sizeof(vm->erro), "%s() argument 'encoding' must be str, not %s",
@@ -6974,7 +6971,7 @@ static int met_encode(VM *vm, Value alvo, Value *args, int n, Value *out)
     if (codec_args(vm, args, n, "encode", &codec, &pol) != 0) return -1;
     PSString *s = COMO_STRING(alvo);
     if (codec == CODEC_UTF8) {          /* a linguagem já é UTF-8: cópia crua */
-        PSString *b = novo_bytes(vm, s->chars, s->len);
+        PSString *b = ps_vm_novo_bytes(vm, s->chars, s->len);
         if (!b) MERRO(vm, "MemoryError", "sem memoria");
         *out = MK_OBJ(b);
         return 0;
@@ -7039,7 +7036,7 @@ static int met_encode(VM *vm, Value alvo, Value *args, int n, Value *out)
         }
         if (sb_bytes(&sb, buf, nb) != 0) { MERRO(vm, "MemoryError", "sem memoria em encode()"); }
     }
-    PSString *b = novo_bytes(vm, sb.b ? sb.b : "", sb.n);
+    PSString *b = ps_vm_novo_bytes(vm, sb.b ? sb.b : "", sb.n);
     if (!b) MERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(b);
     return 0;
@@ -7152,7 +7149,7 @@ static int met_b_decode(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_b_len(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "len", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "len", 0, 0, n);
     *out = MK_INT(COMO_BYTES(alvo)->len);
     return 0;
 }
@@ -7165,7 +7162,7 @@ static int met_b_len(VM *vm, Value alvo, Value *args, int n, Value *out)
  * de um inteiro dá os grupos alinhados pelo dígito menos significativo). */
 static int met_b_hex(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n > 2) return erro_aridade(vm, "hex", 0, 2, n);
+    if (n > 2) return ps_vm_erro_aridade(vm, "hex", 0, 2, n);
     PSString *b = COMO_BYTES(alvo);
     char sep = 0;
     if (n >= 1 && args[0].t != V_NULL) {
@@ -7225,7 +7222,7 @@ static int met_b_hex(VM *vm, Value alvo, Value *args, int n, Value *out)
  * helpers iguais com ordens diferentes é armadilha. */
 static int by_devolve(VM *vm, Value *out, const char *dados, int n)
 {
-    PSString *b = novo_bytes(vm, (dados && n > 0) ? dados : "", n);
+    PSString *b = ps_vm_novo_bytes(vm, (dados && n > 0) ? dados : "", n);
     if (!b) MERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(b);
     return 0;
@@ -7233,7 +7230,7 @@ static int by_devolve(VM *vm, Value *out, const char *dados, int n)
 
 static int by_devolve_sbuf(VM *vm, SBuf *s, Value *out)
 {
-    PSString *r = novo_bytes(vm, s->b ? s->b : "", s->n);
+    PSString *r = ps_vm_novo_bytes(vm, s->b ? s->b : "", s->n);
     free(s->b);
     s->b = NULL; s->n = 0; s->cap = 0;
     if (!r) MERRO(vm, "MemoryError", "sem memoria");
@@ -7271,7 +7268,7 @@ static int by_agulha(VM *vm, Value v, const unsigned char **p, int *n,
         return 0;
     }
     int64_t x;
-    if (arg_inteiro(v, &x)) {
+    if (ps_vm_arg_inteiro(v, &x)) {
         /* bool é 0/1; o inteiro grande nunca cabe num byte: o mesmo erro do
          * int fora de 0..255 */
         if (x < 0 || x > 255)
@@ -7293,14 +7290,14 @@ static int by_faixa(VM *vm, int total, Value *args, int n, int *b0, int *b1)
 {
     int64_t i0 = 0, i1 = total;
     if (n >= 2 && args[1].t != V_NULL) {
-        if (!arg_inteiro(args[1], &i0))
+        if (!ps_vm_arg_inteiro(args[1], &i0))
             MERRO(vm, "TypeError",
                   "slice indices must be integers or Null");
         if (i0 < 0) i0 = i0 < -(int64_t)total ? 0 : i0 + total;
         if (i0 > total) i0 = total;
     }
     if (n >= 3 && args[2].t != V_NULL) {
-        if (!arg_inteiro(args[2], &i1))
+        if (!ps_vm_arg_inteiro(args[2], &i1))
             MERRO(vm, "TypeError",
                   "slice indices must be integers or Null");
         if (i1 < 0) i1 = i1 < -(int64_t)total ? 0 : i1 + total;
@@ -7346,7 +7343,7 @@ static int by_racha(const unsigned char *s, int slen,
 static int by_busca(VM *vm, Value alvo, Value *args, int n, Value *out,
                     const char *quem, int reverso, int levanta)
 {
-    if (n < 1 || n > 3) return erro_aridade(vm, quem, 1, 3, n);
+    if (n < 1 || n > 3) return ps_vm_erro_aridade(vm, quem, 1, 3, n);
     BY_EU(alvo, s, slen);
     unsigned char um;
     const unsigned char *ag;
@@ -7378,7 +7375,7 @@ static int met_b_rindex(VM *v, Value a, Value *g, int n, Value *o) { return by_b
 
 static int met_b_count(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 3) return erro_aridade(vm, "count", 1, 3, n);
+    if (n < 1 || n > 3) return ps_vm_erro_aridade(vm, "count", 1, 3, n);
     BY_EU(alvo, s, slen);
     unsigned char um;
     const unsigned char *ag;
@@ -7416,7 +7413,7 @@ static int met_b_contains(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int by_borda(VM *vm, Value alvo, Value *args, int n, Value *out,
                     const char *quem, int fim)
 {
-    if (n < 1 || n > 3) return erro_aridade(vm, quem, 1, 3, n);
+    if (n < 1 || n > 3) return ps_vm_erro_aridade(vm, quem, 1, 3, n);
     BY_EU(alvo, s, slen);
     int b0 = 0, b1 = slen;
     if (by_faixa(vm, slen, args, n, &b0, &b1) != 0) return -1;
@@ -7451,7 +7448,7 @@ static int met_b_endswith(VM *v, Value a, Value *g, int n, Value *o)   { return 
 
 static int by_mapa(VM *vm, Value alvo, Value *out, const char *quem, int n, int modo)
 {
-    if (n != 0) return erro_aridade(vm, quem, 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, quem, 0, 0, n);
     BY_EU(alvo, s, slen);
     SBUF_AUTO b = {0};
     int anterior_cased = 0;
@@ -7485,7 +7482,7 @@ static int met_b_title(VM *v, Value a, Value *g, int n, Value *o)      { (void)g
  * de detalhe que só aparece quando alguém passa uma resposta vazia. */
 static int by_pred(VM *vm, Value alvo, Value *out, const char *quem, int n, int qual)
 {
-    if (n != 0) return erro_aridade(vm, quem, 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, quem, 0, 0, n);
     BY_EU(alvo, s, slen);
     if (qual == 7) {                       /* isascii: vazio é True */
         for (int i = 0; i < slen; i++) if (s[i] > 0x7f) { *out = MK_BOOL(0); return 0; }
@@ -7540,7 +7537,7 @@ static int met_b_isascii(VM *v, Value a, Value *g, int n, Value *o) { (void)g; r
 static int by_apara(VM *vm, Value alvo, Value *args, int n, Value *out,
                     const char *quem, int esq, int dir)
 {
-    if (n > 1) return erro_aridade(vm, quem, 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, quem, 0, 1, n);
     BY_EU(alvo, s, slen);
     const unsigned char *set = NULL;
     int nset = 0;
@@ -7601,7 +7598,7 @@ static int met_b_removesuffix(VM *vm, Value alvo, Value *args, int n, Value *out
  * chamador ainda precisa tirar a raiz da pilha antes de voltar. */
 static int by_push(VM *vm, PSList *l, const unsigned char *p, int n)
 {
-    PSString *b = novo_bytes(vm, n > 0 ? (const char *)p : "", n);
+    PSString *b = ps_vm_novo_bytes(vm, n > 0 ? (const char *)p : "", n);
     if (!b) return -1;
     if (l->len >= l->cap && cresce_lista(vm, l) != 0) return -1;
     l->itens[l->len++] = MK_OBJ(b);
@@ -7611,7 +7608,7 @@ static int by_push(VM *vm, PSList *l, const unsigned char *p, int n)
 static int by_split(VM *vm, Value alvo, Value *args, int n, Value *out,
                     const char *quem, int reverso)
 {
-    if (n > 2) return erro_aridade(vm, quem, 0, 2, n);
+    if (n > 2) return ps_vm_erro_aridade(vm, quem, 0, 2, n);
     BY_EU(alvo, s, slen);
     int64_t maxs = -1;
     if (n >= 2 && args[1].t != V_NULL) INTEIRO_OU_ERRO(vm, args[1], maxs);
@@ -7702,7 +7699,7 @@ static int met_b_rsplit(VM *v, Value a, Value *g, int n, Value *o) { return by_s
  * dos dois quebra em `\v`, `\f` ou `\x1c`. */
 static int met_b_splitlines(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "splitlines", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "splitlines", 0, 1, n);
     BY_EU(alvo, s, slen);
     int guarda = n == 1 && val_truthy(&args[0]);
     PSList *l = lista_com_cap(vm, 4, OBJ_LIST);
@@ -7808,7 +7805,7 @@ static int met_b_join(VM *vm, Value alvo, Value *args, int n, Value *out)
 
 static int met_b_replace(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n < 2 || n > 3) return erro_aridade(vm, "replace", 2, 3, n);
+    if (n < 2 || n > 3) return ps_vm_erro_aridade(vm, "replace", 2, 3, n);
     BY_EU(alvo, s, slen);
     const unsigned char *velho, *novo;
     int nv, nn;
@@ -7857,7 +7854,7 @@ static int met_b_replace(VM *vm, Value alvo, Value *args, int n, Value *out)
  * CALADA (b"ab".ljust(10**12) devolvia 256 MB, não o que se pediu). */
 static int by_larg(VM *vm, Value v, const char *quem, int64_t *w)
 {
-    if (!arg_inteiro(v, w)) return erro_nao_inteiro(vm, v);
+    if (!ps_vm_arg_inteiro(v, w)) return ps_vm_erro_nao_inteiro(vm, v);
     if (*w > PS_STR_MAX) return erro_largura(vm, quem, v);
     return 0;
 }
@@ -7875,7 +7872,7 @@ static int by_enche(VM *vm, Value v, const char *quem, unsigned char *ch)
 static int by_just(VM *vm, Value alvo, Value *args, int n, Value *out,
                    const char *quem, int lado)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, quem, 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, quem, 1, 2, n);
     BY_EU(alvo, s, slen);
     int64_t w = 0;
     if (by_larg(vm, args[0], quem, &w) != 0) return -1;
@@ -7927,7 +7924,7 @@ static int met_b_zfill(VM *vm, Value alvo, Value *args, int n, Value *out)
 
 static int met_b_expandtabs(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "expandtabs", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "expandtabs", 0, 1, n);
     BY_EU(alvo, s, slen);
     int64_t tam = 8;
     if (n == 1 && args[0].t != V_NULL) INTEIRO_OU_ERRO(vm, args[0], tam);
@@ -7971,7 +7968,7 @@ static int met_b_maketrans(VM *vm, Value alvo, Value *args, int n, Value *out)
 
 static int met_b_translate(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "translate", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "translate", 1, 2, n);
     BY_EU(alvo, s, slen);
     const unsigned char *tab = NULL;
     if (args[0].t != V_NULL) {
@@ -8073,7 +8070,7 @@ static void minusculo(const char *s, char *saida, size_t cap)
  * `a` e `b` com a barra (ou copia só `a`, com `b` NULL) em `out`, de `cap`
  * bytes. 0 = coube; -1 = não cabe, com `errno` = ENAMETOOLONG, o erro que o
  * próprio sistema dá a caminho longo demais. */
-static int junta_caminho(char *out, size_t cap, const char *a, const char *b)
+int ps_vm_junta_caminho(char *out, size_t cap, const char *a, const char *b)
 {
     int n = b ? snprintf(out, cap, "%s/%s", a, b) : snprintf(out, cap, "%s", a);
     if (n < 0 || (size_t)n >= cap) { out[0] = '\0'; errno = ENAMETOOLONG; return -1; }
@@ -8100,13 +8097,13 @@ static long dentro_da_raiz(const char *raiz, const char *cam)
 static int caminho_abs(const char *rel, char *saida, size_t cap)
 {
     char *r = realpath(rel, NULL);
-    int rc = r ? junta_caminho(saida, cap, r, NULL) : -1;
+    int rc = r ? ps_vm_junta_caminho(saida, cap, r, NULL) : -1;
     free(r);
-    if (rc != 0 && junta_caminho(saida, cap, rel, NULL) != 0) return -1;
+    if (rc != 0 && ps_vm_junta_caminho(saida, cap, rel, NULL) != 0) return -1;
     return rc;
 }
 
-static PSPoolFile *novo_poolfile(VM *vm, const char *caminho)
+PSPoolFile *ps_vm_novo_poolfile(VM *vm, const char *caminho)
 {
     FILE *f = fopen(caminho, "rb");
     if (!f) return NULL;
@@ -8125,7 +8122,7 @@ static PSPoolFile *novo_poolfile(VM *vm, const char *caminho)
     size_t lidos = fread(buf, 1, (size_t)tam, f);
     fclose(f);
 
-    PSString *b = novo_bytes(vm, buf, (int)lidos);
+    PSString *b = ps_vm_novo_bytes(vm, buf, (int)lidos);
     free(buf);
     if (!b) return NULL;
 
@@ -8155,7 +8152,7 @@ static int cria_pais(const char *caminho)
     /* o que não cabe não cria pasta nenhuma (cortado, criaria pastas de
      * OUTRO caminho); quem chama recebe o ENAMETOOLONG do próprio sistema */
     char tmp[PS_CAMINHO_MAX];
-    if (junta_caminho(tmp, sizeof(tmp), caminho, NULL) != 0) return -1;
+    if (ps_vm_junta_caminho(tmp, sizeof(tmp), caminho, NULL) != 0) return -1;
     char *barra = ps_ultimo_sep(tmp);
     if (!barra || barra == tmp) return 0;
     *barra = '\0';
@@ -8185,7 +8182,7 @@ static int cria_pais(const char *caminho)
  * O `fclose` importa tanto quanto o `fwrite`: o buffer da libc so vai pro
  * disco no flush, entao ENOSPC costuma aparecer AO FECHAR, nao ao escrever.
  */
-static int grava_e_fecha(FILE *f, const void *dados, size_t n)
+int ps_vm_grava_e_fecha(FILE *f, const void *dados, size_t n)
 {
     int err = 0;
     if (n > 0 && fwrite(dados, 1, n, f) != n) err = errno ? errno : EIO;
@@ -8216,7 +8213,7 @@ static int copia_ou_erro(VM *vm, const char *de, const char *para)
     const char *culpa = de;
     int rc = copia_arquivo(de, para, &culpa);
     if (rc == -2) MERRO(vm, "OSError", "origem e destino sao o mesmo arquivo: '%.120s'", para);
-    if (rc != 0) return erro_sistema(vm, errno, culpa, NULL);
+    if (rc != 0) return ps_vm_erro_sistema(vm, errno, culpa, NULL);
     return 0;
 }
 
@@ -8310,7 +8307,7 @@ static int met_pf_move(VM *vm, Value alvo, Value *args, int n, Value *out)
     if (pf_exige_fechado(vm, alvo, "move") != 0) return -1;
     /* o handle passa a apontar pro destino: ele cabe inteiro no campo */
     if ((size_t)COMO_STRING(args[0])->len >= PS_CAMINHO_MAX)
-        return erro_sistema(vm, ENAMETOOLONG, COMO_STRING(args[0])->chars, NULL);
+        return ps_vm_erro_sistema(vm, ENAMETOOLONG, COMO_STRING(args[0])->chars, NULL);
     if (!EH_PFILE(alvo)) {
         /* handle fechado: move pelo caminho, sem conteúdo em memória */
         const char *orig = pf_caminho(alvo);
@@ -8319,7 +8316,7 @@ static int met_pf_move(VM *vm, Value alvo, Value *args, int n, Value *out)
         if (rename(orig, dst) != 0) {
             if (copia_ou_erro(vm, orig, dst) != 0) return -1;
             /* origem que não sai é erro (ver os.move) */
-            if (remove(orig) != 0) return erro_sistema(vm, errno, orig, NULL);
+            if (remove(orig) != 0) return ps_vm_erro_sistema(vm, errno, orig, NULL);
         }
         snprintf(COMO_ARQ(alvo)->caminho, sizeof(COMO_ARQ(alvo)->caminho), "%s", dst);
         *out = alvo;
@@ -8332,10 +8329,10 @@ static int met_pf_move(VM *vm, Value alvo, Value *args, int n, Value *out)
     if (rename(f->caminho, dest) != 0) {
         if (copia_ou_erro(vm, f->caminho, dest) != 0) return -1;
         /* origem que não sai é erro (ver os.move) */
-        if (unlink(f->caminho) != 0) return erro_sistema(vm, errno, f->caminho, NULL);
+        if (unlink(f->caminho) != 0) return ps_vm_erro_sistema(vm, errno, f->caminho, NULL);
     }
-    PSPoolFile *novo = novo_poolfile(vm, dest);
-    if (!novo) return erro_sistema(vm, errno, dest, NULL);
+    PSPoolFile *novo = ps_vm_novo_poolfile(vm, dest);
+    if (!novo) return ps_vm_erro_sistema(vm, errno, dest, NULL);
     free(f->caminho);
     f->caminho = strdup(dest);
     *out = MK_OBJ(novo);
@@ -8355,8 +8352,8 @@ static int met_pf_copy(VM *vm, Value alvo, Value *args, int n, Value *out)
     const char *dest = COMO_STRING(args[0])->chars;
     cria_pais(dest);
     if (copia_ou_erro(vm, origem, dest) != 0) return -1;
-    PSPoolFile *novo = novo_poolfile(vm, dest);
-    if (!novo) return erro_sistema(vm, errno, dest, NULL);
+    PSPoolFile *novo = ps_vm_novo_poolfile(vm, dest);
+    if (!novo) return ps_vm_erro_sistema(vm, errno, dest, NULL);
     *out = MK_OBJ(novo);
     return 0;
 }
@@ -8364,14 +8361,14 @@ static int met_pf_copy(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_pf_delete(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "delete", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "delete", 0, 0, n);
     if (pf_exige_fechado(vm, alvo, "delete") != 0) return -1;
     /* Já apagado não é erro. Qualquer outra falha é: pasta sem escrita, e no
      * Windows o arquivo aberto em outro lugar. O retorno do unlink era
      * ignorado e o delete devolvia True com o arquivo no lugar — o mesmo
      * defeito do `os.move` que dizia "ok" sem apagar a origem. */
     const char *cam = pf_caminho(alvo);
-    if (unlink(cam) != 0 && errno != ENOENT) return erro_sistema(vm, errno, cam, NULL);
+    if (unlink(cam) != 0 && errno != ENOENT) return ps_vm_erro_sistema(vm, errno, cam, NULL);
     *out = MK_BOOL(1);
     return 0;
 }
@@ -8379,14 +8376,14 @@ static int met_pf_delete(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_pf_bytes(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "bytes", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "bytes", 0, 0, n);
     if (EH_PFILE(alvo)) { *out = COMO_PFILE(alvo)->conteudo; return 0; }
     /* Handle: o conteúdo não está em memória — lê do disco agora. O `fflush`
      * antes, senão o que ainda está no buffer não entraria nos bytes. */
     PSArquivo *a = COMO_ARQ(alvo);
     if (a->f) fflush(a->f);
-    PSPoolFile *lido = novo_poolfile(vm, a->caminho);
-    if (!lido) return erro_sistema(vm, errno, a->caminho, NULL);
+    PSPoolFile *lido = ps_vm_novo_poolfile(vm, a->caminho);
+    if (!lido) return ps_vm_erro_sistema(vm, errno, a->caminho, NULL);
     *out = lido->conteudo;
     return 0;
 }
@@ -8395,7 +8392,7 @@ static int met_pf_save(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     /* save() ou save(path): grava o conteúdo em disco. Sem path, salva na
      * pasta do script em execução com o nome do próprio arquivo. */
-    if (n > 1) return erro_aridade(vm, "save", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "save", 0, 1, n);
     PSPoolFile *f = COMO_PFILE(alvo);
     char dest[PS_CAMINHO_MAX];
     int nd;
@@ -8413,12 +8410,12 @@ static int met_pf_save(VM *vm, Value alvo, Value *args, int n, Value *out)
         MERRO(vm, "OSError", "caminho longo demais (o limite e %d caracteres)", PS_CAMINHO_MAX - 1);
     cria_pais(dest);
     FILE *fp = fopen(dest, "wb");
-    if (!fp) return erro_sistema(vm, errno, dest, NULL);
+    if (!fp) return ps_vm_erro_sistema(vm, errno, dest, NULL);
     PSString *b = EH_BYTES(f->conteudo) ? COMO_BYTES(f->conteudo) : NULL;
-    if (grava_e_fecha(fp, b ? b->chars : "", b ? (size_t)b->len : 0) != 0)
-        return erro_sistema(vm, errno, dest, NULL);
-    PSPoolFile *novo = novo_poolfile(vm, dest);
-    if (!novo) return erro_sistema(vm, errno, dest, NULL);
+    if (ps_vm_grava_e_fecha(fp, b ? b->chars : "", b ? (size_t)b->len : 0) != 0)
+        return ps_vm_erro_sistema(vm, errno, dest, NULL);
+    PSPoolFile *novo = ps_vm_novo_poolfile(vm, dest);
+    if (!novo) return ps_vm_erro_sistema(vm, errno, dest, NULL);
     free(f->caminho);
     f->caminho = strdup(dest);
     *out = MK_OBJ(novo);
@@ -8428,10 +8425,10 @@ static int met_pf_save(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_pf_path(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "path", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "path", 0, 0, n);
     char abs[PS_CAMINHO_MAX];
     caminho_abs(pf_caminho(alvo), abs, sizeof(abs));
-    return devolve_texto(vm, out, abs, (int)strlen(abs));
+    return ps_vm_devolve_texto(vm, out, abs, (int)strlen(abs));
 }
 
 /* ── leitura e escrita do PoolFile (motor-43) ────────────────────────────
@@ -8448,9 +8445,9 @@ static int met_pf_path(VM *vm, Value alvo, Value *args, int n, Value *out)
  * `write` acrescenta no fim, e o `close` só marca fechado. */
 static int met_pf_read(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "read", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "read", 0, 1, n);
     PSPoolFile *f = COMO_PFILE(alvo);
-    if (f->fechado) return erro_sistema(vm, EBADF, f->caminho, NULL);
+    if (f->fechado) return ps_vm_erro_sistema(vm, EBADF, f->caminho, NULL);
     const char *dados = EH_BYTES(f->conteudo) ? COMO_BYTES(f->conteudo)->chars : "";
     int64_t total = EH_BYTES(f->conteudo) ? COMO_BYTES(f->conteudo)->len : 0;
     int64_t quer = -1;
@@ -8464,31 +8461,31 @@ static int met_pf_read(VM *vm, Value alvo, Value *args, int n, Value *out)
     int64_t pega = (quer < 0 || quer > sobra) ? sobra : quer;
     if (pega < 0) pega = 0;
     f->pos += pega;
-    return devolve_texto(vm, out, dados + (total - sobra), (int)pega);
+    return ps_vm_devolve_texto(vm, out, dados + (total - sobra), (int)pega);
 }
 
 static int met_pf_readline(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "readline", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "readline", 0, 0, n);
     PSPoolFile *f = COMO_PFILE(alvo);
-    if (f->fechado) return erro_sistema(vm, EBADF, f->caminho, NULL);
+    if (f->fechado) return ps_vm_erro_sistema(vm, EBADF, f->caminho, NULL);
     const char *dados = EH_BYTES(f->conteudo) ? COMO_BYTES(f->conteudo)->chars : "";
     int64_t total = EH_BYTES(f->conteudo) ? COMO_BYTES(f->conteudo)->len : 0;
-    if (f->pos >= total) return devolve_texto(vm, out, "", 0);
+    if (f->pos >= total) return ps_vm_devolve_texto(vm, out, "", 0);
     int64_t ini = f->pos, k = ini;
     while (k < total && dados[k] != '\n') k++;
     if (k < total) k++;                 /* a quebra entra na linha */
     f->pos = k;
-    return devolve_texto(vm, out, dados + ini, (int)(k - ini));
+    return ps_vm_devolve_texto(vm, out, dados + ini, (int)(k - ini));
 }
 
 static int met_pf_readlines(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "readlines", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "readlines", 0, 0, n);
     PSPoolFile *f = COMO_PFILE(alvo);
-    if (f->fechado) return erro_sistema(vm, EBADF, f->caminho, NULL);
+    if (f->fechado) return ps_vm_erro_sistema(vm, EBADF, f->caminho, NULL);
     const char *dados = EH_BYTES(f->conteudo) ? COMO_BYTES(f->conteudo)->chars : "";
     int64_t total = EH_BYTES(f->conteudo) ? COMO_BYTES(f->conteudo)->len : 0;
     PSList *l = nova_seq(vm, 0, OBJ_LIST);
@@ -8499,7 +8496,7 @@ static int met_pf_readlines(VM *vm, Value alvo, Value *args, int n, Value *out)
         if (k < total) k++;
         f->pos = k;
         Value s;
-        if (devolve_texto(vm, &s, dados + ini, (int)(k - ini)) != 0) return -1;
+        if (ps_vm_devolve_texto(vm, &s, dados + ini, (int)(k - ini)) != 0) return -1;
         if (cresce_lista(vm, l) != 0) return -1;
         l->itens[l->len++] = s;
     }
@@ -8509,9 +8506,9 @@ static int met_pf_readlines(VM *vm, Value alvo, Value *args, int n, Value *out)
 
 static int met_pf_write(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n != 1) return erro_aridade(vm, "write", 1, 1, n);
+    if (n != 1) return ps_vm_erro_aridade(vm, "write", 1, 1, n);
     PSPoolFile *f = COMO_PFILE(alvo);
-    if (f->fechado) return erro_sistema(vm, EBADF, f->caminho, NULL);
+    if (f->fechado) return ps_vm_erro_sistema(vm, EBADF, f->caminho, NULL);
     if (!EH_STRING(args[0])) MERRO(vm, "TypeError", "write() argument 1 must be str, not %s",
                                   ps_vm_nome_do_tipo_valor(args[0]));
     PSString *s = COMO_STRING(args[0]);
@@ -8520,7 +8517,7 @@ static int met_pf_write(VM *vm, Value alvo, Value *args, int n, Value *out)
     if (!buf) MERRO(vm, "MemoryError", "sem memoria em write()");
     if (antes > 0) memcpy(buf, COMO_BYTES(f->conteudo)->chars, (size_t)antes);
     if (s->len > 0) memcpy(buf + antes, s->chars, (size_t)s->len);
-    PSString *novo = novo_bytes(vm, buf, (int)(antes + s->len));
+    PSString *novo = ps_vm_novo_bytes(vm, buf, (int)(antes + s->len));
     free(buf);
     if (!novo) return -1;
     f->conteudo = MK_OBJ(novo);
@@ -8531,7 +8528,7 @@ static int met_pf_write(VM *vm, Value alvo, Value *args, int n, Value *out)
 
 static int met_pf_writelines(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n != 1) return erro_aridade(vm, "writelines", 1, 1, n);
+    if (n != 1) return ps_vm_erro_aridade(vm, "writelines", 1, 1, n);
     if (!EH_LIST(args[0])) MERRO(vm, "TypeError", "writelines() argument 1 must be list, not %s",
                                  ps_vm_nome_do_tipo_valor(args[0]));
     PSList *l = COMO_LIST(args[0]);
@@ -8546,7 +8543,7 @@ static int met_pf_writelines(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_pf_close(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "close", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "close", 0, 0, n);
     COMO_PFILE(alvo)->fechado = 1;
     *out = MK_NULL();
     return 0;
@@ -8653,10 +8650,10 @@ static const MetodoNat METODOS_RESP[] = {
     { "json", met_resp_json, NULL }, { "save", met_resp_save, "caminho=Null" },
 };
 
-static int met_qrf_bytes(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_qrf_save(VM *vm, Value alvo, Value *args, int n, Value *out);
+extern int ps_qr_met_qrf_bytes(VM *vm, Value alvo, Value *args, int n, Value *out);
+extern int ps_qr_met_qrf_save(VM *vm, Value alvo, Value *args, int n, Value *out);
 static const MetodoNat METODOS_QRFILE[] = {
-    { "bytes", met_qrf_bytes, NULL }, { "save", met_qrf_save, "caminho" },
+    { "bytes", ps_qr_met_qrf_bytes, NULL }, { "save", ps_qr_met_qrf_save, "caminho" },
 };
 static int met_dbcur_execute(VM *vm, Value alvo, Value *args, int n, Value *out);
 static int met_dbcur_fetchall(VM *vm, Value alvo, Value *args, int n, Value *out);
@@ -8848,24 +8845,10 @@ static const MetodoNat METODOS_PROCESSO[] = {
     { "resize", met_pr_resize, "colunas,linhas" },
 };
 
-static int met_qrb_add_data(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_qrb_make(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_qrb_make_image(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_qrb_clear(VM *vm, Value alvo, Value *args, int n, Value *out);
-static const MetodoNat METODOS_QRBUILD[] = {
-    { "add_data", met_qrb_add_data, "data" },
-    { "make", met_qrb_make, "fit=Null" },
-    { "make_image", met_qrb_make_image, "fill_color=Null,back_color=Null,name=Null" },
-    { "clear", met_qrb_clear, NULL },
-};
-static int met_qri_save(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_qri_resize(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_qri_to_file(VM *vm, Value alvo, Value *args, int n, Value *out);
-static const MetodoNat METODOS_QRIMAGE[] = {
-    { "save", met_qri_save, "path" },
-    { "resize", met_qri_resize, "width,height" },
-    { "to_file", met_qri_to_file, NULL },
-};
+/* As tabelas do QR (METODOS_QRBUILD/QRIMAGE) moram no drv_qr.c, junto dos
+ * corpos; aqui só os nomes, pro TABELAS. */
+extern const MetodoNat METODOS_QRBUILD[];
+extern const MetodoNat METODOS_QRIMAGE[];
 
 
 /* Pattern (regex.compile) — os métodos vivem lá embaixo, junto do módulo
@@ -8922,6 +8905,10 @@ static const int TAM_TABELA[] = {
     (int)(sizeof(METODOS_JPROXY) / sizeof(METODOS_JPROXY[0])),
     (int)(sizeof(METODOS_JUPLOAD) / sizeof(METODOS_JUPLOAD[0])),
     (int)(sizeof(METODOS_WSCONN) / sizeof(METODOS_WSCONN[0])),
+    /* QRBUILD/QRIMAGE moram no drv_qr.c; o tamanho vem do `extern [4]`/`[3]`
+     * do header. E têm de ficar NA MESMA POSIÇÃO de TABELAS[] (24 e 25): os
+     * dois arrays são casados por índice, e a ordem errada fazia o índice 24
+     * ler além do fim — segfault no `--metadata`. */
     (int)(sizeof(METODOS_QRBUILD) / sizeof(METODOS_QRBUILD[0])),
     (int)(sizeof(METODOS_QRIMAGE) / sizeof(METODOS_QRIMAGE[0])),
     (int)(sizeof(METODOS_SOCKET) / sizeof(METODOS_SOCKET[0])),
@@ -9117,7 +9104,7 @@ static int json_escreve_ou_erro(VM *vm, SBuf *b, const Value *v, int compacto)
 
 static int mod_json_stringify(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "stringify", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "stringify", 1, 2, n);
     /* 2º argumento liga o modo compacto: `json.stringify(x, True)` */
     int compacto = (n == 2) && val_truthy(&args[1]);
     SBUF_AUTO b = {0};
@@ -9435,7 +9422,7 @@ static int mod_date_monotonic(VM *vm, Value *args, int n, Value *out)
 /* `hora(hours, minutes, days)` devolve SEGUNDOS — some com timestamp(). */
 static int mod_date_hora(VM *vm, Value *args, int n, Value *out)
 {
-    if (n > 3) return erro_aridade(vm, "hora", 0, 3, n);
+    if (n > 3) return ps_vm_erro_aridade(vm, "hora", 0, 3, n);
     /* horas, minutos e dias são inteiros (a regra do argumento inteiro: o
      * flo era truncado calado, 1.5 hora virava 3600), e a conta é exata,
      * com inteiro grande se passar de 64 bits */
@@ -9446,9 +9433,9 @@ static int mod_date_hora(VM *vm, Value *args, int n, Value *out)
         /* buraco de arg nomeado ausente = 0 (o mapeador preenche com NULL/UNSET) */
         if (args[i].t == V_UNSET || args[i].t == V_NULL) continue;
         int64_t x;
-        if (!arg_inteiro(args[i], &x)) {
+        if (!ps_vm_arg_inteiro(args[i], &x)) {
             mpz_clear(total); mpz_clear(t);
-            return erro_nao_inteiro(vm, args[i]);
+            return ps_vm_erro_nao_inteiro(vm, args[i]);
         }
         mpz_de_val(t, args[i].t == V_BOOL ? MK_INT(x) : args[i]);
         Value m = MK_INT(por[i]);
@@ -10851,7 +10838,7 @@ static int rx_sub(VM *vm, PSRegex *r, const char *s, int len,
  * `regex.fullmatch("a")` reclamava de `match()`. */
 static int regex_match_nome(VM *vm, Value *args, int n, Value *out, const char *quem)
 {
-    if (n != 2) return erro_aridade(vm, quem, 2, 2, n);
+    if (n != 2) return ps_vm_erro_aridade(vm, quem, 2, 2, n);
     if (!EH_STRING(args[1])) BERRO(vm, "TypeError", "%s() argument 2 must be str, not %s",
                                   quem, ps_vm_nome_do_tipo_valor(args[1]));
     PSRegex *r = rx_compila(vm, args[0], quem);
@@ -10898,7 +10885,7 @@ static int mod_regex_findall(VM *vm, Value *args, int n, Value *out)
 
 static int mod_regex_sub(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 3 || n > 4) return erro_aridade(vm, "sub", 3, 4, n);
+    if (n < 3 || n > 4) return ps_vm_erro_aridade(vm, "sub", 3, 4, n);
     if (!EH_STRING(args[1]) || !EH_STRING(args[2]))
         BERRO(vm, "TypeError", "sub() argument %d must be str, not %s",
               EH_STRING(args[1]) ? 3 : 2,
@@ -10969,7 +10956,7 @@ static int mod_regex_split(VM *vm, Value *args, int n, Value *out)
 {
     /* `maxsplit` já estava anunciado na assinatura do módulo (e na doc), mas o
      * código só aceitava 2 argumentos: passar o 3º dava "espera 2". */
-    if (n < 2 || n > 3) return erro_aridade(vm, "split", 2, 3, n);
+    if (n < 2 || n > 3) return ps_vm_erro_aridade(vm, "split", 2, 3, n);
     if (!EH_STRING(args[1])) BERRO(vm, "TypeError", "split() argument 2 must be str, not %s",
                                   ps_vm_nome_do_tipo_valor(args[1]));
     int64_t maxsplit = 0;
@@ -10990,7 +10977,7 @@ static int mod_regex_split(VM *vm, Value *args, int n, Value *out)
 static int rx_obj_str(VM *vm, Value alvo, Value *args, int n, const char *quem,
                       PSRegex **r, PSString **s)
 {
-    if (n != 1) return erro_aridade(vm, quem, 1, 1, n);
+    if (n != 1) return ps_vm_erro_aridade(vm, quem, 1, 1, n);
     if (!EH_STRING(args[0]))
         MERRO(vm, "TypeError", "%s() argument 1 must be str, not %s",
               quem, ps_vm_nome_do_tipo_valor(args[0]));
@@ -11041,7 +11028,7 @@ static int met_rx_split(VM *vm, Value alvo, Value *args, int n, Value *out)
      * saia `TypeError: argument 1 must be str, not Null`, e inline
      * (`regex.compile("a").split()`) saia `['', '']` calado. Duas respostas
      * pra mesma chamada, nenhuma delas de verdade. */
-    if (n < 1 || n > 2) return erro_aridade(vm, "split", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "split", 1, 2, n);
     /* O maxsplit era VALIDADO e depois ignorado — `p.split(s, 1)` cortava tudo. */
     int64_t maxsplit = 0;
     if (n == 2) {
@@ -11057,7 +11044,7 @@ static int met_rx_split(VM *vm, Value alvo, Value *args, int n, Value *out)
 
 static int met_rx_sub(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n < 2 || n > 3) return erro_aridade(vm, "sub", 2, 3, n);
+    if (n < 2 || n > 3) return ps_vm_erro_aridade(vm, "sub", 2, 3, n);
     /* diz QUAL argumento veio errado — a mensagem tinha "argument 1" fixo e
      * imprimia o tipo do 1º mesmo quando o errado era o 2º */
     if (!EH_STRING(args[0]) || !EH_STRING(args[1]))
@@ -11161,7 +11148,7 @@ static const MembroMod MOD_REGEX[] = {
  * ler resposta de rede, onde corpo inválido é rotina. */
 static int met_get_json(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "get_json", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "get_json", 0, 1, n);
     Value um[1] = { alvo };
     Value dados;
     char erro_antes[sizeof(vm->erro)];
@@ -11833,7 +11820,7 @@ static int mod_hash_crypt(VM *vm, Value *args, int n, Value *out)
 
     char b64[128];
     size_t nb = ps_base64_encode(bruto, sizeof(bruto), b64);
-    return devolve_texto(vm, out, b64, (int)nb);
+    return ps_vm_devolve_texto(vm, out, b64, (int)nb);
 }
 
 static int mod_hash_check(VM *vm, Value *args, int n, Value *out)
@@ -11868,7 +11855,7 @@ static int mod_hash_sha256(VM *vm, Value *args, int n, Value *out)
     ps_sha256((const unsigned char *)(t.b ? t.b : ""), (size_t)t.n, h);
     char hex[PS_SHA256_TAM * 2 + 1];
     for (int i = 0; i < PS_SHA256_TAM; i++) snprintf(hex + i * 2, 3, "%02x", h[i]);
-    return devolve_texto(vm, out, hex, PS_SHA256_TAM * 2);
+    return ps_vm_devolve_texto(vm, out, hex, PS_SHA256_TAM * 2);
 }
 
 static int mod_hash_b64encode(VM *vm, Value *args, int n, Value *out)
@@ -11880,7 +11867,7 @@ static int mod_hash_b64encode(VM *vm, Value *args, int n, Value *out)
     char *b = malloc(cap);
     if (!b) { BERRO(vm, "MemoryError", "sem memoria"); }
     size_t nb = ps_base64_encode((const unsigned char *)(t.b ? t.b : ""), (size_t)t.n, b);
-    int r = devolve_texto(vm, out, b, (int)nb);
+    int r = ps_vm_devolve_texto(vm, out, b, (int)nb);
     free(b);
     return r;
 }
@@ -11918,7 +11905,7 @@ static int mod_hash_b64decode(VM *vm, Value *args, int n, Value *out)
     if (!b) BERRO(vm, "MemoryError", "sem memoria");
     long nb = ps_base64_decode(s->chars, (size_t)s->len, b, (size_t)s->len + 4);
     if (nb < 0) { free(b); return erro_base64(vm, s->chars, s->len); }
-    int r = devolve_texto(vm, out, (const char *)b, (int)nb);
+    int r = ps_vm_devolve_texto(vm, out, (const char *)b, (int)nb);
     free(b);
     return r;
 }
@@ -11980,7 +11967,7 @@ static int by_ordem(Value v)
 
 static int mod_bytes_new(VM *vm, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "new", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "new", 0, 1, n);
     if (n == 0 || args[0].t == V_UNSET) return by_devolve(vm, out, "", 0);
     Value x = args[0];
     if (EH_BYTES(x) || EH_STRING(x)) {   /* bytes e str têm o mesmo layout */
@@ -11992,7 +11979,7 @@ static int mod_bytes_new(VM *vm, Value *args, int n, Value *out)
     if (x.t == V_BOOL) BY_ERRO_TIPO(vm, "cannot convert 'bool' object to bytes");
     if (x.t == V_INT || EH_BIGINT(x)) {
         int64_t sz = 0;
-        arg_inteiro(x, &sz);
+        ps_vm_arg_inteiro(x, &sz);
         if (sz < 0) BY_ERRO_VALOR(vm, "negative count");
         /* o teto de todo texto e byte: antes `(int)sz` cortava o tamanho
          * (2^32 + 5 bytes viravam 5) e o inteiro grande era "não converte" */
@@ -12014,7 +12001,7 @@ static int mod_bytes_new(VM *vm, Value *args, int n, Value *out)
         for (int i = 0; i < l->len; i++) {
             Value it = l->itens[i];
             int64_t bv;   /* True/False = 1/0 (lido do `.b`, não do `.i` da união) */
-            if (!arg_inteiro(it, &bv)) { free(buf); BY_ERRO_TIPO(vm, "'%s' object cannot be interpreted as an integer", by_nome(it)); }
+            if (!ps_vm_arg_inteiro(it, &bv)) { free(buf); BY_ERRO_TIPO(vm, "'%s' object cannot be interpreted as an integer", by_nome(it)); }
             if (bv < 0 || bv > 255) { free(buf); BY_ERRO_VALOR(vm, "bytes must be in range(0, 256)"); }
             buf[i] = (char)(unsigned char)bv;
         }
@@ -12064,7 +12051,7 @@ static int mod_bytes_hex(VM *vm, Value *args, int n, Value *out)
     char *buf = malloc((size_t)b->len * 2 + 1);
     if (!buf) BERRO(vm, "MemoryError", "sem memoria");
     for (int i = 0; i < b->len; i++) snprintf(buf + i * 2, 3, "%02x", (unsigned char)b->chars[i]);
-    int r = devolve_texto(vm, out, buf, b->len * 2);
+    int r = ps_vm_devolve_texto(vm, out, buf, b->len * 2);
     free(buf);
     return r;
 }
@@ -12078,7 +12065,7 @@ static int mod_bytes_base64(VM *vm, Value *args, int n, Value *out)
     char *buf = malloc(cap);
     if (!buf) BERRO(vm, "MemoryError", "sem memoria");
     size_t nb = ps_base64_encode((const unsigned char *)b->chars, (size_t)b->len, buf);
-    int r = devolve_texto(vm, out, buf, (int)nb);
+    int r = ps_vm_devolve_texto(vm, out, buf, (int)nb);
     free(buf);
     return r;
 }
@@ -12102,9 +12089,9 @@ static int mod_bytes_frombase64(VM *vm, Value *args, int n, Value *out)
  * be interpreted as an integer") e ignorava o que passava de 64 bits. */
 static int mod_bytes_fromint(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 3) return erro_aridade(vm, "fromint", 1, 3, n);
+    if (n < 1 || n > 3) return ps_vm_erro_aridade(vm, "fromint", 1, 3, n);
     int64_t dummy;
-    if (!arg_inteiro(args[0], &dummy))
+    if (!ps_vm_arg_inteiro(args[0], &dummy))
         BY_ERRO_TIPO(vm, "'%s' object cannot be interpreted as an integer", by_nome(args[0]));
     Value nv = args[0].t == V_BOOL ? MK_INT(args[0].as.b ? 1 : 0) : args[0];
     if (nv.t == V_INT ? nv.as.i < 0 : mpz_sgn(COMO_BIGINT(nv)->v) < 0)
@@ -12118,7 +12105,7 @@ static int mod_bytes_fromint(VM *vm, Value *args, int n, Value *out)
     }
     int64_t length = 0;
     if (n > 1 && args[1].t != V_UNSET) {
-        if (!arg_inteiro(args[1], &length))
+        if (!ps_vm_arg_inteiro(args[1], &length))
             BY_ERRO_TIPO(vm, "'%s' object cannot be interpreted as an integer", by_nome(args[1]));
         if (length < 0) BY_ERRO_VALOR(vm, "length argument must be non-negative");
         /* o teto de todo texto e byte do motor; antes `(int)length` cortava
@@ -12160,7 +12147,7 @@ static int mod_bytes_fromint(VM *vm, Value *args, int n, Value *out)
  * perdiam o alto e `ff ff ff ff ff ff ff ff` dava -1. */
 static int mod_bytes_toint(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "toint", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "toint", 1, 2, n);
     int big = 1;   /* byteorder checado antes do tipo dos bytes, como no interp */
     if (n > 1 && args[1].t != V_UNSET) {
         if (!EH_STRING(args[1]))
@@ -12233,7 +12220,7 @@ static int mod_bytes_concat(VM *vm, Value *args, int n, Value *out)
 
 static int mod_bytes_slice(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 3) return erro_aridade(vm, "slice", 1, 3, n);
+    if (n < 1 || n > 3) return ps_vm_erro_aridade(vm, "slice", 1, 3, n);
     if (!EH_BYTES(args[0])) BY_ERRO_TIPO(vm, "slice() argument 1 must be byte, not %s", by_nome(args[0]));
     PSString *b = COMO_BYTES(args[0]);
     int len = b->len;
@@ -12243,10 +12230,10 @@ static int mod_bytes_slice(VM *vm, Value *args, int n, Value *out)
      * o contrario do que o codigo fazia. */
     /* int, bool e inteiro grande (satura, como a fatia) */
     int64_t ini = 0;
-    if (n > 1 && args[1].t != V_UNSET && args[1].t != V_NULL && !arg_inteiro(args[1], &ini))
+    if (n > 1 && args[1].t != V_UNSET && args[1].t != V_NULL && !ps_vm_arg_inteiro(args[1], &ini))
         BY_ERRO_TIPO(vm, "slice indices must be integers or Null");
     int64_t fim = len;
-    if (n > 2 && args[2].t != V_UNSET && args[2].t != V_NULL && !arg_inteiro(args[2], &fim))
+    if (n > 2 && args[2].t != V_UNSET && args[2].t != V_NULL && !ps_vm_arg_inteiro(args[2], &fim))
         BY_ERRO_TIPO(vm, "slice indices must be integers or Null");
     if (ini < 0) ini = ini < -(int64_t)len ? 0 : ini + len;
     if (ini > len) ini = len;
@@ -12262,7 +12249,7 @@ static int mod_bytes_get(VM *vm, Value *args, int n, Value *out)
     if (!EH_BYTES(args[0])) BY_ERRO_TIPO(vm, "get() argument 1 must be byte, not %s", by_nome(args[0]));
     PSString *b = COMO_BYTES(args[0]);
     int64_t i;
-    if (!arg_inteiro(args[1], &i))   /* o inteiro grande cai no "out of range" */
+    if (!ps_vm_arg_inteiro(args[1], &i))   /* o inteiro grande cai no "out of range" */
         BY_ERRO_TIPO(vm, "byte indices must be integers or slices, not %s", by_nome(args[1]));
     /* IndexError, o mesmo texto de `b[i]` — é o mesmo erro, e o nome do
      * tipo não vai na frente quando o alvo é bytes. */
@@ -12327,7 +12314,7 @@ static int jwt_parte(VM *vm, const Value *v, char **saida, size_t *nsaida)
 
 static int mod_jwt_gen(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 2 || n > 3) return erro_aridade(vm, "gen", 2, 3, n);
+    if (n < 2 || n > 3) return ps_vm_erro_aridade(vm, "gen", 2, 3, n);
     if (!EH_DICT(args[0]))
         BERRO(vm, "TypeError", "gen() argument 1 must be dict, not %s",
               ps_vm_nome_do_tipo_valor(args[0]));
@@ -12378,7 +12365,7 @@ static int mod_jwt_gen(VM *vm, Value *args, int n, Value *out)
     if (!tok) { free(msg); BERRO(vm, "MemoryError", "sem memoria"); }
     snprintf(tok, total + 1, "%s.%.*s", msg, (int)nsig, sig64);
     free(msg);
-    int r = devolve_texto(vm, out, tok, (int)total);
+    int r = ps_vm_devolve_texto(vm, out, tok, (int)total);
     free(tok);
     return r;
 }
@@ -12653,11 +12640,11 @@ static int fib_e_de_rota(VM *vm);
 static int mod_sys_exit(VM *vm, Value *args, int n, Value *out)
 {
     (void)out;
-    if (n > 1) return erro_aridade(vm, "exit", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "exit", 0, 1, n);
     int codigo = 0;
     if (n == 1 && args[0].t != V_NULL) {
         int64_t c;
-        if (!arg_inteiro(args[0], &c)) return erro_nao_inteiro(vm, args[0]);
+        if (!ps_vm_arg_inteiro(args[0], &c)) return ps_vm_erro_nao_inteiro(vm, args[0]);
         if (EH_BIGINT(args[0])) {
             /* o sistema guarda 8 bits do código: o do inteiro grande é o
              * resto por 256, como o do int64 (antes, "'int' object cannot be
@@ -12698,9 +12685,9 @@ static int mod_sys_executable(VM *vm, Value *args, int n, Value *out)
     EXIGE_ARGS(vm, "executable", 0);
     char cam[4096];
     if (ps_meu_executavel(cam, sizeof(cam)) == 0)
-        return devolve_texto(vm, out, cam, (int)strlen(cam));
+        return ps_vm_devolve_texto(vm, out, cam, (int)strlen(cam));
     /* o sistema não disse: devolve o nome, que o PATH resolve */
-    return devolve_texto(vm, out, "jinga", 5);
+    return ps_vm_devolve_texto(vm, out, "jinga", 5);
 }
 
 static int mod_sys_platform(VM *vm, Value *args, int n, Value *out)
@@ -12716,7 +12703,7 @@ static int mod_sys_platform(VM *vm, Value *args, int n, Value *out)
 #else
     const char *p = "linux";
 #endif
-    return devolve_texto(vm, out, p, (int)strlen(p));
+    return ps_vm_devolve_texto(vm, out, p, (int)strlen(p));
 }
 
 /* Busca recursiva a partir do diretório atual. Devolve o caminho absoluto,
@@ -12745,9 +12732,9 @@ static int busca_recursiva(const char *base, const char *nome, char *saida, size
     while ((e = readdir(d))) {
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
         /* o que não cabe não se alcança pelo caminho: fica fora da busca */
-        if (junta_caminho(cam, PS_CAMINHO_MAX, base, e->d_name) != 0) continue;
+        if (ps_vm_junta_caminho(cam, PS_CAMINHO_MAX, base, e->d_name) != 0) continue;
         if (!strcmp(e->d_name, nome)) {
-            if (junta_caminho(saida, cap, cam, NULL) == 0) achou = 0;
+            if (ps_vm_junta_caminho(saida, cap, cam, NULL) == 0) achou = 0;
             break;
         }
         if (pasta_de_verdade(cam) && busca_recursiva(cam, nome, saida, cap, prof + 1) == 0) {
@@ -12773,13 +12760,13 @@ static int mod_sys_relativepath(VM *vm, Value *args, int n, Value *out)
         *out = MK_NULL();
         return 0;
     }
-    return devolve_texto(vm, out, achado, (int)strlen(achado));
+    return ps_vm_devolve_texto(vm, out, achado, (int)strlen(achado));
 }
 
 /* stdout/stderr são namespaces, não funções — daí serem módulos aninhados. */
 static int escreve_em(VM *vm, FILE *f, Value *args, int n, Value *out, int sempre_quebra)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "write", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "write", 1, 2, n);
     TXTBUF_AUTO t = {0};
     if (ps_vm_valor_para_texto(&t, &args[0], 0) != 0) { BERRO(vm, "MemoryError", "sem memoria"); }
     fwrite(t.b ? t.b : "", 1, (size_t)t.n, f);
@@ -12870,7 +12857,7 @@ static int stdin_em_poll(void)
 static int mod_in_read(VM *vm, Value *a, int n, Value *o)
 {
     int64_t quer = -1;                  /* int64: o `long` do Windows tem 32 bits */
-    if (n > 1) return erro_aridade(vm, "read", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "read", 0, 1, n);
     if (n == 1) {
         INTEIRO_OU_ERRO(vm, a[0], quer);
         /* o tipo está certo, o valor é que não serve: ValueError */
@@ -13071,20 +13058,20 @@ static const MembroMod MOD_SYS[] = {
  * ambiente de verdade tem que ganhar do arquivo. */
 static int mod_dotenv_load(VM *vm, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "load", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "load", 0, 1, n);
     char caminho[PS_CAMINHO_MAX] = {0};
     if (n == 1 && args[0].t != V_NULL) {
         if (!EH_STRING(args[0])) BERRO(vm, "TypeError", "load() argument 1 must be str, not %s",
                                       ps_vm_nome_do_tipo_valor(args[0]));
         if (CAMINHO_SEM_NUL(vm, COMO_STRING(args[0]), "o caminho") != 0) return -1;
-        if (junta_caminho(caminho, sizeof(caminho), COMO_STRING(args[0])->chars, NULL) != 0)
-            return erro_sistema(vm, ENAMETOOLONG, COMO_STRING(args[0])->chars, NULL);
+        if (ps_vm_junta_caminho(caminho, sizeof(caminho), COMO_STRING(args[0])->chars, NULL) != 0)
+            return ps_vm_erro_sistema(vm, ENAMETOOLONG, COMO_STRING(args[0])->chars, NULL);
     } else {
         char dir[PS_CAMINHO_MAX];
         if (!getcwd(dir, sizeof(dir))) BERRO(vm, "RuntimeError", "nao consegui ler o diretorio atual");
         for (;;) {
             struct stat st;
-            if (junta_caminho(caminho, sizeof(caminho), dir, ".env") == 0
+            if (ps_vm_junta_caminho(caminho, sizeof(caminho), dir, ".env") == 0
                     && stat(caminho, &st) == 0 && S_ISREG(st.st_mode)) break;
             char *barra = ps_ultimo_sep(dir);        /* o getcwd do Windows dá `\` */
             if (!barra || barra == dir) { caminho[0] = '\0'; break; }
@@ -13249,7 +13236,7 @@ static int par_trunca_flo(VM *vm, double d, Value *out)
 
 static int par_integer(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "integer", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "integer", 1, 2, n);
     Value v = args[0];
     if (v.t == V_INT || EH_BIGINT(v)) { *out = v; return 0; }
     if (v.t == V_BOOL)  { *out = MK_INT(v.as.b ? 1 : 0); return 0; }
@@ -13288,7 +13275,7 @@ static int par_integer(VM *vm, Value *args, int n, Value *out)
 
 static int par_floating(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "floating", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "floating", 1, 2, n);
     Value v = args[0];
     if (v.t == V_INT)   { *out = MK_FLOAT((double)v.as.i); return 0; }
     if (v.t == V_FLOAT) { *out = v; return 0; }
@@ -13311,7 +13298,7 @@ static int par_floating(VM *vm, Value *args, int n, Value *out)
 
 static int par_string(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "string", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "string", 1, 2, n);
     const char *para = "str";
     if (n == 2) {
         if (!EH_STRING(args[1])) BERRO(vm, "TypeError", "string() argument 2 must be str, not %s",
@@ -13356,7 +13343,7 @@ static int par_string(VM *vm, Value *args, int n, Value *out)
 
 static int par_boolean(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "boolean", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "boolean", 1, 2, n);
     /* Texto tem regra PRÓPRIA (decisão dele, 2026-10-14): os falsos são "",
      * "0", "false", "no", "off", "não", "nao", "null" e "none", sem olhar a
      * caixa (a do Unicode: "NÃO" vale) e sem os brancos das pontas; o resto é
@@ -13391,7 +13378,7 @@ static int par_boolean(VM *vm, Value *args, int n, Value *out)
 
 static int par_transient(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "TransientValue", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "TransientValue", 1, 2, n);
     const char *para = "str";
     if (n == 2) {
         if (!EH_STRING(args[1])) BERRO(vm, "TypeError", "TransientValue() argument 2 must be str, not %s",
@@ -13404,12 +13391,12 @@ static int par_transient(VM *vm, Value *args, int n, Value *out)
      * desconhecido devolvia o próprio valor: a lista, num `str q = ...`) */
     TXTBUF_AUTO t = {0};
     if (ps_vm_valor_para_texto(&t, &args[0], 0) != 0) { BERRO(vm, "MemoryError", "sem memoria"); }
-    return devolve_texto(vm, out, t.b ? t.b : "", t.n);
+    return ps_vm_devolve_texto(vm, out, t.b ? t.b : "", t.n);
 }
 
 static int par_json(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "JSONformatt", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "JSONformatt", 1, 2, n);
     if (EH_DICT(args[0]) || EH_SEQ(args[0])) { *out = args[0]; return 0; }
     if (EH_STRING(args[0])) {
         Value um[1] = { args[0] };
@@ -13431,7 +13418,7 @@ static int par_json(VM *vm, Value *args, int n, Value *out)
 
 static int par_array(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "Arrayformatt", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "Arrayformatt", 1, 2, n);
     if (EH_LIST(args[0])) { *out = args[0]; return 0; }
     if (EH_TUPLA(args[0]) || EH_STRING(args[0]) || EH_DICT(args[0])) {
         Value um[1] = { args[0] };
@@ -13447,7 +13434,7 @@ static int par_array(VM *vm, Value *args, int n, Value *out)
 
 static int par_tupla(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "Tuplasformatt", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "Tuplasformatt", 1, 2, n);
     if (EH_TUPLA(args[0])) { *out = args[0]; return 0; }
     if (EH_LIST(args[0]) || EH_STRING(args[0])) {
         Value lista;
@@ -13634,7 +13621,7 @@ static int acha_em(const char *raiz, const char *nome, int quer_dir,
     char *cam = malloc(PS_CAMINHO_MAX);
     if (!cam) return -1;
     struct stat st;
-    if (junta_caminho(cam, PS_CAMINHO_MAX, raiz, nome) == 0 && stat(cam, &st) == 0
+    if (ps_vm_junta_caminho(cam, PS_CAMINHO_MAX, raiz, nome) == 0 && stat(cam, &st) == 0
             && (quer_dir ? S_ISDIR(st.st_mode) : S_ISREG(st.st_mode))) {
         caminho_abs(cam, saida, cap);
         free(cam);
@@ -13647,7 +13634,7 @@ static int acha_em(const char *raiz, const char *nome, int quer_dir,
     while ((e = readdir(d))) {
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
         /* o que não cabe não se alcança pelo caminho: fica fora da busca */
-        if (junta_caminho(cam, PS_CAMINHO_MAX, raiz, e->d_name) != 0 || !pasta_de_verdade(cam)) continue;
+        if (ps_vm_junta_caminho(cam, PS_CAMINHO_MAX, raiz, e->d_name) != 0 || !pasta_de_verdade(cam)) continue;
         if (acha_em(cam, nome, quer_dir, saida, cap, prof + 1) == 0) { achou = 0; break; }
     }
     closedir(d);
@@ -13660,7 +13647,7 @@ static int os_procura(VM *vm, Value *args, int n, Value *out, int quer_dir, cons
     EXIGE_ARGS(vm, quem, 1);
     PSString *nome;
     if (os_caminho(vm, args[0], quem, "o caminho", &nome) != 0) return -1;
-    if ((size_t)nome->len >= PS_CAMINHO_MAX) return erro_sistema(vm, ENAMETOOLONG, nome->chars, NULL);
+    if ((size_t)nome->len >= PS_CAMINHO_MAX) return ps_vm_erro_sistema(vm, ENAMETOOLONG, nome->chars, NULL);
     char achado[PS_CAMINHO_MAX];
     /* Caminho ABSOLUTO resolve direto — no interpretador `root / "/abs"` do
      * pathlib devolve o absoluto, então a busca por raízes nem entra. Sem
@@ -13670,21 +13657,21 @@ static int os_procura(VM *vm, Value *args, int n, Value *out, int quer_dir, cons
         struct stat st;
         int tem = (stat(nome->chars, &st) == 0);
         if (tem && (quer_dir ? S_ISDIR(st.st_mode) : S_ISREG(st.st_mode)))
-            return devolve_texto(vm, out, nome->chars, nome->len);
+            return ps_vm_devolve_texto(vm, out, nome->chars, nome->len);
         /* Existe mas é do tipo errado: são dois casos distintos, e a
          * separação é útil — abrir uma pasta é EISDIR, listar um arquivo é
          * ENOTDIR. Só sumido de verdade é ENOENT. */
-        return erro_sistema(vm, !tem ? ENOENT : (quer_dir ? ENOTDIR : EISDIR),
+        return ps_vm_erro_sistema(vm, !tem ? ENOENT : (quer_dir ? ENOTDIR : EISDIR),
                             nome->chars, NULL);
     }
     if (vm_corrente && vm_corrente->dir_script[0]
             && acha_em(vm_corrente->dir_script, nome->chars, quer_dir, achado, sizeof(achado), 0) == 0)
-        return devolve_texto(vm, out, achado, (int)strlen(achado));
+        return ps_vm_devolve_texto(vm, out, achado, (int)strlen(achado));
     char cwd_[PS_CAMINHO_MAX];
     if (getcwd(cwd_, sizeof(cwd_))
             && acha_em(cwd_, nome->chars, quer_dir, achado, sizeof(achado), 0) == 0)
-        return devolve_texto(vm, out, achado, (int)strlen(achado));
-    return erro_sistema(vm, ENOENT, nome->chars, NULL);
+        return ps_vm_devolve_texto(vm, out, achado, (int)strlen(achado));
+    return ps_vm_erro_sistema(vm, ENOENT, nome->chars, NULL);
 }
 
 static int mod_os_pathfile(VM *v, Value *a, int n, Value *o)   { return os_procura(v, a, n, o, 0, "pathFile"); }
@@ -13694,7 +13681,7 @@ static int mod_os_pathfolder(VM *v, Value *a, int n, Value *o) { return os_procu
  * caminho. Sem `mode`, quem decide é o CONTEÚDO do arquivo. */
 static int mod_os_loadfile(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "loadFile", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "loadFile", 1, 2, n);
 
     /* `mode`: o mesmo nome que a tabela do modulo declara e que o usuario
      * escreve na chamada. A variavel se chamava `modo` e as mensagens
@@ -13736,15 +13723,15 @@ static int mod_os_loadfile(VM *vm, Value *args, int n, Value *out)
     int bin = mode ? (strcmp(mode, "rb") == 0) : conteudo_binario(caminho);
 
     if (bin) {
-        PSPoolFile *pf = novo_poolfile(vm, caminho);
-        if (!pf) { int e = errno; vm->sp--; return erro_sistema(vm, e, caminho, NULL); }
+        PSPoolFile *pf = ps_vm_novo_poolfile(vm, caminho);
+        if (!pf) { int e = errno; vm->sp--; return ps_vm_erro_sistema(vm, e, caminho, NULL); }
         vm->sp--;
         *out = MK_OBJ(pf);
         return 0;
     }
 
     FILE *f = fopen(caminho, "rb");
-    if (!f) { int e = errno; vm->sp--; return erro_sistema(vm, e, caminho, NULL); }
+    if (!f) { int e = errno; vm->sp--; return ps_vm_erro_sistema(vm, e, caminho, NULL); }
     SBUF_AUTO b = {0};
     char pedaco[4096];
     size_t lidos;
@@ -13797,7 +13784,7 @@ static int os_enc_args(Value *args, int n, int idx, Value *dest)
 
 static int mod_os_readfile(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "readFile", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "readFile", 1, 2, n);
     PSString *p;
     if (os_caminho(vm, args[0], "readFile", "o caminho", &p) != 0) return -1;
     /* O `fopen("rb")` do Linux ABRE um diretório sem reclamar (o `nativa_open`
@@ -13806,9 +13793,9 @@ static int mod_os_readfile(VM *vm, Value *args, int n, Value *out)
      * como `MemoryError: sem memoria` — um erro de I/O acusando falta de RAM. */
     struct stat stf;
     if (stat(p->chars, &stf) == 0 && S_ISDIR(stf.st_mode))
-        return erro_sistema(vm, EISDIR, p->chars, NULL);
+        return ps_vm_erro_sistema(vm, EISDIR, p->chars, NULL);
     FILE *f = fopen(p->chars, "rb");
-    if (!f) return erro_sistema(vm, errno, p->chars, NULL);
+    if (!f) return ps_vm_erro_sistema(vm, errno, p->chars, NULL);
     /* Lê até o FIM, e não pelo tamanho: pipe, FIFO e `/dev/stdin` não têm
      * tamanho, o `ftell` dava 0 e o texto saía vazio. */
     SBUF_AUTO b = {0};
@@ -13818,7 +13805,7 @@ static int mod_os_readfile(VM *vm, Value *args, int n, Value *out)
         if (sb_bytes(&b, pedaco, (int)lidos) != 0) { fclose(f); BERRO(vm, "MemoryError", "sem memoria"); }
     int falhou = ferror(f) ? errno : 0;
     fclose(f);
-    if (falhou) return erro_sistema(vm, falhou, p->chars, NULL);
+    if (falhou) return ps_vm_erro_sistema(vm, falhou, p->chars, NULL);
     Value enc[1]; int ne = os_enc_args(args, n, 1, enc);
     if (ne == 0) {
         /* sem encoding é UTF-8, como o `open().read()` do Python: o que não
@@ -13827,7 +13814,7 @@ static int mod_os_readfile(VM *vm, Value *args, int n, Value *out)
         if (confere_utf8(vm, b.b ? b.b : "", b.n) != 0) return -1;
         return devolve_sbuf(vm, &b, out);
     }
-    PSString *bt = novo_bytes(vm, b.b ? b.b : "", b.n);
+    PSString *bt = ps_vm_novo_bytes(vm, b.b ? b.b : "", b.n);
     if (!bt) BERRO(vm, "MemoryError", "sem memoria");
     /* O decode ALOCA, e alocar pode disparar o GC: sem fixar, o bytes recem
      * criado (que ninguem mais aponta) seria recolhido no meio da conversao. */
@@ -13842,7 +13829,7 @@ static int mod_os_writefile(VM *vm, Value *args, int n, Value *out)
 {
     /* Aceita 3 (path, content, encoding); dizia "exactly 2" e deixava o 4o
      * passar calado. */
-    if (n < 2 || n > 3) return erro_aridade(vm, "writeFile", 2, 3, n);
+    if (n < 2 || n > 3) return ps_vm_erro_aridade(vm, "writeFile", 2, 3, n);
     PSString *p;
     if (os_caminho(vm, args[0], "writeFile", "o caminho", &p) != 0) return -1;
     const char *dados; int ndados;
@@ -13865,9 +13852,9 @@ static int mod_os_writefile(VM *vm, Value *args, int n, Value *out)
     }
     cria_pais(p->chars);                /* as pastas pai (como makedirs) */
     FILE *f = fopen(p->chars, "wb");
-    if (!f) { int e = errno; if (fixado) vm->sp--; return erro_sistema(vm, e, p->chars, NULL); }
-    if (grava_e_fecha(f, dados, (size_t)ndados) != 0)
-        { int e = errno; if (fixado) vm->sp--; return erro_sistema(vm, e, p->chars, NULL); }
+    if (!f) { int e = errno; if (fixado) vm->sp--; return ps_vm_erro_sistema(vm, e, p->chars, NULL); }
+    if (ps_vm_grava_e_fecha(f, dados, (size_t)ndados) != 0)
+        { int e = errno; if (fixado) vm->sp--; return ps_vm_erro_sistema(vm, e, p->chars, NULL); }
     if (fixado) vm->sp--;             /* os bytes convertidos ja foram gravados */
     PSString *rp = nova_string(vm, p->chars, p->len);
     if (!rp) BERRO(vm, "MemoryError", "sem memoria");
@@ -13877,15 +13864,15 @@ static int mod_os_writefile(VM *vm, Value *args, int n, Value *out)
 
 static int mod_os_mkdir(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "mkdir", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "mkdir", 1, 2, n);
     PSString *p;
     if (os_caminho(vm, args[0], "mkdir", "o caminho", &p) != 0) return -1;
     int ok_existir = (n == 2) && val_truthy(&args[1]);
     /* cria a cadeia inteira, como `makedirs`; cortado, criaria OUTRA pasta e
      * responderia ok */
     char tmp[PS_CAMINHO_MAX];
-    if (junta_caminho(tmp, sizeof(tmp), p->chars, NULL) != 0)
-        return erro_sistema(vm, ENAMETOOLONG, p->chars, NULL);
+    if (ps_vm_junta_caminho(tmp, sizeof(tmp), p->chars, NULL) != 0)
+        return ps_vm_erro_sistema(vm, ENAMETOOLONG, p->chars, NULL);
     /* a barra do fim não é mais uma pasta: `mkdir("d/m1/")` criava `d/m1` no
      * laço e o último `mkdir` dava "File exists" */
     size_t nt = strlen(tmp);
@@ -13912,7 +13899,7 @@ static int mod_os_mkdir(VM *vm, Value *args, int n, Value *out)
          * com `f` arquivo citava `f/g/h`, e não `f/g`); o `EEXIST` segue em
          * frente: a pasta (ou o arquivo) já está lá */
         if (mkdir(tmp, 0755) != 0 && errno != EEXIST)
-            return erro_sistema(vm, errno, tmp, NULL);
+            return ps_vm_erro_sistema(vm, errno, tmp, NULL);
         *q = s;
     }
     if (ponto_fim && !cabeca_existia) { *out = MK_NULL(); return 0; }
@@ -13923,7 +13910,7 @@ static int mod_os_mkdir(VM *vm, Value *args, int n, Value *out)
         int e = errno;
         struct stat st;
         if (!(ok_existir && e == EEXIST && stat(tmp, &st) == 0 && S_ISDIR(st.st_mode)))
-            return erro_sistema(vm, e, p->chars, NULL);
+            return ps_vm_erro_sistema(vm, e, p->chars, NULL);
     }
     *out = MK_NULL();
     return 0;
@@ -13984,7 +13971,7 @@ static int apaga_arvore(const char *caminho)
             if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
             /* O filho cujo caminho não cabe para a remoção com o erro: o
              * caminho CORTADO pode ser outro arquivo, e o `unlink` apagaria ele. */
-            if (junta_caminho(sub, PS_CAMINHO_MAX, pai, e->d_name) != 0) { err = ENAMETOOLONG; break; }
+            if (ps_vm_junta_caminho(sub, PS_CAMINHO_MAX, pai, e->d_name) != 0) { err = ENAMETOOLONG; break; }
             struct stat st;
             if (ps_e_link(sub, &link_pasta)) remove_link(sub, link_pasta);
             else if (stat(sub, &st) == 0 && S_ISDIR(st.st_mode)) {
@@ -14011,21 +13998,21 @@ static int apaga_arvore(const char *caminho)
 
 static int mod_os_rmdir(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "rmdir", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "rmdir", 1, 2, n);
     PSString *p;
     if (os_caminho(vm, args[0], "rmdir", "o caminho", &p) != 0) return -1;
     int forca = (n == 2) && val_truthy(&args[1]);
     /* Sem `force`, só remove diretório VAZIO — apagar conteúdo sem o usuário
      * pedir é destrutivo demais pra ser o padrão. */
     int rc = forca ? apaga_arvore(p->chars) : rmdir(p->chars);
-    if (rc != 0) return erro_sistema(vm, errno, p->chars, NULL);
+    if (rc != 0) return ps_vm_erro_sistema(vm, errno, p->chars, NULL);
     *out = MK_NULL();
     return 0;
 }
 
 static int mod_os_ls(VM *vm, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "ls", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "ls", 0, 1, n);
     const char *dir = ".";
     if (n == 1) {
         PSString *p;
@@ -14033,7 +14020,7 @@ static int mod_os_ls(VM *vm, Value *args, int n, Value *out)
         dir = p->chars;
     }
     DIR *d = opendir(dir);
-    if (!d) return erro_sistema(vm, errno, dir, NULL);
+    if (!d) return ps_vm_erro_sistema(vm, errno, dir, NULL);
     PSList *l = lista_com_cap(vm, 8, OBJ_LIST);
     if (!l) { closedir(d); BERRO(vm, "MemoryError", "sem memoria"); }
     if (ps_vm_fixa_raiz(vm, MK_OBJ(l)) != 0) { closedir(d); BERRO(vm, "RuntimeError", "estouro"); }
@@ -14043,9 +14030,9 @@ static int mod_os_ls(VM *vm, Value *args, int n, Value *out)
         /* cortado, o `stat` olharia OUTRO caminho e o tipo e o tamanho
          * sairiam errados */
         char cam[PS_CAMINHO_MAX];
-        if (junta_caminho(cam, sizeof(cam), dir, e->d_name) != 0) {
+        if (ps_vm_junta_caminho(cam, sizeof(cam), dir, e->d_name) != 0) {
             closedir(d); vm->sp--;
-            return erro_sistema(vm, ENAMETOOLONG, dir, NULL);
+            return ps_vm_erro_sistema(vm, ENAMETOOLONG, dir, NULL);
         }
         struct stat st;
         int eh_dir = (stat(cam, &st) == 0 && S_ISDIR(st.st_mode));
@@ -14100,7 +14087,7 @@ static int mod_os_rename(VM *vm, Value *args, int n, Value *out)
     if (os_caminho(vm, args[0], "rename", "o caminho", &a) != 0
             || os_caminho(vm, args[1], "rename", "o destino", &b) != 0) return -1;
     if (rename(a->chars, b->chars) != 0)
-        return erro_sistema(vm, errno, a->chars, b->chars);
+        return ps_vm_erro_sistema(vm, errno, a->chars, b->chars);
     *out = MK_NULL();
     return 0;
 }
@@ -14128,7 +14115,7 @@ static int mod_os_move(VM *vm, Value *args, int n, Value *out)
          * escrita; no Windows, arquivo aberto em outro lugar) é erro: o
          * retorno era ignorado, o move dizia "ok" e o arquivo ficava nos dois
          * lugares. */
-        if (unlink(a->chars) != 0) return erro_sistema(vm, errno, a->chars, NULL);
+        if (unlink(a->chars) != 0) return ps_vm_erro_sistema(vm, errno, a->chars, NULL);
     }
     *out = MK_NULL();
     return 0;
@@ -14140,7 +14127,7 @@ static int mod_os_size(VM *vm, Value *args, int n, Value *out)
     PSString *p;
     if (os_caminho(vm, args[0], "size", "o caminho", &p) != 0) return -1;
     struct stat st;
-    if (stat(p->chars, &st) != 0) return erro_sistema(vm, errno, p->chars, NULL);
+    if (stat(p->chars, &st) != 0) return ps_vm_erro_sistema(vm, errno, p->chars, NULL);
     *out = MK_INT((int64_t)st.st_size);
     return 0;
 }
@@ -14151,7 +14138,7 @@ static int mod_os_cwd(VM *vm, Value *args, int n, Value *out)
     EXIGE_ARGS(vm, "cwd", 0);
     char c[PS_CAMINHO_MAX];                 /* era 2048: pasta mais funda falhava */
     if (!getcwd(c, sizeof(c))) BERRO(vm, "RuntimeError", "nao consegui ler o diretorio");
-    return devolve_texto(vm, out, c, (int)strlen(c));
+    return ps_vm_devolve_texto(vm, out, c, (int)strlen(c));
 }
 
 static int mod_os_chdir(VM *vm, Value *args, int n, Value *out)
@@ -14159,7 +14146,7 @@ static int mod_os_chdir(VM *vm, Value *args, int n, Value *out)
     EXIGE_ARGS(vm, "chdir", 1);
     PSString *p;
     if (os_caminho(vm, args[0], "chdir", "o caminho", &p) != 0) return -1;
-    if (chdir(p->chars) != 0) return erro_sistema(vm, errno, p->chars, NULL);
+    if (chdir(p->chars) != 0) return ps_vm_erro_sistema(vm, errno, p->chars, NULL);
     *out = MK_NULL();
     return 0;
 }
@@ -14170,7 +14157,7 @@ extern char **environ;              /* no Windows o stdlib.h já o declara */
 
 static int mod_os_environ(VM *vm, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "environ", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "environ", 0, 1, n);
     /* o `.env` vale aqui como no `getenv`: o mesmo carregamento antes de ler
      * (antes a variável do arquivo era `Null` no `environ` e existia no
      * `getenv`, e depois do `getenv` passava a existir nos dois) */
@@ -14179,10 +14166,10 @@ static int mod_os_environ(VM *vm, Value *args, int n, Value *out)
     if (n == 1 && args[0].t != V_NULL) {
         PSString *k;
         if (os_str(vm, args[0], "environ", &k) != 0
-                || sem_byte_nulo(vm, k, "o nome", "nome de variavel de ambiente") != 0) return -1;
+                || ps_vm_sem_byte_nulo(vm, k, "o nome", "nome de variavel de ambiente") != 0) return -1;
         const char *v = getenv(k->chars);
         if (!v) { *out = MK_NULL(); return 0; }
-        return devolve_texto(vm, out, v, (int)strlen(v));
+        return ps_vm_devolve_texto(vm, out, v, (int)strlen(v));
     }
     PSDict *d = novo_dict(vm, 32);
     if (!d) BERRO(vm, "MemoryError", "sem memoria");
@@ -14203,22 +14190,22 @@ static int mod_os_environ(VM *vm, Value *args, int n, Value *out)
 
 static int mod_os_getenv(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "getenv", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "getenv", 1, 2, n);
     PSString *k;
     if (os_str(vm, args[0], "getenv", &k) != 0
-            || sem_byte_nulo(vm, k, "o nome", "nome de variavel de ambiente") != 0) return -1;
+            || ps_vm_sem_byte_nulo(vm, k, "o nome", "nome de variavel de ambiente") != 0) return -1;
     /* carrega o .env antes — variável de arquivo tem
      * que estar visível sem o usuário chamar `dotenv.load()` na mão */
     Value ignora;
     mod_dotenv_load(vm, NULL, 0, &ignora);
     const char *v = getenv(k->chars);
     if (!v) { *out = (n == 2) ? args[1] : MK_NULL(); return 0; }
-    return devolve_texto(vm, out, v, (int)strlen(v));
+    return ps_vm_devolve_texto(vm, out, v, (int)strlen(v));
 }
 
 static int mod_os_warn(VM *vm, Value *args, int n, Value *out)
 {
-    if (n > 2) return erro_aridade(vm, "warn", 0, 2, n);
+    if (n > 2) return ps_vm_erro_aridade(vm, "warn", 0, 2, n);
     static const struct { const char *nome, *cod; } CORES[] = {
         {"red","\033[91m"},{"green","\033[92m"},{"yellow","\033[93m"},
         {"blue","\033[94m"},{"magenta","\033[95m"},{"cyan","\033[96m"},{"white","\033[97m"},
@@ -14265,7 +14252,7 @@ static int mod_os_ipmach(VM *vm, Value *args, int n, Value *out)
     }
     printf("\033[94m[info] IP da sua máquina: %s\033[0m\n", ip);
     fflush(stdout);
-    return devolve_texto(vm, out, ip, (int)strlen(ip));
+    return ps_vm_devolve_texto(vm, out, ip, (int)strlen(ip));
 }
 
 /* O programa não pôde ser disparado (não existe, sem permissão): o erro sai
@@ -14274,7 +14261,7 @@ static int mod_os_ipmach(VM *vm, Value *args, int n, Value *out)
  * de lá é um `catch (IOError e)`. */
 static int proc_nao_disparou(VM *vm, int err, const char *prog)
 {
-    erro_sistema(vm, err, prog ? prog : "", NULL);
+    ps_vm_erro_sistema(vm, err, prog ? prog : "", NULL);
     snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "IOError");
     return -1;
 }
@@ -14294,7 +14281,7 @@ static int devolve_saida(VM *vm, SBuf *so, SBuf *se, Value *out)
     }
     int ini = 0;
     while (ini < fim && (escolhido->b[ini] == '\n' || escolhido->b[ini] == ' ')) ini++;
-    return devolve_texto(vm, out, escolhido->b ? escolhido->b + ini : "", fim - ini);
+    return ps_vm_devolve_texto(vm, out, escolhido->b ? escolhido->b + ini : "", fim - ini);
 }
 
 #if !defined(PS_SO_WINDOWS)
@@ -14571,10 +14558,10 @@ static int roda_processo(VM *vm, const char *cmd_sh, char *const *argv_,
 
 static int mod_os_cmd(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "cmd", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "cmd", 1, 2, n);
     PSString *c;
     if (os_str(vm, args[0], "cmd", &c) != 0
-            || sem_byte_nulo(vm, c, "o comando", "argumento de programa") != 0) return -1;
+            || ps_vm_sem_byte_nulo(vm, c, "o comando", "argumento de programa") != 0) return -1;
     /* COM shell: `;` `|` `$` são interpretados. Dado de usuário aqui é
      * injeção — pra isso existe o `run`, que não passa por shell. */
     return roda_processo(vm, c->chars, NULL, (n == 2) && val_truthy(&args[1]), out);
@@ -14961,11 +14948,11 @@ static int proc_entrega(VM *vm, PSProcesso *p, int stderr_lado, int n, Value *ou
 
 static int proc_le(VM *vm, Value alvo, Value *args, int n, Value *out, int stderr_lado)
 {
-    if (n > 1) return erro_aridade(vm, stderr_lado ? "read_err" : "read", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, stderr_lado ? "read_err" : "read", 0, 1, n);
     int quanto = 4096;
     if (n == 1) {
         int64_t q;
-        if (!arg_inteiro(args[0], &q))
+        if (!ps_vm_arg_inteiro(args[0], &q))
             MERRO(vm, "TypeError", "%s() argument 1 must be int, not %s",
                   stderr_lado ? "read_err" : "read", ps_vm_nome_do_tipo_valor(args[0]));
         /* "até N bytes": o pedido acima de 1 GB lê o que houver, sem o
@@ -15004,7 +14991,7 @@ static int met_pr_read_err(VM *vm, Value alvo, Value *args, int n, Value *out)
     /* Com pty não existe canal separado: o terminal tem um só, e o stderr do
      * filho já chegou junto no `read`. */
     if (p->eh_pty) {
-        if (n > 1) return erro_aridade(vm, "read_err", 0, 1, n);
+        if (n > 1) return ps_vm_erro_aridade(vm, "read_err", 0, 1, n);
         PSString *s = nova_string(vm, "", 0);
         if (!s) MERRO(vm, "MemoryError", "sem memoria");
         *out = MK_OBJ(s);
@@ -15016,7 +15003,7 @@ static int met_pr_read_err(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_pr_readline(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "readline", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "readline", 0, 0, n);
     PSProcesso *p = COMO_PROCESSO(alvo);
     for (;;) {
         for (int i = 0; i < p->nbuf; i++)
@@ -15051,7 +15038,7 @@ static int met_pr_write(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_pr_close(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args; (void)vm;
-    if (n != 0) return erro_aridade(vm, "close", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "close", 0, 0, n);
     PSProcesso *p = COMO_PROCESSO(alvo);
     if (p->eh_pty) {
         /* Terminal: fechar o mestre mataria a sessão e a saída que falta ler.
@@ -15073,7 +15060,7 @@ static int met_pr_close(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_pr_wait(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "wait", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "wait", 0, 0, n);
     PSProcesso *p = COMO_PROCESSO(alvo);
     if (p->terminou) { *out = MK_INT(p->codigo); return 0; }
     ProcEsperaOff o;
@@ -15095,11 +15082,11 @@ static int met_pr_wait(VM *vm, Value alvo, Value *args, int n, Value *out)
 
 static int met_pr_kill(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "kill", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "kill", 0, 1, n);
     int sinal = SIGTERM;
     if (n == 1) {
         int64_t s;
-        if (!arg_inteiro(args[0], &s))
+        if (!ps_vm_arg_inteiro(args[0], &s))
             MERRO(vm, "TypeError", "kill() argument 1 must be int, not %s",
                   ps_vm_nome_do_tipo_valor(args[0]));
         /* o `(int)` cortava o número e mandava outro sinal */
@@ -15121,7 +15108,7 @@ static int met_pr_resize(VM *vm, Value alvo, Value *args, int n, Value *out)
     EXIGE_ARGS(vm, "resize", 2);
     int64_t tam[2];
     for (int k = 0; k < 2; k++) {
-        if (!arg_inteiro(args[k], &tam[k]))
+        if (!ps_vm_arg_inteiro(args[k], &tam[k]))
             MERRO(vm, "TypeError", "resize() argument %d must be int, not %s",
                   k + 1, ps_vm_nome_do_tipo_valor(args[k]));
         /* linhas e colunas de terminal cabem em 16 bits; o `(int)` cortava */
@@ -15182,14 +15169,14 @@ static int os_run_captura_pty(VM *vm, char **vetor, Value *out)
                        || p->buf[fim-1] == '\t' || p->buf[fim-1] == '\r')) fim--;
     int ini = 0;
     while (ini < fim && (p->buf[ini] == '\n' || p->buf[ini] == ' ')) ini++;
-    int rc = devolve_texto(vm, out, p->buf ? p->buf + ini : "", fim - ini);
+    int rc = ps_vm_devolve_texto(vm, out, p->buf ? p->buf + ini : "", fim - ini);
     vm->sp--;
     return rc;
 }
 
 static int mod_os_run(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 3) return erro_aridade(vm, "run", 1, 3, n);
+    if (n < 1 || n > 3) return ps_vm_erro_aridade(vm, "run", 1, 3, n);
     /* `capture="live"` devolve o PROCESSO; os outros dois modos não mudam. */
     int vivo = (n >= 2) && EH_STRING(args[1]) && strcmp(COMO_STRING(args[1])->chars, "live") == 0;
     if (n >= 2 && EH_STRING(args[1]) && !vivo)
@@ -15214,7 +15201,7 @@ static int mod_os_run(VM *vm, Value *args, int n, Value *out)
             }
             char oque[32];
             snprintf(oque, sizeof(oque), "o item %d", i);
-            if (sem_byte_nulo(vm, COMO_STRING(l->itens[i]), oque, "argumento de programa") != 0) {
+            if (ps_vm_sem_byte_nulo(vm, COMO_STRING(l->itens[i]), oque, "argumento de programa") != 0) {
                 free(vetor);
                 return -1;
             }
@@ -15232,7 +15219,7 @@ static int mod_os_run(VM *vm, Value *args, int n, Value *out)
          * só `\"` e `\\`; entre aspas simples tudo é literal. As frases de
          * erro são as do `shlex`. */
         PSString *c = COMO_STRING(args[0]);
-        if (sem_byte_nulo(vm, c, "o comando", "argumento de programa") != 0) return -1;
+        if (ps_vm_sem_byte_nulo(vm, c, "o comando", "argumento de programa") != 0) return -1;
         /* cada palavra cabe no lugar dela e no separador de antes: o texto
          * mais um basta pras palavras e os NUL */
         copia = malloc((size_t)c->len + 2);
@@ -15439,7 +15426,7 @@ static int sql_linha(VM *vm, sqlite3_stmt *stmt, Value *out)
                 const void *dados = sqlite3_column_blob(stmt, c);
                 int nb = sqlite3_column_bytes(stmt, c);
                 if (ps_vm_fixa_raiz(vm, kv) != 0) { vm->sp--; snprintf(vm->erro, sizeof(vm->erro), "estouro"); return -1; }
-                PSString *b = novo_bytes(vm, dados ? (const char *)dados : "", nb);
+                PSString *b = ps_vm_novo_bytes(vm, dados ? (const char *)dados : "", nb);
                 vm->sp--;
                 if (!b) { vm->sp--; snprintf(vm->erro, sizeof(vm->erro), "sem memoria"); return -1; }
                 vv = MK_OBJ(b);
@@ -15543,7 +15530,7 @@ static PSSqlCur *novo_sqlcur(VM *vm, Value conn)
 
 static int met_sqlcur_execute(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "execute", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "execute", 1, 2, n);
     if (!EH_STRING(args[0])) MERRO(vm, "TypeError", "execute() argument 1 must be str, not %s",
                                   ps_vm_nome_do_tipo_valor(args[0]));
     int nulo = 0;
@@ -15556,7 +15543,7 @@ static int met_sqlcur_execute(VM *vm, Value alvo, Value *args, int n, Value *out
 
 static int met_sqlcur_executemany(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n != 2) return erro_aridade(vm, "executemany", 2, 2, n);
+    if (n != 2) return ps_vm_erro_aridade(vm, "executemany", 2, 2, n);
     if (!EH_STRING(args[0])) MERRO(vm, "TypeError", "executemany() argument 1 must be str, not %s",
                                   ps_vm_nome_do_tipo_valor(args[0]));
     if (!EH_SEQ(args[1])) MERRO(vm, "TypeError", "'%s' object is not iterable",
@@ -15611,13 +15598,13 @@ static int sql_busca(VM *vm, Value alvo, int64_t quantos, Value *out)
 static int met_sqlcur_fetchall(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "fetchall", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "fetchall", 0, 0, n);
     return sql_busca(vm, alvo, -1, out);
 }
 
 static int met_sqlcur_fetchmany(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "fetchmany", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "fetchmany", 0, 1, n);
     int64_t quantos = 1;
     if (n == 1) INTEIRO_OU_ERRO(vm, args[0], quantos);
     return sql_busca(vm, alvo, quantos < 0 ? 0 : quantos, out);
@@ -15626,7 +15613,7 @@ static int met_sqlcur_fetchmany(VM *vm, Value alvo, Value *args, int n, Value *o
 static int met_sqlcur_fetchone(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "fetchone", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "fetchone", 0, 0, n);
     Value lista;
     if (sql_busca(vm, alvo, 1, &lista) != 0) return -1;
     PSList *l = COMO_LIST(lista);
@@ -15648,7 +15635,7 @@ static int met_sqlcur_close(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_sqlconn_cursor(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "cursor", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "cursor", 0, 0, n);
     if (sql_conn_aberta(vm, COMO_SQLCONN(alvo)) != 0) return -1;
     vm->sp = vm->sp;   /* estado já publicado pelo chamador */
     PSSqlCur *cu = novo_sqlcur(vm, alvo);
@@ -15661,7 +15648,7 @@ static int met_sqlconn_cursor(VM *vm, Value alvo, Value *args, int n, Value *out
  * o wrapper da conexão não faz o desvio de DDL do cursor. */
 static int met_sqlconn_execute(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "execute", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "execute", 1, 2, n);
     if (!EH_STRING(args[0])) MERRO(vm, "TypeError", "execute() argument 1 must be str, not %s",
                                   ps_vm_nome_do_tipo_valor(args[0]));
     if (sql_conn_aberta(vm, COMO_SQLCONN(alvo)) != 0) return -1;
@@ -15678,7 +15665,7 @@ static int met_sqlconn_execute(VM *vm, Value alvo, Value *args, int n, Value *ou
 static int met_sqlconn_commit(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "commit", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "commit", 0, 0, n);
     PSSqlConn *cn = COMO_SQLCONN(alvo);
     if (sql_conn_aberta(vm, cn) != 0) return -1;
     /* fora de transação é no-op */
@@ -15692,7 +15679,7 @@ static int met_sqlconn_commit(VM *vm, Value alvo, Value *args, int n, Value *out
 static int met_sqlconn_rollback(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "rollback", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "rollback", 0, 0, n);
     PSSqlConn *cn = COMO_SQLCONN(alvo);
     if (sql_conn_aberta(vm, cn) != 0) return -1;
     if (!sqlite3_get_autocommit(cn->db)
@@ -15932,7 +15919,7 @@ static int met_mm_subject(VM *vm, Value alvo, Value *args, int n, Value *out)
 }
 static int met_mm_body(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "body", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "body", 1, 2, n);
     if (!EH_STRING(args[0])) MERRO(vm, "TypeError", "body() argument 1 must be str, not %s",
                                   ps_vm_nome_do_tipo_valor(args[0]));
     int html = (n == 2) && val_truthy(&args[1]);
@@ -16009,7 +15996,7 @@ static int met_mm_attach(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_mm_asstring(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "get_as_string", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "get_as_string", 0, 0, n);
     SBUF_AUTO b = {0};
     if (mailmsg_monta(vm, COMO_MAILMSG(alvo), &b) != 0) { return -1; }
     PSString *s = nova_string(vm, b.b ? b.b : "", b.n);
@@ -16057,7 +16044,7 @@ static PSSocket *novo_socket(VM *vm, int fd, int familia, int tipo, int proto)
 static int arg_int_c(VM *vm, Value v, int *out)
 {
     int64_t x;
-    if (!arg_inteiro(v, &x)) return erro_nao_inteiro(vm, v);
+    if (!ps_vm_arg_inteiro(v, &x)) return ps_vm_erro_nao_inteiro(vm, v);
     if (x > INT_MAX || x < INT_MIN) {
         snprintf(vm->erro, sizeof(vm->erro), "signed integer is %s than %s",
                  x > 0 ? "greater" : "less", x > 0 ? "maximum" : "minimum");
@@ -16071,7 +16058,7 @@ static int arg_int_c(VM *vm, Value v, int *out)
 static int sk_exige(VM *vm, Value alvo, const char *quem, PSSocket **out)
 {
     PSSocket *s = COMO_SOCKET(alvo);
-    if (s->fd < 0) { (void)quem; return erro_sistema(vm, EBADF, NULL, NULL); }
+    if (s->fd < 0) { (void)quem; return ps_vm_erro_sistema(vm, EBADF, NULL, NULL); }
     *out = s;
     return 0;
 }
@@ -16111,8 +16098,8 @@ static int sk_monta_addr(VM *vm, int familia, int tipo, Value addr, const char *
         un->sun_family = AF_UNIX;
         /* o endereço do soquete local tem 108 bytes (104 no macOS): cortado,
          * o bind criava e o connect procurava OUTRO arquivo */
-        if (junta_caminho(un->sun_path, sizeof(un->sun_path), COMO_STRING(addr)->chars, NULL) != 0)
-            return erro_sistema(vm, ENAMETOOLONG, COMO_STRING(addr)->chars, NULL);
+        if (ps_vm_junta_caminho(un->sun_path, sizeof(un->sun_path), COMO_STRING(addr)->chars, NULL) != 0)
+            return ps_vm_erro_sistema(vm, ENAMETOOLONG, COMO_STRING(addr)->chars, NULL);
         *sl = (socklen_t)sizeof(*un);
         return 0;
     }
@@ -16134,7 +16121,7 @@ static int sk_monta_addr(VM *vm, int familia, int tipo, Value addr, const char *
         MERRO(vm, "TypeError", "str, bytes or bytearray expected, not %s",
               ps_vm_nome_do_tipo_valor(t->itens[0]));
     int64_t pnum;
-    if (!arg_inteiro(t->itens[1], &pnum)) return erro_nao_inteiro(vm, t->itens[1]);
+    if (!ps_vm_arg_inteiro(t->itens[1], &pnum)) return ps_vm_erro_nao_inteiro(vm, t->itens[1]);
     /* a porta tem 16 bits: fora disso o texto ia pro resolvedor e a conexão
      * saía noutra porta ou num erro sem relação com o número */
     if (pnum < 0 || pnum > 65535) MERRO(vm, "OverflowError", "%s(): port must be 0-65535", quem);
@@ -16307,7 +16294,7 @@ static int met_sk_bind(VM *vm, Value alvo, Value *args, int n, Value *out)
 
 static int met_sk_listen(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "listen", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "listen", 0, 1, n);
     PSSocket *s = NULL; if (sk_exige(vm, alvo, "listen", &s) != 0) return -1;
     int backlog = (n == 1 && args[0].t == V_INT) ? (int)args[0].as.i : SOMAXCONN;
     if (listen(s->fd, backlog) != 0) SK_ERRNO(vm, "listen", errno);
@@ -16318,7 +16305,7 @@ static int met_sk_listen(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_sk_accept(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "accept", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "accept", 0, 0, n);
     PSSocket *s = NULL; if (sk_exige(vm, alvo, "accept", &s) != 0) return -1;
     SkAccOff o = { s->fd, -1, {0}, 0, 0 };
     fib_offload(vm, sk_acc_off, &o);
@@ -16369,7 +16356,7 @@ static int met_sk_connect_ex(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int sk_send_nucleo(VM *vm, Value alvo, Value *args, int n, const char *quem,
                           int tudo, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, quem, 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, quem, 1, 2, n);
     PSSocket *s = NULL; if (sk_exige(vm, alvo, quem, &s) != 0) return -1;
     const char *p = NULL; size_t tam = 0;
     if (sk_dados(vm, args[0], quem, &p, &tam) != 0) return -1;
@@ -16389,7 +16376,7 @@ static int met_sk_sendall(VM *vm, Value alvo, Value *args, int n, Value *out)
 
 static int met_sk_sendto(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n < 2 || n > 3) return erro_aridade(vm, "sendto", 2, 3, n);
+    if (n < 2 || n > 3) return ps_vm_erro_aridade(vm, "sendto", 2, 3, n);
     PSSocket *s = NULL; if (sk_exige(vm, alvo, "sendto", &s) != 0) return -1;
     const char *p = NULL; size_t tam = 0;
     if (sk_dados(vm, args[0], "sendto", &p, &tam) != 0) return -1;
@@ -16413,7 +16400,7 @@ static int met_sk_sendto(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int sk_recv_nucleo(VM *vm, Value alvo, Value *args, int n, const char *quem,
                           int com_addr, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, quem, 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, quem, 1, 2, n);
     int64_t pedido;
     INTEIRO_OU_ERRO(vm, args[0], pedido);
     /* o tipo está certo, o valor é que não serve: ValueError (era TypeError,
@@ -16430,7 +16417,7 @@ static int sk_recv_nucleo(VM *vm, Value alvo, Value *args, int n, const char *qu
     SkRecvOff o = { s->fd, buf, cap, flags, 0, 0, com_addr, {0}, 0 };
     fib_offload(vm, sk_recv_off, &o);
     if (o.rc < 0) { int e = o.err; free(buf); SK_ERRNO(vm, quem, e); }
-    PSString *by = novo_bytes(vm, buf, (int)o.rc);
+    PSString *by = ps_vm_novo_bytes(vm, buf, (int)o.rc);
     free(buf);
     if (!by) MERRO(vm, "MemoryError", "sem memoria");
     if (!com_addr) { *out = MK_OBJ(by); return 0; }
@@ -16493,7 +16480,7 @@ static int met_sk_setsockopt(VM *vm, Value alvo, Value *args, int n, Value *out)
 
 static int met_sk_getsockopt(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n < 2 || n > 3) return erro_aridade(vm, "getsockopt", 2, 3, n);
+    if (n < 2 || n > 3) return ps_vm_erro_aridade(vm, "getsockopt", 2, 3, n);
     PSSocket *s = NULL; if (sk_exige(vm, alvo, "getsockopt", &s) != 0) return -1;
     int nivel, opcao;
     if (arg_int_c(vm, args[0], &nivel) != 0 || arg_int_c(vm, args[1], &opcao) != 0) return -1;
@@ -16506,7 +16493,7 @@ static int met_sk_getsockopt(VM *vm, Value alvo, Value *args, int n, Value *out)
         char buf[1024]; socklen_t sl = (socklen_t)bl;
         if (getsockopt(s->fd, nivel, opcao, buf, &sl) != 0)
             SK_ERRNO(vm, "getsockopt", errno);
-        PSString *by = novo_bytes(vm, buf, (int)sl);
+        PSString *by = ps_vm_novo_bytes(vm, buf, (int)sl);
         if (!by) MERRO(vm, "MemoryError", "sem memoria");
         *out = MK_OBJ(by);
         return 0;
@@ -16609,7 +16596,7 @@ static int met_sk_dup(VM *vm, Value alvo, Value *args, int n, Value *out)
 /* ── funções do módulo ── */
 static int mod_sk_socket(VM *vm, Value *args, int n, Value *out)
 {
-    if (n > 3) return erro_aridade(vm, "socket", 0, 3, n);
+    if (n > 3) return ps_vm_erro_aridade(vm, "socket", 0, 3, n);
     int familia = (n >= 1 && args[0].t == V_INT) ? (int)args[0].as.i : AF_INET;
     int tipo    = (n >= 2 && args[1].t == V_INT) ? (int)args[1].as.i : SOCK_STREAM;
     int proto   = (n >= 3 && args[2].t == V_INT) ? (int)args[2].as.i : 0;
@@ -16624,7 +16611,7 @@ static int mod_sk_socket(VM *vm, Value *args, int n, Value *out)
 
 static int mod_sk_create_connection(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 3) return erro_aridade(vm, "create_connection", 1, 3, n);
+    if (n < 1 || n > 3) return ps_vm_erro_aridade(vm, "create_connection", 1, 3, n);
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) BERRO(vm, "RuntimeError", "create_connection: %s", strerror(errno));
     PSSocket *s = novo_socket(vm, fd, AF_INET, SOCK_STREAM, 0);
@@ -16647,7 +16634,7 @@ static int mod_sk_create_connection(VM *vm, Value *args, int n, Value *out)
 
 static int mod_sk_create_server(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 3) return erro_aridade(vm, "create_server", 1, 3, n);
+    if (n < 1 || n > 3) return ps_vm_erro_aridade(vm, "create_server", 1, 3, n);
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) BERRO(vm, "RuntimeError", "create_server: %s", strerror(errno));
     PSSocket *s = novo_socket(vm, fd, AF_INET, SOCK_STREAM, 0);
@@ -16673,7 +16660,7 @@ static int mod_sk_create_server(VM *vm, Value *args, int n, Value *out)
 static int mod_sk_socketpair(VM *vm, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "socketpair", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "socketpair", 0, 0, n);
     int par[2];
 #if defined(PS_SO_WINDOWS)
     /* o Windows não tem socketpair: um par TCP no loopback (família AF_INET) */
@@ -16823,7 +16810,7 @@ static int mod_sk_gethostbyaddr(VM *vm, Value *args, int n, Value *out)
 
 static int mod_sk_getaddrinfo(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 2 || n > 6) return erro_aridade(vm, "getaddrinfo", 2, 6, n);
+    if (n < 2 || n > 6) return ps_vm_erro_aridade(vm, "getaddrinfo", 2, 6, n);
     const char *host = EH_STRING(args[0]) && COMO_STRING(args[0])->len ? COMO_STRING(args[0])->chars : NULL;
     char porta[64] = "";
     if (args[1].t == V_INT) snprintf(porta, sizeof(porta), "%lld", (long long)args[1].as.i);
@@ -16863,7 +16850,7 @@ static int mod_sk_getaddrinfo(VM *vm, Value *args, int n, Value *out)
 
 static int mod_sk_getnameinfo(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "getnameinfo", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "getnameinfo", 1, 2, n);
     struct sockaddr_storage sa; socklen_t sl;
     if (sk_monta_addr(vm, AF_UNSPEC, 0, args[0], "getnameinfo", &sa, &sl, 0) != 0) return -1;
     int flags = (n == 2 && args[1].t == V_INT) ? (int)args[1].as.i : 0;
@@ -16885,7 +16872,7 @@ static int mod_sk_getnameinfo(VM *vm, Value *args, int n, Value *out)
 
 static int mod_sk_getservbyname(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "getservbyname", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "getservbyname", 1, 2, n);
     if (!EH_STRING(args[0])) BERRO(vm, "TypeError", "getservbyname() argument 1 must be str, not %s",
                                   ps_vm_nome_do_tipo_valor(args[0]));
     const char *proto = (n == 2 && EH_STRING(args[1])) ? COMO_STRING(args[1])->chars : NULL;
@@ -16897,7 +16884,7 @@ static int mod_sk_getservbyname(VM *vm, Value *args, int n, Value *out)
 
 static int mod_sk_getservbyport(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "getservbyport", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "getservbyport", 1, 2, n);
     int64_t porta;
     INTEIRO_OU_ERRO(vm, args[0], porta);
     if (porta < 0 || porta > 65535) BERRO(vm, "OverflowError", "getservbyport: port must be 0-65535.");
@@ -16948,7 +16935,7 @@ static int mod_sk_inet_aton(VM *vm, Value *args, int n, Value *out)
     struct in_addr a;
     if (inet_aton(COMO_STRING(args[0])->chars, &a) == 0)
         BERRO(vm, "OSError", "illegal IP address string passed to inet_aton");
-    PSString *by = novo_bytes(vm, (const char *)&a, 4);
+    PSString *by = ps_vm_novo_bytes(vm, (const char *)&a, 4);
     if (!by) BERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(by);
     return 0;
@@ -16984,7 +16971,7 @@ static int mod_sk_inet_pton(VM *vm, Value *args, int n, Value *out)
     unsigned char buf[16];
     int rc = inet_pton(fam, COMO_STRING(args[1])->chars, buf);
     if (rc != 1) BERRO(vm, "OSError", "illegal IP address string passed to inet_pton");
-    PSString *by = novo_bytes(vm, (const char *)buf, fam == AF_INET6 ? 16 : 4);
+    PSString *by = ps_vm_novo_bytes(vm, (const char *)buf, fam == AF_INET6 ? 16 : 4);
     if (!by) BERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(by);
     return 0;
@@ -17047,7 +17034,7 @@ static int mod_sk_has_dualstack_ipv6(VM *vm, Value *args, int n, Value *out)
 static int mod_sk_if_nameindex(VM *vm, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "if_nameindex", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "if_nameindex", 0, 0, n);
     struct if_nameindex *ifs = if_nameindex();
     if (!ifs) BERRO(vm, "RuntimeError", "if_nameindex: %s", strerror(errno));
     PSList *l = lista_com_cap(vm, 4, OBJ_LIST);
@@ -17268,7 +17255,7 @@ static void imap_fetch_off(void *p){ ImapFetchOff *o = (ImapFetchOff *)p;
 
 static int met_ms_conn(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 3) return erro_aridade(vm, "conn", 1, 3, n);
+    if (n < 1 || n > 3) return ps_vm_erro_aridade(vm, "conn", 1, 3, n);
     if (!EH_STRING(args[0])) MERRO(vm, "TypeError", "conn() argument 1 must be str, not %s",
                                   ps_vm_nome_do_tipo_valor(args[0]));
     int porta_in = (n >= 2 && args[1].t == V_INT) ? (int)args[1].as.i : 0;
@@ -17308,7 +17295,7 @@ static int met_ms_login(VM *vm, Value alvo, Value *args, int n, Value *out)
 }
 static int met_ms_send(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 4) return erro_aridade(vm, "send", 1, 4, n);
+    if (n < 1 || n > 4) return ps_vm_erro_aridade(vm, "send", 1, 4, n);
     PSMailSrv *m = COMO_MAILSRV(alvo);
     if (!m->conn) MERRO(vm, "RuntimeError", "erro de execução: chame .conn() antes de .send()");
 
@@ -17369,7 +17356,7 @@ static int met_ms_quit(VM *vm, Value alvo, Value *args, int n, Value *out)
 
 static int met_mr_conn(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 3) return erro_aridade(vm, "conn", 1, 3, n);
+    if (n < 1 || n > 3) return ps_vm_erro_aridade(vm, "conn", 1, 3, n);
     if (!EH_STRING(args[0])) MERRO(vm, "TypeError", "conn() argument 1 must be str, not %s",
                                   ps_vm_nome_do_tipo_valor(args[0]));
     int porta_in = (n >= 2 && args[1].t == V_INT) ? (int)args[1].as.i : 0;
@@ -17407,7 +17394,7 @@ static int met_mr_login(VM *vm, Value alvo, Value *args, int n, Value *out)
 }
 static int met_mr_select(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n > 2) return erro_aridade(vm, "select", 0, 2, n);
+    if (n > 2) return ps_vm_erro_aridade(vm, "select", 0, 2, n);
     PSMailMsg_reader *m = COMO_MAILRD(alvo);
     if (!m->conn) MERRO(vm, "RuntimeError", "erro de execução: chame .conn() e .login() antes de .select()");
     const char *pasta = (n >= 1 && EH_STRING(args[0])) ? COMO_STRING(args[0])->chars : "INBOX";
@@ -17423,7 +17410,7 @@ static int met_mr_select(VM *vm, Value alvo, Value *args, int n, Value *out)
 }
 static int met_mr_search(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n > 4) return erro_aridade(vm, "search", 0, 4, n);
+    if (n > 4) return ps_vm_erro_aridade(vm, "search", 0, 4, n);
     PSMailMsg_reader *m = COMO_MAILRD(alvo);
     /* dois passos, duas frases: sem conexão o conselho ".select()" só leva a
      * outro erro */
@@ -17550,7 +17537,7 @@ static int met_mr_close(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int mod_mail_server(VM *vm, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "MailServer", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "MailServer", 0, 0, n);
     PSMailSrv *m = calloc(1, sizeof(PSMailSrv));
     if (!m) BERRO(vm, "MemoryError", "sem memoria");
     m->obj.type = OBJ_MAILSRV; m->obj.marked = 0;
@@ -17562,7 +17549,7 @@ static int mod_mail_server(VM *vm, Value *args, int n, Value *out)
 static int mod_mail_message(VM *vm, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "MailMessage", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "MailMessage", 0, 0, n);
     PSMailMsg *m = calloc(1, sizeof(PSMailMsg));
     if (!m) BERRO(vm, "MemoryError", "sem memoria");
     m->obj.type = OBJ_MAILMSG; m->obj.marked = 0;
@@ -17574,7 +17561,7 @@ static int mod_mail_message(VM *vm, Value *args, int n, Value *out)
 static int mod_mail_reader(VM *vm, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "MailReader", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "MailReader", 0, 0, n);
     PSMailMsg_reader *m = calloc(1, sizeof(PSMailMsg_reader));
     if (!m) BERRO(vm, "MemoryError", "sem memoria");
     m->obj.type = OBJ_MAILRD; m->obj.marked = 0;
@@ -17650,7 +17637,7 @@ static PSString *resp_corpo(VM *vm, PSResponse *rp)
 {
     if (EH_BYTES(rp->corpo)) return COMO_BYTES(rp->corpo);
     if (!rp->arquivo && !rp->anon) {
-        PSString *vazio = novo_bytes(vm, "", 0);
+        PSString *vazio = ps_vm_novo_bytes(vm, "", 0);
         if (vazio) rp->corpo = MK_OBJ(vazio);
         return vazio;
     }
@@ -17666,12 +17653,12 @@ static PSString *resp_corpo(VM *vm, PSResponse *rp)
     int fecha = 0;
     if (rp->arquivo) {
         f = fopen(rp->arquivo, "rb");
-        if (!f) { erro_sistema(vm, errno, rp->arquivo, NULL); return NULL; }
+        if (!f) { ps_vm_erro_sistema(vm, errno, rp->arquivo, NULL); return NULL; }
         fecha = 1;
     } else {
         f = rp->anon;
         if (fseeko(f, 0, SEEK_SET) != 0) {
-            erro_sistema(vm, errno, "arquivo temporario", NULL);
+            ps_vm_erro_sistema(vm, errno, "arquivo temporario", NULL);
             return NULL;
         }
     }
@@ -17707,7 +17694,7 @@ static int met_resp_decode(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     /* o encoding é aceito e ignorado — a linguagem é UTF-8; devolver outro
      * seria mudar os bytes. Mesmo contrato do `.encode()` de string. */
-    if (n > 1) return erro_aridade(vm, "decode", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "decode", 0, 1, n);
     if (met_resp_text(vm, alvo, out) != 0) return -1;   /* erro já posto por resp_corpo */
     return 0;
 }
@@ -17790,7 +17777,7 @@ static int met_resp_get(VM *vm, Value alvo, Value *args, int n, Value *out)
 
 static int met_resp_get_json(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "get_json", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "get_json", 0, 1, n);
     Value txt;
     if (met_resp_text(vm, alvo, &txt) != 0) return -1;   /* erro já posto por resp_corpo */
     if (ps_vm_fixa_raiz(vm, txt) != 0) MERRO(vm, "RuntimeError", "estouro da pilha");
@@ -17810,13 +17797,13 @@ static int met_resp_get_json(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_resp_json(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)args;
-    if (n != 0) return erro_aridade(vm, "json", 0, 0, n);
+    if (n != 0) return ps_vm_erro_aridade(vm, "json", 0, 0, n);
     return met_resp_get_json(vm, alvo, NULL, 0, out);
 }
 
 static int met_resp_save(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "save", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "save", 0, 1, n);
     PSResponse *rp = COMO_RESP(alvo);
     if (n == 1 && args[0].t != V_NULL && !EH_STRING(args[0]))
         BERRO(vm, "TypeError", "save() argument 1 must be str, not %s", ps_vm_nome_do_tipo_valor(args[0]));
@@ -17831,8 +17818,8 @@ static int met_resp_save(VM *vm, Value alvo, Value *args, int n, Value *out)
                     || (stat(destino, &st) == 0 && S_ISDIR(st.st_mode)));
     char nome[512];
     if (eh_pasta) resp_filename(rp, nome, sizeof(nome));
-    if (junta_caminho(caminho, sizeof(caminho), destino, eh_pasta ? nome : NULL) != 0)
-        return erro_sistema(vm, ENAMETOOLONG, destino, NULL);
+    if (ps_vm_junta_caminho(caminho, sizeof(caminho), destino, eh_pasta ? nome : NULL) != 0)
+        return ps_vm_erro_sistema(vm, ENAMETOOLONG, destino, NULL);
     cria_pais(caminho);
 
     /* O CORPO NÃO PASSA PELA MEMÓRIA. Ele já está num arquivo; `.save()` só
@@ -17850,7 +17837,7 @@ static int met_resp_save(VM *vm, Value alvo, Value *args, int n, Value *out)
          * porque o programa chamou `.save()`. Escreve direto nele, de uma vez.
          * Sem corpo nenhum, cria o arquivo vazio — `.save()` sempre produz um. */
         FILE *f = fopen(caminho, "wb");
-        if (!f) return erro_sistema(vm, errno, caminho, NULL);
+        if (!f) return ps_vm_erro_sistema(vm, errno, caminho, NULL);
         int e = 0;
         if (rp->anon) {
             if (fseeko(rp->anon, 0, SEEK_SET) != 0) e = errno ? errno : EIO;
@@ -17861,7 +17848,7 @@ static int met_resp_save(VM *vm, Value alvo, Value *args, int n, Value *out)
         }
         if (!e && fclose(f) != 0) e = errno ? errno : EIO;
         else if (e) fclose(f);
-        if (e) return erro_sistema(vm, e, caminho, NULL);
+        if (e) return ps_vm_erro_sistema(vm, e, caminho, NULL);
     } else {
         char dest_abs[PS_CAMINHO_MAX];
         if (rp->temporario) {
@@ -17983,7 +17970,7 @@ static void req_http_offload(void *p)
  * nome de função que não existe na linguagem. */
 static int request_comum(VM *vm, const char *nome, const char *metodo, Value *args, int n, Value *out)
 {
-    if (n < 1) return erro_aridade(vm, nome, 1, 99, n);
+    if (n < 1) return ps_vm_erro_aridade(vm, nome, 1, 99, n);
     if (!EH_STRING(args[0]))
         BERRO(vm, "TypeError", "%s() argument 1 must be str, not %s",
               nome, ps_vm_nome_do_tipo_valor(args[0]));
@@ -18160,12 +18147,12 @@ static int request_comum(VM *vm, const char *nome, const char *metodo, Value *ar
                 }
                 if (!cam[0]) {
                     free(mp.b);
-                    return erro_sistema(vm, ENOENT, caminho, NULL);
+                    return ps_vm_erro_sistema(vm, ENOENT, caminho, NULL);
                 }
                 const char *nome_arq = ps_ultimo_sep(cam);
                 nome_arq = nome_arq ? nome_arq + 1 : cam;
                 FILE *f = fopen(cam, "rb");
-                if (!f) { int e = errno; free(mp.b); return erro_sistema(vm, e, caminho, NULL); }
+                if (!f) { int e = errno; free(mp.b); return ps_vm_erro_sistema(vm, e, caminho, NULL); }
                 fseek(f, 0, SEEK_END); long tam = ftell(f); fseek(f, 0, SEEK_SET);
                 char *dados = malloc((size_t)(tam > 0 ? tam : 1));
                 size_t rd = dados ? fread(dados, 1, (size_t)(tam > 0 ? tam : 0), f) : 0;
@@ -18231,7 +18218,7 @@ static int request_comum(VM *vm, const char *nome, const char *metodo, Value *ar
                 size_t l = (size_t)(barra - save_cam);
                 if (l >= sizeof pasta) {
                     if (corpo_livre) free(corpo);
-                    return erro_sistema(vm, ENAMETOOLONG, save_cam, NULL);
+                    return ps_vm_erro_sistema(vm, ENAMETOOLONG, save_cam, NULL);
                 }
                 memcpy(pasta, save_cam, l); pasta[l] = '\0';
             } else snprintf(pasta, sizeof pasta, "%s", barra ? "/" : ".");
@@ -18246,13 +18233,13 @@ static int request_comum(VM *vm, const char *nome, const char *metodo, Value *ar
              * esse padrão era o que aparecia na pasta por acidente. */
             int fd = -1;
             for (int i = 0; i < nd && fd < 0; i++)
-                if (junta_caminho(tmp, sizeof tmp, dirs[i], ".jinga_save_XXXXXX") == 0)
+                if (ps_vm_junta_caminho(tmp, sizeof tmp, dirs[i], ".jinga_save_XXXXXX") == 0)
                     fd = mkstemp(tmp);
             if (fd < 0) { int e = errno; if (corpo_livre) free(corpo);
-                          return erro_sistema(vm, e, final, NULL); }
+                          return ps_vm_erro_sistema(vm, e, final, NULL); }
             destino = fdopen(fd, "wb");
             if (!destino) { int e = errno; close(fd); unlink(tmp); if (corpo_livre) free(corpo);
-                            return erro_sistema(vm, e, tmp, NULL); }
+                            return ps_vm_erro_sistema(vm, e, tmp, NULL); }
         } else {
             /* SEM `save=` NADA NASCE NO DISCO, em pasta nenhuma. `tmpfile()`
              * devolve um arquivo anônimo (O_TMPFILE onde houver): não tem
@@ -18265,7 +18252,7 @@ static int request_comum(VM *vm, const char *nome, const char *metodo, Value *ar
             if (destino) tmp[0] = '\0';    /* sem nome: nada a apagar depois */
         }
         if (!destino) { int e = errno; if (corpo_livre) free(corpo);
-                        return erro_sistema(vm, e, final ? final : "arquivo temporario", NULL); }
+                        return ps_vm_erro_sistema(vm, e, final ? final : "arquivo temporario", NULL); }
         temporario = 1;
     }
     PSHttpResp hr;
@@ -18305,7 +18292,7 @@ static int request_comum(VM *vm, const char *nome, const char *metodo, Value *ar
         ps_http_resp_solta(&hr);
         if (anon) { fclose(anon); anon = NULL; }
         if (temporario && tmp[0]) unlink(tmp);
-        return erro_sistema(vm, e_io, final ? final : "arquivo temporario", NULL);
+        return ps_vm_erro_sistema(vm, e_io, final ? final : "arquivo temporario", NULL);
     }
     /* Sucesso com `save=`: agora sim o arquivo do usuário é tocado — de uma
      * vez, pelo `rename` (o mesmo de `met_resp_save`). Vale também pro corpo
@@ -18314,7 +18301,7 @@ static int request_comum(VM *vm, const char *nome, const char *metodo, Value *ar
     if (final) {
         if (rename(tmp, final) != 0) {
             int e = errno; unlink(tmp); ps_http_resp_solta(&hr);
-            return erro_sistema(vm, e, final, NULL);
+            return ps_vm_erro_sistema(vm, e, final, NULL);
         }
         arq = final; temporario = 0;
     } else {
@@ -18535,373 +18522,6 @@ static const MembroMod MOD_REQUEST[] = {
 };
 
 
-/* ── módulo qrcode ──────────────────────────────────────────────────────── */
-/* Encoder próprio (libqr.c), byte mode. Os modos numérico/alfanumérico do
- * padrão dariam um QR um pouco menor pra dígitos/maiúsculas; o byte mode é
- * sempre válido e escaneável, só não é o mais compacto. */
-
-/* extrai nivel 'L'/'M'/'Q'/'H' de um arg opcional; default 'L' */
-static char qr_nivel_arg(Value v)
-{
-    if (EH_STRING(v) && COMO_STRING(v)->len >= 1) {
-        char c = COMO_STRING(v)->chars[0];
-        if (c >= 'a' && c <= 'z') c -= 32;
-        if (c == 'L' || c == 'M' || c == 'Q' || c == 'H') return c;
-    }
-    return 'L';
-}
-
-/* extensão a partir do nome ("meu.png" -> ".png") */
-static void qr_ext_de(const char *nome, char *out, size_t cap)
-{
-    const char *p = strrchr(nome, '.');
-    if (p) snprintf(out, cap, "%s", p);
-    else snprintf(out, cap, ".png");
-}
-
-static PSQRFile *novo_qrfile(VM *vm, const char *nome, const unsigned char *png, size_t n)
-{
-    PSString *b = novo_bytes(vm, (const char *)png, (int)n);
-    if (!b) return NULL;
-    Value bv = MK_OBJ(b);
-    if (ps_vm_fixa_raiz(vm, bv) != 0) return NULL;
-    PSQRFile *q = calloc(1, sizeof(PSQRFile));
-    if (!q) { vm->sp--; return NULL; }
-    q->obj.type = OBJ_QRFILE; q->obj.marked = 0;
-    q->obj.next = vm->objetos; vm->objetos = (Obj *)q;
-    q->nome = strdup(nome);
-    char ext[64]; qr_ext_de(nome, ext, sizeof(ext));
-    q->ext = strdup(ext);
-    q->conteudo = bv;
-    q->tamanho = (int64_t)n;
-    vm->alocado += sizeof(PSQRFile);
-    vm->sp--;
-    return q;
-}
-
-/* grava bytes num caminho; se for pasta, usa `nome` */
-static int qr_salva_em(VM *vm, const char *destino, const char *nome,
-                       const unsigned char *dados, size_t n, char *caminho, size_t cap)
-{
-    struct stat st;
-    int pasta = (strcmp(destino, ".") == 0 || strcmp(destino, "..") == 0
-                 || ps_termina_em_sep(destino)
-                 || (stat(destino, &st) == 0 && S_ISDIR(st.st_mode)));
-    /* -2 = caminho longo demais, com o erro do sistema já posto (cortado, o
-     * PNG iria pra OUTRO arquivo) */
-    if (junta_caminho(caminho, cap, destino, pasta ? nome : NULL) != 0) {
-        erro_sistema(vm, ENAMETOOLONG, destino, NULL);
-        return -2;
-    }
-    /* NÃO cria a pasta pai: o QRPoolFile.save/gen do interpretador também não,
-     * e erram se o diretório não existe — alinhar com a autoridade */
-    FILE *f = fopen(caminho, "wb");
-    if (!f) return -1;
-    return grava_e_fecha(f, dados, (size_t)n);
-}
-
-/* ── QRFile (gen sem save) ──────────────────────────────────────────────── */
-static int met_qrf_bytes(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    (void)args;
-    if (n != 0) return erro_aridade(vm, "bytes", 0, 0, n);
-    *out = COMO_QRFILE(alvo)->conteudo;
-    return 0;
-}
-static int met_qrf_save(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    ARGS_MET(vm, "save", 1);
-    if (!EH_STRING(args[0])) MERRO(vm, "TypeError", "save() argument 1 must be str, not %s",
-                                  ps_vm_nome_do_tipo_valor(args[0]));
-    if (CAMINHO_SEM_NUL(vm, COMO_STRING(args[0]), "o caminho") != 0) return -1;
-    PSQRFile *q = COMO_QRFILE(alvo);
-    PSString *b = EH_BYTES(q->conteudo) ? COMO_BYTES(q->conteudo) : NULL;
-    char caminho[PS_CAMINHO_MAX];
-    int ok = qr_salva_em(vm, COMO_STRING(args[0])->chars, q->nome,
-                         b ? (const unsigned char *)b->chars : NULL, b ? (size_t)b->len : 0,
-                         caminho, sizeof(caminho));
-    if (ok == -2) return -1;
-    if (ok != 0) return erro_salvar(vm, caminho);
-    *out = alvo;                 /* QRPoolFile.save devolve self */
-    return 0;
-}
-
-/* ── núcleo: dados -> PNG ───────────────────────────────────────────────── */
-static int qr_gera_png(VM *vm, const char *dados, int ndados, char nivel,
-                       int box, int border, const char *cor, const char *fundo,
-                       int tw, int th, unsigned char **png, size_t *npng)
-{
-    uint8_t *grid; int dim; char erro[256];
-    if (ps_qr_matriz(dados, ndados, nivel, &grid, &dim, erro, sizeof(erro)) != 0) {
-        snprintf(vm->erro, sizeof(vm->erro), "Erro ao gerar QR Code: %.200s", erro);
-        snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "RuntimeError");
-        return -1;
-    }
-    int rc = ps_qr_png(grid, dim, box, border, cor, fundo, tw, th, png, npng, erro, sizeof(erro));
-    free(grid);
-    if (rc != 0) {
-        snprintf(vm->erro, sizeof(vm->erro), "Erro ao gerar QR Code: %.200s", erro);
-        snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "RuntimeError");
-        return -1;
-    }
-    return 0;
-}
-
-/* texto do dado: str direto; dict/list vira JSON (como o add_data do wrapper) */
-static int qr_dado_texto(VM *vm, Value v, char **out, int *nout, int *livre)
-{
-    *livre = 0;
-    if (EH_STRING(v) || EH_BYTES(v)) { *out = COMO_STRING(v)->chars; *nout = COMO_STRING(v)->len; return 0; }
-    if (EH_DICT(v) || EH_LIST(v) || EH_TUPLA(v)) {
-        SBuf jb = {0};
-        if (json_escreve(vm, &jb, &v, 0, 0) != 0) { free(jb.b); return -1; }
-        *out = jb.b; *nout = jb.n; *livre = 1; return 0;
-    }
-    TxtBuf t = {0};
-    if (ps_vm_valor_para_texto(&t, &v, 0) != 0) { free(t.b); return -1; }
-    *out = t.b; *nout = t.n; *livre = 1;
-    return 0;
-}
-
-static int mod_qr_gen(VM *vm, Value *args, int n, Value *out)
-{
-    if (n < 1) return erro_aridade(vm, "gen", 1, 99, n);
-    /* gen(data, save=, size=10, border=4, color="black", bg="white", name=,
-     *     error_correction="L", qr32=) — posicional/nomeado */
-    const char *save = (n > 1 && EH_STRING(args[1])) ? COMO_STRING(args[1])->chars : NULL;
-    int size   = (n > 2 && args[2].t == V_INT) ? (int)args[2].as.i : 10;
-    int border = (n > 3 && args[3].t == V_INT) ? (int)args[3].as.i : 4;
-    const char *cor   = (n > 4 && EH_STRING(args[4])) ? COMO_STRING(args[4])->chars : "black";
-    const char *fundo = (n > 5 && EH_STRING(args[5])) ? COMO_STRING(args[5])->chars : "white";
-    const char *nome  = (n > 6 && EH_STRING(args[6])) ? COMO_STRING(args[6])->chars : "qrcode.png";
-    if (save && CAMINHO_SEM_NUL(vm, COMO_STRING(args[1]), "o caminho do save=") != 0) return -1;
-    if (n > 6 && EH_STRING(args[6]) && CAMINHO_SEM_NUL(vm, COMO_STRING(args[6]), "o nome") != 0) return -1;
-    char nivel = (n > 7) ? qr_nivel_arg(args[7]) : 'L';
-    int tw = 0, th = 0;
-    if (n > 8 && EH_SEQ(args[8]) && COMO_LIST(args[8])->len == 2) {
-        PSList *l = COMO_LIST(args[8]);
-        if (l->itens[0].t == V_INT) tw = (int)l->itens[0].as.i;
-        if (l->itens[1].t == V_INT) th = (int)l->itens[1].as.i;
-    }
-
-    char *dados; int nd, livre;
-    if (qr_dado_texto(vm, args[0], &dados, &nd, &livre) != 0) BERRO(vm, "MemoryError", "sem memoria");
-    unsigned char *png; size_t npng;
-    int rc = qr_gera_png(vm, dados, nd, nivel, size, border, cor, fundo, tw, th, &png, &npng);
-    if (livre) free(dados);
-    if (rc != 0) return -1;
-
-    if (save) {
-        char caminho[PS_CAMINHO_MAX];
-        int ok = qr_salva_em(vm, save, nome, png, npng, caminho, sizeof(caminho));
-        free(png);
-        if (ok == -2) return -1;
-        if (ok != 0) return erro_salvar(vm, caminho);
-        PSPoolFile *pf = novo_poolfile(vm, caminho);   /* com save= devolve PoolFile */
-        if (!pf) return erro_sistema(vm, errno, caminho, NULL);   /* o errno diz o motivo */
-        *out = MK_OBJ(pf);
-        return 0;
-    }
-    PSQRFile *q = novo_qrfile(vm, nome, png, npng);
-    free(png);
-    if (!q) BERRO(vm, "MemoryError", "sem memoria");
-    *out = MK_OBJ(q);
-    return 0;
-}
-
-/* ── QRImage (retorno de make/make_image) ───────────────────────────────── */
-/* Guarda os parâmetros e regenera o PNG sob demanda: `resize` só troca o
- * alvo tw/th (o PIL faz NEAREST; o ps_qr_png escala igual), e `save`/
- * `to_file` produzem os bytes na hora. */
-static PSQRImage *novo_qrimage(VM *vm, const char *dados, int nd, char nivel,
-                               int box, int border, const char *cor,
-                               const char *fundo, const char *nome)
-{
-    PSQRImage *q = calloc(1, sizeof(PSQRImage));
-    if (!q) return NULL;
-    q->obj.type = OBJ_QRIMAGE; q->obj.marked = 0;
-    q->obj.next = vm->objetos; vm->objetos = (Obj *)q;
-    q->dados = malloc((size_t)nd + 1);
-    if (q->dados) { memcpy(q->dados, dados, (size_t)nd); q->dados[nd] = '\0'; }
-    q->ndados = nd;
-    q->nivel = nivel; q->box = box; q->border = border;
-    q->cor = strdup(cor); q->fundo = strdup(fundo); q->nome = strdup(nome);
-    q->tw = 0; q->th = 0;
-    vm->alocado += sizeof(PSQRImage);
-    return q;
-}
-static int qri_png(VM *vm, PSQRImage *q, unsigned char **png, size_t *npng)
-{
-    return qr_gera_png(vm, q->dados ? q->dados : "", q->ndados, q->nivel,
-                       q->box, q->border, q->cor, q->fundo, q->tw, q->th, png, npng);
-}
-static int met_qri_save(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    ARGS_MET(vm, "save", 1);
-    if (!EH_STRING(args[0])) MERRO(vm, "TypeError", "save() argument 1 must be str, not %s",
-                                  ps_vm_nome_do_tipo_valor(args[0]));
-    if (CAMINHO_SEM_NUL(vm, COMO_STRING(args[0]), "o caminho") != 0) return -1;
-    PSQRImage *q = COMO_QRIMAGE(alvo);
-    unsigned char *png; size_t npng;
-    if (qri_png(vm, q, &png, &npng) != 0) return -1;
-    char caminho[PS_CAMINHO_MAX];
-    int ok = qr_salva_em(vm, COMO_STRING(args[0])->chars, q->nome, png, npng,
-                         caminho, sizeof(caminho));
-    free(png);
-    if (ok == -2) return -1;
-    if (ok != 0) return erro_salvar(vm, caminho);
-    *out = alvo;   /* QRImage.save devolve self */
-    return 0;
-}
-static int met_qri_resize(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    ARGS_MET(vm, "resize", 2);
-    int64_t lado[2];
-    for (int k = 0; k < 2; k++) {
-        INTEIRO_OU_ERRO(vm, args[k], lado[k]);
-        /* largura e altura da imagem em pixels: o `(int)` cortava o número
-         * e a imagem saía com outro tamanho */
-        if (lado[k] < 1 || lado[k] > 65535)
-            MERRO(vm, "ValueError", "resize(): argument %d fora da faixa 1..65535: %lld", k + 1, (long long)lado[k]);
-    }
-    PSQRImage *q = COMO_QRIMAGE(alvo);
-    q->tw = (int)lado[0];
-    q->th = (int)lado[1];
-    *out = alvo;
-    return 0;
-}
-static int met_qri_to_file(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    (void)args;
-    if (n != 0) return erro_aridade(vm, "to_file", 0, 0, n);
-    PSQRImage *q = COMO_QRIMAGE(alvo);
-    unsigned char *png; size_t npng;
-    if (qri_png(vm, q, &png, &npng) != 0) return -1;
-    PSQRFile *f = novo_qrfile(vm, q->nome, png, npng);
-    free(png);
-    if (!f) MERRO(vm, "MemoryError", "sem memoria");
-    *out = MK_OBJ(f);
-    return 0;
-}
-
-/* ── qrcode.QRCode — o builder ──────────────────────────────────────────── */
-static int mod_qr_QRCode(VM *vm, Value *args, int n, Value *out)
-{
-    /* QRCode(version=Null, error_correction="L", box_size=10, border=4) —
-     * `version` é aceito e ignorado (fit=True re-seleciona sempre) */
-    (void)args;
-    PSQRBuild *b = calloc(1, sizeof(PSQRBuild));
-    if (!b) BERRO(vm, "MemoryError", "sem memoria");
-    b->obj.type = OBJ_QRBUILD; b->obj.marked = 0;
-    b->obj.next = vm->objetos; vm->objetos = (Obj *)b;
-    b->dados = NULL; b->ndados = 0;
-    b->nivel = (n > 1) ? qr_nivel_arg(args[1]) : 'L';
-    b->box    = (n > 2 && args[2].t == V_INT) ? (int)args[2].as.i : 10;
-    b->border = (n > 3 && args[3].t == V_INT) ? (int)args[3].as.i : 4;
-    vm->alocado += sizeof(PSQRBuild);
-    *out = MK_OBJ(b);
-    return 0;
-}
-static int met_qrb_add_data(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    ARGS_MET(vm, "add_data", 1);
-    PSQRBuild *b = COMO_QRBUILD(alvo);
-    char *txt; int nt, livre;
-    if (qr_dado_texto(vm, args[0], &txt, &nt, &livre) != 0)
-        MERRO(vm, "MemoryError", "sem memoria");
-    char *nd = realloc(b->dados, (size_t)b->ndados + (size_t)nt + 1);
-    if (!nd) { if (livre) free(txt); MERRO(vm, "MemoryError", "sem memoria"); }
-    memcpy(nd + b->ndados, txt, (size_t)nt);
-    b->dados = nd;
-    b->ndados += nt;
-    b->dados[b->ndados] = '\0';
-    if (livre) free(txt);
-    *out = MK_NULL();
-    return 0;
-}
-static int met_qrb_make(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    /* valida que os dados cabem em algum QR — o wrapper delega pra lib, que
-     * erra aqui se estourar a versão 40 */
-    (void)args; (void)n;
-    PSQRBuild *b = COMO_QRBUILD(alvo);
-    uint8_t *grid; int dim; char erro[256];
-    if (ps_qr_matriz(b->dados ? b->dados : "", b->ndados, b->nivel,
-                     &grid, &dim, erro, sizeof(erro)) != 0)
-        MERRO(vm, "RuntimeError", "Erro ao gerar QR Code: %.200s", erro);
-    free(grid);
-    *out = MK_NULL();
-    return 0;
-}
-static int met_qrb_make_image(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    PSQRBuild *b = COMO_QRBUILD(alvo);
-    const char *cor   = (n > 0 && EH_STRING(args[0])) ? COMO_STRING(args[0])->chars : "black";
-    const char *fundo = (n > 1 && EH_STRING(args[1])) ? COMO_STRING(args[1])->chars : "white";
-    const char *nome  = (n > 2 && EH_STRING(args[2])) ? COMO_STRING(args[2])->chars : "qrcode.png";
-    if (n > 2 && EH_STRING(args[2]) && CAMINHO_SEM_NUL(vm, COMO_STRING(args[2]), "o nome") != 0) return -1;
-    PSQRImage *q = novo_qrimage(vm, b->dados ? b->dados : "", b->ndados,
-                                b->nivel, b->box, b->border, cor, fundo, nome);
-    if (!q) MERRO(vm, "MemoryError", "sem memoria");
-    *out = MK_OBJ(q);
-    return 0;
-}
-static int met_qrb_clear(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    (void)vm; (void)args; (void)n;
-    PSQRBuild *b = COMO_QRBUILD(alvo);
-    free(b->dados);
-    b->dados = NULL; b->ndados = 0;
-    *out = MK_NULL();
-    return 0;
-}
-
-/* make(data, ...) — devolve QRImage (save/resize/to_file),
- * como o wrapper. */
-static int mod_qr_make(VM *vm, Value *args, int n, Value *out)
-{
-    if (n < 1) return erro_aridade(vm, "make", 1, 99, n);
-    char nivel = (n > 1) ? qr_nivel_arg(args[1]) : 'L';
-    int box   = (n > 2 && args[2].t == V_INT) ? (int)args[2].as.i : 10;
-    int border= (n > 3 && args[3].t == V_INT) ? (int)args[3].as.i : 4;
-    const char *cor   = (n > 4 && EH_STRING(args[4])) ? COMO_STRING(args[4])->chars : "black";
-    const char *fundo = (n > 5 && EH_STRING(args[5])) ? COMO_STRING(args[5])->chars : "white";
-    const char *nome  = (n > 6 && EH_STRING(args[6])) ? COMO_STRING(args[6])->chars : "qrcode.png";
-    if (n > 6 && EH_STRING(args[6]) && CAMINHO_SEM_NUL(vm, COMO_STRING(args[6]), "o nome") != 0) return -1;
-    char *dados; int nd, livre;
-    if (qr_dado_texto(vm, args[0], &dados, &nd, &livre) != 0) BERRO(vm, "MemoryError", "sem memoria");
-    /* valida os dados agora (o make(fit=True) do wrapper erra neste ponto) */
-    uint8_t *grid; int dim; char erro[256];
-    if (ps_qr_matriz(dados, nd, nivel, &grid, &dim, erro, sizeof(erro)) != 0) {
-        if (livre) free(dados);
-        BERRO(vm, "RuntimeError", "Erro ao gerar QR Code: %.200s", erro);
-    }
-    free(grid);
-    PSQRImage *q = novo_qrimage(vm, dados, nd, nivel, box, border, cor, fundo, nome);
-    if (livre) free(dados);
-    if (!q) BERRO(vm, "MemoryError", "sem memoria");
-    *out = MK_OBJ(q);
-    return 0;
-}
-
-#define QR_PARAMS_GEN "data,save=Null,size=Null,border=Null,color=Null,bg=Null,name=Null,error_correction=Null,qr32=Null"
-#define QR_PARAMS_MAKE "data,error_correction=Null,box_size=Null,border=Null,fill_color=Null,back_color=Null,name=Null"
-static int mod_qr_ecl(VM *v,Value*a,int n,Value*o){(void)a;(void)n;return devolve_texto(v,o,"L",1);}
-static int mod_qr_ecm(VM *v,Value*a,int n,Value*o){(void)a;(void)n;return devolve_texto(v,o,"M",1);}
-static int mod_qr_ecq(VM *v,Value*a,int n,Value*o){(void)a;(void)n;return devolve_texto(v,o,"Q",1);}
-static int mod_qr_ech(VM *v,Value*a,int n,Value*o){(void)a;(void)n;return devolve_texto(v,o,"H",1);}
-
-static const MembroMod MOD_QRCODE[] = {
-    { "gen", mod_qr_gen, 0, QR_PARAMS_GEN },
-    { "make", mod_qr_make, 0, QR_PARAMS_MAKE },
-    { "QRCode", mod_qr_QRCode, 0, "version=Null,error_correction=Null,box_size=Null,border=Null" },
-    { "ERROR_CORRECT_L", mod_qr_ecl, 1, NULL },
-    { "ERROR_CORRECT_M", mod_qr_ecm, 1, NULL },
-    { "ERROR_CORRECT_Q", mod_qr_ecq, 1, NULL },
-    { "ERROR_CORRECT_H", mod_qr_ech, 1, NULL },
-};
-
-
 /* ── módulo psodbc (db) ─────────────────────────────────────────────────── */
 /* Fachada única sobre sqlite/postgres/mysql/mssql (libdb.c). DbConnection dá
  * cursor(); DbCursor executa e bufferiza; fetch* devolvem lista de dicts com
@@ -19063,7 +18683,7 @@ static void db_conn_offload(void *p)
 
 static int met_dbcur_execute(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "execute", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "execute", 1, 2, n);
     if (!EH_STRING(args[0])) MERRO(vm, "TypeError", "execute() argument 1 must be str, not %s",
                                   ps_vm_nome_do_tipo_valor(args[0]));
     PSDbCursor *cu = COMO_DBCUR(alvo);
@@ -19146,20 +18766,20 @@ static int db_busca(VM *vm, PSDbCursor *cu, int quantos, Value *out)
 
 static int met_dbcur_fetchall(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    (void)args; if (n != 0) return erro_aridade(vm, "fetchall", 0, 0, n);
+    (void)args; if (n != 0) return ps_vm_erro_aridade(vm, "fetchall", 0, 0, n);
     CUR_ABERTO(vm, COMO_DBCUR(alvo));
     return db_busca(vm, COMO_DBCUR(alvo), -1, out);
 }
 static int met_dbcur_fetchmany(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "fetchmany", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "fetchmany", 0, 1, n);
     CUR_ABERTO(vm, COMO_DBCUR(alvo));
     int q = (n == 1 && args[0].t == V_INT) ? (int)args[0].as.i : 1;
     return db_busca(vm, COMO_DBCUR(alvo), q < 0 ? 0 : q, out);
 }
 static int met_dbcur_fetchone(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    (void)args; if (n != 0) return erro_aridade(vm, "fetchone", 0, 0, n);
+    (void)args; if (n != 0) return ps_vm_erro_aridade(vm, "fetchone", 0, 0, n);
     PSDbCursor *cu = COMO_DBCUR(alvo);
     CUR_ABERTO(vm, cu);
     if (cu->pos >= cu->res.nlinhas) { *out = MK_NULL(); return 0; }
@@ -19184,7 +18804,7 @@ static int met_dbcur_close(VM *vm, Value alvo, Value *args, int n, Value *out)
 /* ── DbConnection ───────────────────────────────────────────────────────── */
 static int met_dbconn_cursor(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    (void)args; if (n != 0) return erro_aridade(vm, "cursor", 0, 0, n);
+    (void)args; if (n != 0) return ps_vm_erro_aridade(vm, "cursor", 0, 0, n);
     PSDbConexao *cn = COMO_DBCONN(alvo);
     if (cn->fechado) MERRO(vm, "TypeError", "conexao fechada");
     PSDbCursor *cu = novo_dbcursor(vm, alvo, cn->drv);
@@ -19194,7 +18814,7 @@ static int met_dbconn_cursor(VM *vm, Value alvo, Value *args, int n, Value *out)
 }
 static int met_dbconn_commit(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    (void)args; if (n != 0) return erro_aridade(vm, "commit", 0, 0, n);
+    (void)args; if (n != 0) return ps_vm_erro_aridade(vm, "commit", 0, 0, n);
     PSDbConexao *cn = COMO_DBCONN(alvo);
     if (cn->fechado) MERRO(vm, "TypeError", "conexao fechada");
     /* fecha a transação implícita aberta no primeiro DML (BEGIN). Sem tx aberta
@@ -19249,8 +18869,8 @@ static int mod_db_connect(VM *vm, Value *args, int n, Value *out)
                  * nunca funcionou. */
                 if (*resto == '/') resto++;
                 /* o arquivo do banco: cortado, abria OUTRO */
-                if (junta_caminho(url_base, sizeof(url_base), resto, NULL) != 0)
-                    return erro_sistema(vm, ENAMETOOLONG, resto, NULL);
+                if (ps_vm_junta_caminho(url_base, sizeof(url_base), resto, NULL) != 0)
+                    return ps_vm_erro_sistema(vm, ENAMETOOLONG, resto, NULL);
                 driver = url_drv; base = url_base;
             } else {
                 driver = url_drv;
@@ -19526,7 +19146,7 @@ static int mongo_inteiro_opcional(VM *vm, Value v, const char *nome, int64_t *ou
     *out = 0;
     if (v.t == V_NULL || v.t == V_UNSET) return 0;
     int64_t x;
-    if (!arg_inteiro(v, &x))   /* int, bool e inteiro grande (este satura) */
+    if (!ps_vm_arg_inteiro(v, &x))   /* int, bool e inteiro grande (este satura) */
         MERRO(vm, "TypeError", "find(): '%s' tem que ser int, nao %s", nome, ps_vm_nome_do_tipo_valor(v));
     if (x < 0)
         MERRO(vm, "ValueError", "find(): '%s' nao pode ser negativo (%lld)", nome, (long long)x);
@@ -19539,8 +19159,8 @@ static int mongo_inteiro_opcional(VM *vm, Value v, const char *nome, int64_t *ou
  * possível sem trazer a coleção inteira. find_one só tem `query`. */
 static int mongo_faz_find(VM *vm, Value alvo, Value *args, int n, int um_so, Value *out)
 {
-    if (um_so && n > 1) return erro_aridade(vm, "find_one", 0, 1, n);
-    if (!um_so && n > 4) return erro_aridade(vm, "find", 0, 4, n);
+    if (um_so && n > 1) return ps_vm_erro_aridade(vm, "find_one", 0, 1, n);
+    if (!um_so && n > 4) return ps_vm_erro_aridade(vm, "find", 0, 4, n);
     PSMongoCol *mc = COMO_MONGOCOL(alvo);
     PSMongoConn *cn = COMO_MONGOCONN(mc->conexao);
     if (cn->fechado) MERRO(vm, "TypeError", "conexao fechada");
@@ -19648,7 +19268,7 @@ static int met_mcol_remove(VM *vm, Value alvo, Value *args, int n, Value *out)
 }
 static int met_mcol_count(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "count", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "count", 0, 1, n);
     PSMongoCol *mc = COMO_MONGOCOL(alvo);
     PSMongoConn *cn = COMO_MONGOCONN(mc->conexao);
     char *qj = mongo_json_de_valor(vm, n == 1 ? args[0] : MK_NULL());
@@ -19933,7 +19553,7 @@ static int jk_empacota_estrela(VM *vm, const char *lista, Value *pos, int npos, 
 static int met_jcors_options(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     PSJCors *c = COMO_JCORS(alvo);
-    if (n > 1) return erro_aridade(vm, "options", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "options", 0, 1, n);
     PSList *l = lista_com_cap(vm, 4, OBJ_LIST);
     if (!l) MERRO(vm, "MemoryError", "sem memoria");
     Value lv = MK_OBJ(l);
@@ -20025,7 +19645,7 @@ static int jk_status_de(VM *vm, Value v, const char *quem, int *code)
 }
 static int met_jresp_send(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "send", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "send", 1, 2, n);
     PSJResp *r = COMO_JRESP(alvo);
     /* Só mexe no status se ele veio no argumento: `status(418).send(x)`
      * perdia o 418 porque o send() reescrevia 200 por cima. O objeto já
@@ -20044,7 +19664,7 @@ static int met_jresp_send(VM *vm, Value alvo, Value *args, int n, Value *out)
 }
 static int met_jresp_json(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "json", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "json", 1, 2, n);
     PSJResp *r = COMO_JRESP(alvo);
     /* mesma coisa do send(): não reescrever o status que o status() pôs */
     int code = r->status;
@@ -20119,7 +19739,7 @@ static int jk_cookie_valido(const char *s)
 
 static int met_jresp_cookie(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
-    if (n < 2 || n > 8) return erro_aridade(vm, "cookie", 2, 8, n);
+    if (n < 2 || n > 8) return ps_vm_erro_aridade(vm, "cookie", 2, 8, n);
     if (!EH_STRING(args[0]) || !EH_STRING(args[1]))
         MERRO(vm, "TypeError", "cookie() espera nome e valor em str");
     const char *nome  = COMO_STRING(args[0])->chars;
@@ -20202,7 +19822,7 @@ static int mod_jk_jsonify(VM *vm, Value *args, int n, Value *out)
 /* render(folder_or_file, file=Null) — serve arquivo estático com MIME */
 static int mod_jk_render(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 2) return erro_aridade(vm, "render", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "render", 1, 2, n);
     if (!EH_STRING(args[0])) BERRO(vm, "TypeError", "render() argument 1 must be str, not %s",
                                   ps_vm_nome_do_tipo_valor(args[0]));
     /* antes da busca: a falha dela vira "não achado" e calaria este erro */
@@ -20227,7 +19847,7 @@ static int mod_jk_render(VM *vm, Value *args, int n, Value *out)
             /* cortado, o candidato seria OUTRO arquivo da pasta */
             char cand[PS_CAMINHO_MAX];
             char resolv[PS_CAMINHO_MAX];
-            if (junta_caminho(cand, sizeof(cand), base, COMO_STRING(args[1])->chars) == 0
+            if (ps_vm_junta_caminho(cand, sizeof(cand), base, COMO_STRING(args[1])->chars) == 0
                     && realpath(cand, resolv) && dentro_da_raiz(base, resolv) >= 0) {
                 struct stat st;
                 if (stat(resolv, &st) == 0 && S_ISREG(st.st_mode)) {
@@ -20268,7 +19888,7 @@ static int mod_jk_render(VM *vm, Value *args, int n, Value *out)
     fclose(f);
     const char *mime = ph_jk_mime(achado);
     int bin = strncmp(mime, "text", 4) != 0 && !strstr(mime, "javascript") && !strstr(mime, "json");
-    PSString *corpo = bin ? novo_bytes(vm, buf, (int)lidos) : nova_string(vm, buf, (int)lidos);
+    PSString *corpo = bin ? ps_vm_novo_bytes(vm, buf, (int)lidos) : nova_string(vm, buf, (int)lidos);
     free(buf);
     if (!corpo) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
     r->corpo = MK_OBJ(corpo);
@@ -20307,7 +19927,7 @@ static int jk_rota_nova(VM *vm, Value alvo, const char *nome, const char *verbo,
 {
     /* Sem argumento não existe args[0] pra ler o tipo: `app.route()` saía
      * "argument 1 must be str, not str", lendo lixo do slot. */
-    if (n < 1) return erro_aridade(vm, nome, 1, 5, n);
+    if (n < 1) return ps_vm_erro_aridade(vm, nome, 1, 5, n);
     if (!EH_STRING(args[0]))
         MERRO(vm, "TypeError", "%s() argument 1 must be str, not %s",
                   nome, ps_vm_nome_do_tipo_valor(args[0]));
@@ -20443,7 +20063,7 @@ static int met_jpx_get_json(VM *vm, Value alvo, Value *args, int n, Value *out)
     (void)alvo; (void)args;
     /* `request.get_json()` nao tem parametro (docs/jinker/request/get_json):
      * aceitava qualquer quantidade calado (motor-11). */
-    if (n != 0) return erro_aridade(vm, "get_json", 0, 0, n);  /* "get_json() takes no arguments" */
+    if (n != 0) return ps_vm_erro_aridade(vm, "get_json", 0, 0, n);  /* "get_json() takes no arguments" */
     PSJReq *r = jk_req_corrente(vm);
     if (!r) { *out = MK_NULL(); return 0; }
     if (!EH_BYTES(r->corpo) || COMO_BYTES(r->corpo)->len == 0) { *out = MK_NULL(); return 0; }
@@ -20458,7 +20078,7 @@ static int met_jpx_text(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)alvo; (void)args;
     /* `request.text()` nao tem parametro (motor-11) */
-    if (n != 0) return erro_aridade(vm, "text", 0, 0, n);  /* idem a frase unica */
+    if (n != 0) return ps_vm_erro_aridade(vm, "text", 0, 0, n);  /* idem a frase unica */
     PSJReq *r = jk_req_corrente(vm);
     if (!r) { *out = MK_NULL(); return 0; }
     *out = jk_str_val(vm, EH_BYTES(r->corpo) ? COMO_BYTES(r->corpo)->chars : "");
@@ -20605,7 +20225,7 @@ static PSJUpload *jk_novo_upload(VM *vm, const char *nome, const char *ctype,
     u->ext = strdup(ext);
     u->dados = MK_NULL();
     vm->alocado += sizeof(PSJUpload);
-    PSString *b = novo_bytes(vm, dados ? dados : "", (int)ndados);
+    PSString *b = ps_vm_novo_bytes(vm, dados ? dados : "", (int)ndados);
     if (b) u->dados = MK_OBJ(b);
     return u;
 }
@@ -20673,7 +20293,7 @@ static int met_jpx_file(VM *vm, Value alvo, Value *args, int n, Value *out)
     (void)alvo;
     /* DUAS posições: o `field` e o `allowed` opcional. O `1,1` recusava o
      * segundo argumento que a linha seguinte já processava. */
-    if (n < 1 || n > 2) return erro_aridade(vm, "file", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "file", 1, 2, n);
     if (!EH_STRING(args[0]))
         MERRO(vm, "TypeError", "file() argument 1 must be str, not %s",
               ps_vm_nome_do_tipo_valor(args[0]));
@@ -20683,7 +20303,7 @@ static int met_jpx_file(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_jpx_files(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     (void)alvo;
-    if (n < 1 || n > 2) return erro_aridade(vm, "files", 1, 2, n);
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "files", 1, 2, n);
     if (!EH_STRING(args[0]))
         MERRO(vm, "TypeError", "files() argument 1 must be str, not %s",
               ps_vm_nome_do_tipo_valor(args[0]));
@@ -20704,10 +20324,10 @@ static int met_jup_save(VM *vm, Value alvo, Value *args, int n, Value *out)
      * `fclose`: disco cheio respondia sucesso com o arquivo pela metade. */
     cria_pais(dest);
     FILE *f = fopen(dest, "wb");
-    if (!f) return erro_sistema(vm, errno, dest, NULL);
+    if (!f) return ps_vm_erro_sistema(vm, errno, dest, NULL);
     PSString *b = EH_BYTES(u->dados) ? COMO_BYTES(u->dados) : NULL;
-    if (grava_e_fecha(f, b ? b->chars : "", b ? (size_t)b->len : 0) != 0)
-        return erro_sistema(vm, errno, dest, NULL);
+    if (ps_vm_grava_e_fecha(f, b ? b->chars : "", b ? (size_t)b->len : 0) != 0)
+        return ps_vm_erro_sistema(vm, errno, dest, NULL);
     *out = alvo;
     return 0;
 }
@@ -20727,7 +20347,7 @@ static int mod_jk_Jinker(VM *vm, Value *args, int n, Value *out)
     if (n >= 3 && EH_STRING(args[2])) {
         PSString *sf = COMO_STRING(args[2]);
         if (CAMINHO_SEM_NUL(vm, sf, "o caminho do static_folder=") != 0) return -1;
-        if ((size_t)sf->len >= PS_CAMINHO_MAX) return erro_sistema(vm, ENAMETOOLONG, sf->chars, NULL);
+        if ((size_t)sf->len >= PS_CAMINHO_MAX) return ps_vm_erro_sistema(vm, ENAMETOOLONG, sf->chars, NULL);
     }
     if (n >= 2 && EH_DICT(args[1])) {
         PSDict *d = COMO_DICT(args[1]);
@@ -20739,7 +20359,7 @@ static int mod_jk_Jinker(VM *vm, Value *args, int n, Value *out)
             PSString *cv = COMO_STRING(d->entradas[i].valor);
             if (CAMINHO_SEM_NUL(vm, cv, k[0] == 'c' ? "o caminho do cert" : "o caminho do key") != 0)
                 return -1;
-            if ((size_t)cv->len >= PS_CAMINHO_MAX) return erro_sistema(vm, ENAMETOOLONG, cv->chars, NULL);
+            if ((size_t)cv->len >= PS_CAMINHO_MAX) return ps_vm_erro_sistema(vm, ENAMETOOLONG, cv->chars, NULL);
         }
     }
     PSJinker *j = calloc(1, sizeof(PSJinker));
@@ -21045,7 +20665,7 @@ static PSJReq *jk_monta_req(VM *vm, const PhJkReq *hr, PSDict *params)
             jk_dict_set_str(vm, hd, hr->cabs[i].nome, jk_str_val(vm, hr->cabs[i].valor));
     }
     /* corpo */
-    PSString *b = novo_bytes(vm, hr->corpo ? hr->corpo : "", (int)hr->ncorpo);
+    PSString *b = ps_vm_novo_bytes(vm, hr->corpo ? hr->corpo : "", (int)hr->ncorpo);
     if (b) r->corpo = MK_OBJ(b);
     /* query */
     r->query = jk_parse_query(vm, hr->query);
@@ -21273,7 +20893,7 @@ static int jk_index_da_pasta(const char *raiz, const char *pasta, char *saida, s
 {
     char idx[PS_CAMINHO_MAX];
     struct stat st;
-    return junta_caminho(idx, sizeof(idx), pasta, "index.html") == 0
+    return ps_vm_junta_caminho(idx, sizeof(idx), pasta, "index.html") == 0
         && jk_sob_a_raiz(raiz, idx, saida, n)
         && stat(saida, &st) == 0 && S_ISREG(st.st_mode);
 }
@@ -21625,7 +21245,7 @@ static int jk_serve_uma(VM *vm, PSJinker *j, PhJkConn *c, PhJkReq *hr, const cha
                 /* cortado, o pedido resolveria OUTRO arquivo da pasta: o que
                  * não cabe é URL desconhecida */
                 char cam[PS_CAMINHO_MAX];
-                int cabe = junta_caminho(cam, sizeof(cam), base, rel) == 0;
+                int cabe = ps_vm_junta_caminho(cam, sizeof(cam), base, rel) == 0;
                 struct stat st;
                 const char *serve = NULL; char idx[PS_CAMINHO_MAX]; char seguro[PS_CAMINHO_MAX];
                 /* mesma trava do `/static/`: o pedido tem que RESOLVER dentro
@@ -21646,7 +21266,7 @@ static int jk_serve_uma(VM *vm, PSJinker *j, PhJkConn *c, PhJkReq *hr, const cha
                         serve = idx_pasta;
                     }
                 }
-                if (!serve && junta_caminho(idx, sizeof(idx), base, "index.html") == 0 && stat(idx, &st) == 0) serve = idx;
+                if (!serve && ps_vm_junta_caminho(idx, sizeof(idx), base, "index.html") == 0 && stat(idx, &st) == 0) serve = idx;
                 if (serve) {
                     char extra[128]; snprintf(extra, sizeof(extra), "Access-Control-Allow-Origin: *\r\n");
                     int rs = ph_jk_serve_arquivo(c, hr, serve, ph_jk_mime(serve), extra, hr->keep_alive);
@@ -22890,9 +22510,9 @@ static int jk_app_run(VM *vm, Value alvo, Value *args, int n, Value *out)
      * bits, como no `sockets`: 70000 escutava na 4464 e o terminal dizia
      * 70000 (jinker-14). `workers` acima de 256 virava 256, calado. */
     int64_t porta64 = 2000, workers64 = 1;
-    if (n >= 3 && args[2].t != V_UNSET) arg_inteiro(args[2], &porta64);
+    if (n >= 3 && args[2].t != V_UNSET) ps_vm_arg_inteiro(args[2], &porta64);
     if (porta64 < 0 || porta64 > 65535) MERRO(vm, "OverflowError", "app(): port must be 0-65535");
-    if (n >= 5 && args[4].t != V_UNSET) arg_inteiro(args[4], &workers64);
+    if (n >= 5 && args[4].t != V_UNSET) ps_vm_arg_inteiro(args[4], &workers64);
     if (workers64 < 1 || workers64 > 256)
         MERRO(vm, "ValueError", "app(): workers fora da faixa 1..256: %lld", (long long)workers64);
     j->debug = (n >= 1 && args[0].t == V_BOOL && args[0].as.b);
@@ -23366,7 +22986,7 @@ static int jk_liga_args(VM *vm, const JkChamavel *ch, Value *pos, int npos,
         q = fim ? fim + 1 : q + tam;
     }
     int estrela = ch->params[0] == '*';
-    if (!estrela && npos > npar) return erro_aridade(vm, ch->nome, minimo, npar, npos);
+    if (!estrela && npos > npar) return ps_vm_erro_aridade(vm, ch->nome, minimo, npar, npos);
     int usados = npos;
     if (estrela && jk_empacota_estrela(vm, ch->params, pos, npos, &usados, raiz) < 0)
         MERRO(vm, "MemoryError", "sem memoria");
@@ -23459,6 +23079,7 @@ static const ModuloNat MODULOS[] = {
     { "sqlite3", MOD_SQLITE3, (int)(sizeof(MOD_SQLITE3) / sizeof(MOD_SQLITE3[0])) },
     { "mail", MOD_MAIL, (int)(sizeof(MOD_MAIL) / sizeof(MOD_MAIL[0])) },
     { "request", MOD_REQUEST, (int)(sizeof(MOD_REQUEST) / sizeof(MOD_REQUEST[0])) },
+    /* array externo: o sizeof não conhece o tamanho; o driver exporta */
     { "qrcode", MOD_QRCODE, (int)(sizeof(MOD_QRCODE) / sizeof(MOD_QRCODE[0])) },
     { "psodbc", MOD_PSODBC, (int)(sizeof(MOD_PSODBC) / sizeof(MOD_PSODBC[0])) },
     /* I19: os apelidos SAIRAM. Eram `requests`, `qr`, `db` e `sqlite`, cada
@@ -23757,7 +23378,7 @@ static int nativa_gather(VM *vm, Value *args, int n, Value *out)
 
 static int nativa_input(VM *vm, Value *args, int n, Value *out)
 {
-    if (n > 1) return erro_aridade(vm, "input", 0, 1, n);
+    if (n > 1) return ps_vm_erro_aridade(vm, "input", 0, 1, n);
     if (n == 1) {
         TXTBUF_AUTO t = {0};
         if (ps_vm_valor_para_texto(&t, &args[0], 0) != 0) { BERRO(vm, "MemoryError", "sem memoria"); }
@@ -23894,7 +23515,7 @@ static int nativa_filter(VM *vm, Value *args, int n, Value *out)
  */
 static int nativa_assert(VM *vm, Value *args, int n, Value *out)
 {
-    if (n < 1 || n > 3) return erro_aridade(vm, "assert", 1, 3, n);
+    if (n < 1 || n > 3) return ps_vm_erro_aridade(vm, "assert", 1, 3, n);
 
     /* `assert(a, b, ...)` com DOIS valores compara; com valor + texto, o texto
      * é a mensagem. Um `str` na segunda posição nunca é "esperado": comparar
@@ -24380,7 +24001,7 @@ static int checa_aridade_nat(VM *vm, const MetodoNat *mt, int n)
     int max;
     if (!mt->params || !*mt->params) {
         if (n == 0) return 0;
-        return erro_aridade(vm, mt->nome, 0, 0, n);
+        return ps_vm_erro_aridade(vm, mt->nome, 0, 0, n);
     }
     const char *p = mt->params;
     if (strstr(p, "...") || p[0] == '*' || strstr(p, ",*")) return 0;   /* variádico */
@@ -24407,7 +24028,7 @@ static int checa_aridade_nat(VM *vm, const MetodoNat *mt, int n)
         else if (*q == '=' && prof == 0) tem_padrao = 1;
     }
     if (n >= obrig && n <= max) return 0;
-    return erro_aridade(vm, mt->nome, obrig, max, n);
+    return ps_vm_erro_aridade(vm, mt->nome, obrig, max, n);
 }
 
 /* Quem é o alvo, quando ele tem protótipo: funct, closure, ou método ligado a
@@ -25448,7 +25069,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                 for (int c2 = 0; c2 < (int)n64; c2++)
                     if (x->len > 0 && sb_bytes(&sb, x->chars, x->len) != 0)
                         ERRO_T(vm, "MemoryError", "sem memoria na repeticao");
-                PSString *rb = novo_bytes(vm, sb.b ? sb.b : "", total);
+                PSString *rb = ps_vm_novo_bytes(vm, sb.b ? sb.b : "", total);
                 if (!rb) ERRO_T(vm, "MemoryError", "sem memoria na repeticao");
                 stack[sp - 1] = MK_OBJ(rb);
             }
@@ -27056,7 +26677,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
             if (fim.t == V_BOOL) { fim.t = V_INT; fim.as.i = fim.as.b ? 1 : 0; }
             /* o passo pela mesma regra (era recusado com bool e inteiro grande) */
             if (passo.t == V_BOOL || EH_BIGINT(passo)) {
-                int64_t pv = 1; arg_inteiro(passo, &pv);
+                int64_t pv = 1; ps_vm_arg_inteiro(passo, &pv);
                 passo = MK_INT(pv);
             }
             /* A regra vale pros TRÊS índices. Só o passo era conferido:
@@ -27100,7 +26721,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                 SBUF_AUTO bb = {0};
                 for (int64_t i = i0; (st > 0 ? i < i1 : i > i1); i += st)
                     if (sb_bytes(&bb, src->chars + i, 1) != 0) { ERRO(vm, "sem memoria"); }
-                PSString *r = novo_bytes(vm, bb.b ? bb.b : "", bb.n);
+                PSString *r = ps_vm_novo_bytes(vm, bb.b ? bb.b : "", bb.n);
                 if (!r) ERRO(vm, "sem memoria no slice");
                 stack[sp - 1] = MK_OBJ(r);
             } else if (EH_STRING(alvo)) {
@@ -28486,7 +28107,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                     r = acha_bytes(h->chars, h->len, n2->chars, n2->len, 0) >= 0;
                 } else if (alvo.t == V_INT || alvo.t == V_BOOL || EH_BIGINT(alvo)) {
                     int64_t bv = 0;   /* bool é 0/1, como em todo argumento inteiro */
-                    arg_inteiro(alvo, &bv);
+                    ps_vm_arg_inteiro(alvo, &bv);
                     if (bv < 0 || bv > 255)
                         ERRO_TF(vm, "ValueError", "byte must be in range(0, 256)");
                     r = memchr(h->chars, (int)bv, (size_t)h->len) != NULL;
@@ -29261,7 +28882,7 @@ static int carrega_protos(VM *vm, PSPrograma *prog)
                     break;
                 }
                 case K_BYTES: {            /* `b"..."`: bytes crus, com comprimento */
-                    PSString *bt = novo_bytes(vm, kc->s ? kc->s : "", kc->slen);
+                    PSString *bt = ps_vm_novo_bytes(vm, kc->s ? kc->s : "", kc->slen);
                     if (!bt) return -1;
                     p->consts[k] = MK_OBJ(bt);
                     break;
@@ -29490,7 +29111,7 @@ static int anexa_programa(VM *vm, PSPrograma *prog,
                     break;
                 }
                 case K_BYTES: {
-                    PSString *bt = novo_bytes(vm, cc->s ? cc->s : "", cc->slen);
+                    PSString *bt = ps_vm_novo_bytes(vm, cc->s ? cc->s : "", cc->slen);
                     if (!bt) return -1;
                     d->consts[k] = MK_OBJ(bt);
                     break;

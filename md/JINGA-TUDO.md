@@ -1738,6 +1738,10 @@ Uso:
   jinga --version / -V       Mostra a versao
   jinga --help / -h          Mostra esta ajuda
 
+Nas opcoes de leitura (--tokens/--ast/--contexto/--check/--bytecode) o arquivo
+vem DEPOIS da opcao. Depois do nome do programa, tudo e argumento DELE (sys.argv):
+`jinga tipos.pr --bytecode` entrega --bytecode ao programa, nao ao jinga.
+
 Pacotes (lib e comando .pr):
   jpkg install <arq.pr>          Instala (o arquivo decide via #!lib / #!cmd)
   jpkg install <arq.pr> -asLib   Forca lib importavel (import nome)
