@@ -37,10 +37,8 @@ FONTE = "vm/ps_versao.h"
 # mentindo — foi o que acontecia antes deste script existir.
 ARQUIVOS = [
     "vm/ps_versao.h",
-    "jinga.md",
-    "docs/Jinga.md",
-    "docs/os/cmd/cmd.md",
-    "docs/os/run/run.md"
+    "md/jinga.md",
+    "docs/Jinga.md"
 ]
 
 # A versão da extensão: o manifesto é a fonte, o lock a repete duas vezes.
@@ -51,7 +49,11 @@ EXT_ARQUIVOS = [
 ]
 
 # Arquivos em que só a linha marcada carrega a versão de hoje (ver o topo).
-list MARCADOS = ["JINGA-TUDO.md"]
+list MARCADOS = ["md/JINGA-TUDO.md"]
+# Arquivos que CARREGAM a versão de hoje sem a marca (trocam toda ocorrência).
+list CARREGAM = ["md/jinga.md", "docs/Jinga.md"]
+# Arquivos que mostram a saída REAL de uma época (história): só aviso.
+list CARREGAM_SO_AVISO = ["docs/os/cmd/cmd.md", "docs/os/run/run.md"]
 str MARCA = "<!-- bump -->"
 str MARCA_EXT = "<!-- bump ext -->"
 
@@ -176,22 +178,29 @@ funct eh_numero(txt) {
 # `patch`/`minor`/`major` sobem uma casa; qualquer outra coisa tem que ser uma
 # versão inteira `X.Y.Z` — aceitar lixo aqui gravaria o lixo em todos os arquivos.
 funct calcula(atual, pedido) {
+    global VELHA, NUA
     pecas = atual.split(".")
     if len(pecas) != 3 {
         return ""
     }
+
+    VELHA = atual
+    NUA = atual
     maior = int(pecas[0])
     medio = int(pecas[1])
     menor = int(pecas[2])
 
     if pedido == "patch" {
-        return str(maior) + "." + str(medio) + "." + str(menor + 1)
+        NUA = str(maior) + "." + str(medio) + "." + str(menor + 1)
+        return NUA
     }
     if pedido == "minor" {
-        return str(maior) + "." + str(medio + 1) + ".0"
+        NUA = str(maior) + "." + str(medio + 1) + ".0"
+        return NUA
     }
     if pedido == "major" {
-        return str(maior + 1) + ".0.0"
+        NUA = str(maior + 1) + ".0.0"
+        return NUA
     }
     novas = pedido.split(".")
     if len(novas) != 3 {
@@ -202,7 +211,96 @@ funct calcula(atual, pedido) {
             return ""
         }
     }
+    NUA = pedido
     return pedido
+}
+
+
+# Troca a versão nas linhas do arquivo que a citam. Devolve quantas linhas
+# tinham — a `md/jinga.md` diz "Versão mais recente — **X**" e os dois livros
+# dizem "# Jinga X" no título; nenhum desses é histórico.
+funct troca_linhas(arq, velha, nova) {
+    linhas = os.readFile(arq).split("\n")
+    q = 0
+    i = 0
+    while i < len(linhas) {
+        if velha in linhas[i] {
+            linhas[i] = linhas[i].replace(velha, nova)
+            q = q + 1
+        }
+        i = i + 1
+    }
+    if q > 0 {
+        os.writeFile(arq, "\n".join(linhas))
+    }
+    return q
+}
+
+
+# A versão de hoje em `arq`, ou "". `md/jinga.md` diz
+# "Versão mais recente — **X**"; `docs/Jinga.md` diz "# Jinga vX".
+funct versao_em(arq, padrao) {
+    for each linha in os.readFile(arq).split("\n") {
+        if padrao in linha {
+            resto = linha.split(padrao)[1]
+            n = 0
+            while n < len(resto) and ((resto[n] >= "0" and resto[n] <= "9") or resto[n] == ".") {
+                n = n + 1
+            }
+            return resto[:n]
+        }
+    }
+    return ""
+}
+# As versões distintas citadas nas linhas marcadas de `arq` (uma pode estar
+# em 20.0.2 e outra em 20.0.56, se a doc ficou pra trás em alguma).
+funct versoes_marcadas(arq) {
+    vistos = []
+    linhas = os.readFile(arq).split("\n")
+    for each linha in linhas {
+        if not tem_marca(linha, MARCA) {
+            continue
+        }
+        for each v in versoes_na_linha(linha) {
+            if not (v in vistos) {
+                vistos.append(v)
+            }
+        }
+    }
+    return vistos
+}
+# Todos os X.Y.Z de uma linha: as palavras no separador de espaço/pontuação
+# que casam `d+.d+.ddd`.
+funct versoes_na_linha(linha) {
+    achadas = []
+    for each p in linha.split(" ").join("\n").split("`").join("\n").split("(").join("\n").split(")").join("\n").split(",").join("\n").split("\n") {
+        partes = p.split(".")
+        if len(partes) != 3 {
+            continue
+        }
+        if eh_numero(partes[0]) and eh_numero(partes[1]) and eh_numero(partes[2]) and len(partes[2]) == 3 {
+            if not (p in achadas) {
+                achadas.append(p)
+            }
+        }
+    }
+    return achadas
+}
+# Os que CARREGAM a versão de hoje fora da marca; os de exemplo só saem em
+# aviso (`docs/os/*` mostram a saída REAL de uma época, é história).
+funct confere_soltas(nova) {
+    for each arq in CARREGAM_SO_AVISO {
+        linhas = os.readFile(arq).split("\n")
+        i = 0
+        while i < len(linhas) {
+            for each v in versoes_na_linha(linhas[i]) {
+                if v != nova {
+                    post("  aviso: " + arq + " linha " + str(i + 1) + " cita a " + v + ", conferir")
+                }
+            }
+            i = i + 1
+        }
+    }
 }
 
 
@@ -287,31 +385,50 @@ if __name__ == "main" {
         post("a versão já é " + nova)
         sys.exit(0)
     }
-
+    # Cada fonte pode ter ficado pra trás por conta própria: o commit 5323eff
+    # moveu `JINGA-TUDO.md` e `jinga.md` pra dentro de `md/` e este script
+    # continuou apontando pra raiz. Daquele dia em diante só o header subia
+    # (20.0.56) e as docs pararam (20.0.2, 20.0.51) — então partir de UMA
+    # versão só deixava as outras mentindo. Aqui cada fonte sobe da versão que
+    # ela MESMA declara até a `nova`.
+    fontes = [
+        [FONTE,            "#define PS_VERSAO \""],
+        ["md/jinga.md",    "Versão mais recente — **"],
+        ["docs/Jinga.md",  "# Jinga v"]
+    ]
     post(atual + "  ->  " + nova)
     post("")
     trocou_algo = False
-    for each caminho in ARQUIVOS {
-        texto = os.readFile(caminho)
-        if not (atual in texto) {
-            post("  -   " + caminho + " (não tinha a versão)")
+    for each f in fontes {
+        arq = f[0]
+        velha = versao_em(arq, f[1])
+        if velha == "" {
+            post("  ERRO  " + arq + " — não achei a versão (padrão " + f[1] + ")")
+            sys.exit(1)
+        }
+        if velha == nova {
+            post("  ja    " + arq + " (já é " + nova + ")")
             continue
         }
-        # Conta antes de trocar: depois de trocar não dá mais pra saber quantas
-        # eram, e o número é o que mostra que nenhum lugar ficou pra trás.
-        quantas = 0
-        for each linha in texto.split("\n") {
-            if atual in linha {
-                quantas = quantas + 1
+        if troca_linhas(arq, velha, nova) > 0 {
+            post("  " + velha + " -> " + nova + "  " + arq)
+            trocou_algo = True
+        } else {
+            post("  ERRO  " + arq + " — declarou " + velha + " mas nada trocado")
+            sys.exit(1)
+        }
+    }
+    # As linhas marcadas do JINGA-TUDO: cada uma pode estar numa versão
+    # diferente (uma em 20.0.2, outra em 20.0.56), então vai versão por versão.
+    for each arq in MARCADOS {
+        for each velha in versoes_marcadas(arq) {
+            if velha != nova and troca_nos_marcados(MARCA, velha, nova) {
+                trocou_algo = True
             }
         }
-        os.writeFile(caminho, texto.replace(atual, nova))
-        post("  " + str(quantas) + "x  " + caminho)
-        trocou_algo = True
     }
-    if troca_nos_marcados(MARCA, atual, nova) {
-        trocou_algo = True
-    }
+    # O que mostra saída REAL de uma época (`docs/os/*`) só sai em aviso.
+    confere_soltas(nova)
 
     if not trocou_algo {
         post("nada foi trocado — confira o " + FONTE)

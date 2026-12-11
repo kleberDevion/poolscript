@@ -447,7 +447,9 @@ Comandos do binário que existem pra servir o editor:
 
 **Arquivo ou buffer.** Os quatro primeiros aceitam o caminho do arquivo; sem
 caminho, leem o fonte da entrada padrão, que é como o editor manda o buffer
-ainda não salvo. Um arquivo por vez: `--tokens`, `--ast`, `--bytecode` e
+ainda não salvo. A opção vem ANTES do arquivo: depois do nome do programa,
+tudo é `sys.argv` dele — `jinga tipos.pr --bytecode` entrega `--bytecode` ao
+programa, não ao `jinga`. Um arquivo por vez: `--tokens`, `--ast`, `--bytecode` e
 `--contexto` com arquivo a mais saem com uso errado (64); só o `--check`
 confere vários. O arquivo que não abre (ou a entrada padrão que não se lê)
 vem com o motivo, no formato de cada comando: no `--check`, `IOError` com a
