@@ -170,7 +170,7 @@ INC_POOL := -I$(VM) -I$(LIBS) -I/usr/include/postgresql -I/usr/include/mariadb \
             -DUTF8PROC_EXPORTS -I/usr/include/libmongoc-1.0 -I/usr/include/libbson-1.0 \
             $(MONGO2_INC)
 FONTES  := $(VM)/ps_lexer.c $(VM)/ps_ast.c $(VM)/ps_parser.c \
-           $(VM)/ps_compiler.c $(VM)/ps_pilha.c $(LIBS)/libhash.c $(LIBS)/libregex.c $(LIBS)/libmail.c $(LIBS)/libhttp.c $(LIBS)/libqr.c $(LIBS)/libdb.c $(LIBS)/libmongo.c $(LIBS)/libjinker.c $(VM)/ps_pkg.c $(VM)/ps_debug.c $(VM)/ps_retornos.c $(VM)/ps_so.c $(LIBS)/tbunicode.c $(HELPERS)/ps_helper.c $(VM)/jinga_vm.c $(VM)/main.c
+           $(VM)/ps_compiler.c $(VM)/ps_pilha.c $(LIBS)/libhash.c $(LIBS)/libregex.c $(LIBS)/libmail.c $(LIBS)/libhttp.c $(LIBS)/libqr.c $(LIBS)/libdb.c $(LIBS)/libmongo.c $(LIBS)/libjinker.c $(VM)/ps_pkg.c $(VM)/ps_debug.c $(VM)/ps_retornos.c $(VM)/ps_so.c $(LIBS)/tbunicode.c $(HELPERS)/ps_helper.c $(VM)/jinga_vm.c $(VM)/vm_debug.c $(VM)/main.c
 
 # A sqlite entra ESTÁTICA (libsqlite3.a): o binário continua rodando em
 # máquina que não tem libsqlite3.so. Ela é domínio público, sem custo de

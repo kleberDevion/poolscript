@@ -18,6 +18,21 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <sqlite3.h>
+
+/* Fase 2: o header agora descreve TIPOS que carregam handles de fora (o
+ * Proto aponta PSUpval/PSVarDbg/PSMembroDecl; os objetos, PSRegex, mpz_t,
+ * sqlite3 e os clientes de mail/banco/jinker). Quem inclui o header primeiro
+ * — o vm_debug.c — não tem como saber o que o núcleo trazia antes; então os
+ * cabeçalhos vêm com o tipo que depende deles. */
+#include "ps_so.h"
+#include "ps_compiler.h"
+#include "h_mail.h"
+#include "h_db.h"
+#include "h_mongo.h"
+#include "helpers/ps_helper.h"
+#include "h_regex.h"
+#include "ps_gmp_min.h"
 
 #include "ps_caminho.h"
 
@@ -247,8 +262,13 @@ typedef struct {
 #endif
 } PSProcesso;
 /* Confere, sem esperar, se o filho acabou (definida junto do `wait()`, mais
- * abaixo): o `returncode` e o `str()` do objeto leem por ela. */
+ * abaixo): o `returncode` e o `str()` do objeto leem por ela.
+ * PS_VM_CORPO: só o dono (jinga_vm.c) declara/define. O vm_debug.c inclui
+ * este header só pelos tipos, e um `static` que ele nunca define vira
+ * `-Wunused-function`. */
+#if defined(PS_VM_CORPO)
 static void proc_confere(PSProcesso *p);
+#endif
 /* `regex.compile(padrao)`: o padrao COMPILADO uma vez e reusado — o mesmo
  * PSRegex que as funcoes do modulo compilam e jogam fora a cada chamada. */
 typedef struct {
@@ -544,7 +564,9 @@ enum { EPW_HTTP = 1, EPW_LHTTP, EPW_FIBWAIT,
        /* a I/O que o PROGRAMA PRINCIPAL mandou pro pool terminou (ver
         * `sched_roda`): ele esperava por ela dirigindo as tarefas */
        EPW_PRINCIPAL };
+#if defined(PS_VM_CORPO)
 static int g_jk_epfd = -1;
+#endif
 typedef struct { int tipo; struct Fiber *f; } EpFibW;   /* fibra esperando um fd (offload) */
 
 /* ENTERRO ADIADO do que o epoll aponta.
@@ -561,6 +583,7 @@ typedef struct { int tipo; struct Fiber *f; } EpFibW;   /* fibra esperando um fd
  * Então quem morre é MARCADO (`tipo = EPW_MORTO`, e o laço pula) e só é
  * liberado no fim da volta, quando nenhum evento daquele lote pode mais
  * alcançá-lo. Vale pro `HttpConn`, que é `data.ptr` e era liberado na hora. */
+#if defined(PS_VM_CORPO)
 static void **g_ep_mortos = NULL;
 static int    g_n_ep_mortos = 0, g_cap_ep_mortos = 0;
 
@@ -585,6 +608,7 @@ static void ep_enterra(void)
     for (int i = 0; i < g_n_ep_mortos; i++) free(g_ep_mortos[i]);
     g_n_ep_mortos = 0;
 }
+#endif /* PS_VM_CORPO */
 
 /* PoolIp — rate limit por IP (janela 60 s) e ban em dias */
 typedef struct { char ip[64]; double *ts; int n, cap; } JkIpHit;
@@ -787,6 +811,7 @@ enum {
  * `tipo_eh_excecao` separa os dois mundos onde importa (`is`, `raise`,
  * chamada). Nunca colide com `TIPOS[]`, que tem uma dúzia de entradas. */
 #define TIPO_EXC_BASE 1000
+#if defined(PS_VM_CORPO)
 static int tipo_eh_excecao(int64_t t);
 
 /* O nome de um tipo pelo código, e o teste de pertinência. A tabela que
@@ -796,6 +821,7 @@ static int tipo_eh_excecao(int64_t t);
 static const char *tipo_nome(int64_t t);
 static int valor_eh_tipo(const Value *v, int64_t tipo);
 static int model_campo_aceita(int32_t tipo, const Value *v);
+#endif /* PS_VM_CORPO */
 #define MK_OBJ(x)    ((Value){ .t = V_OBJ,    .as.obj = (Obj*)(x) })
 
 #define EH_STRING(v) ((v).t == V_OBJ && (v).as.obj->type == OBJ_STRING)
@@ -1080,6 +1106,9 @@ typedef struct {
 #if defined(__x86_64__) && !defined(PS_SO_WINDOWS)
 typedef void *PS_CTX;
 extern void ps_fctx_swap(PS_CTX *from, PS_CTX *to);
+/* o asm num TU SÓ: em dois, o link vê ps_fctx_swap definido duas vezes. O
+ * vm_debug.c só precisa do tipo e do protótipo (acima). */
+#if defined(PS_VM_CORPO)
 __asm__(
 ".text\n"
 ".globl " PS_FCTX_NOME "\n"
@@ -1094,6 +1123,7 @@ PS_FCTX_NOME ":\n"
 "    ret\n"
 PS_FCTX_TAM
 );
+#endif /* PS_VM_CORPO */
 static inline void ps_ctx_swap(PS_CTX *from, PS_CTX *to) { ps_fctx_swap(from, to); }
 static inline void ps_ctx_make(PS_CTX *ctx, void *stack, size_t size, void (*entry)(void)) {
     uintptr_t top = ((uintptr_t)stack + size) & ~(uintptr_t)0xFULL;
@@ -1357,5 +1387,39 @@ struct VM_ {
      * `msg_do_pego`) */
     int     pego_fp, pego_sp;
 };
+/* ── Fase 2: o que o depurador (vm/vm_debug.c) usa do núcleo ──────────────
+ *
+ * O depurador é OUTRO TU. `static` não atravessa TU, então só os nomes que
+ * ele chama de fato ganham nome de fronteira (`ps_vm_*`); o corpo continua em
+ * jinga_vm.c. A regra do plano vale aqui: entra o que o depurador chama, e
+ * nada além. Por isso `erro_aridade` ficou como estava, `static`: o
+ * depurador não o chama.
+ *
+ * Os buffers `SBuf`/`TxtBuf` e o leitor de JSON (`JLeitor`) são tipos sem
+ * dependências daqui: as definições vêm para o header e quem os usa (o
+ * depurador) as encontra juntas. Os corpos continuam em jinga_vm.c. */
+typedef struct { char *b; int n; int cap; } SBuf;
+typedef struct { char *b; int n; int cap; } TxtBuf;
+typedef struct { const char *s; int n; int i; } JLeitor;
+static inline int sb_solta(SBuf *s) { free(s->b); return 0; }
+static inline void txt_solta(TxtBuf *t) { free(t->b); }
+#define SBUF_AUTO   __attribute__((cleanup(sb_solta))) SBuf
+#define TXTBUF_AUTO __attribute__((cleanup(txt_solta))) TxtBuf
+int  sb_bytes(SBuf *s, const char *src, int n);
+int  sb_txt(SBuf *b, const char *txt);
+int  json_texto(SBuf *b, const char *s, int len);
+int  json_escreve(VM *vm, SBuf *b, const Value *v, int prof, int compacto);
+int  j_valor(VM *vm, JLeitor *j, Value *out, int prof);
+int  ps_vm_fixa_raiz(VM *vm, Value v);
+const char *ps_vm_nome_do_tipo_valor(Value v);
+int  ps_vm_valor_para_texto(TxtBuf *t, const Value *v, int dentro);
+/* De vm_debug.c, chamadas pelo núcleo. */
+void ps_debug_porta(int porta);
+int  ps_dbg_porta_ativa(void);
+int  ps_dbg_conecta(VM *vm, int porta);
+void ps_dbg_fecha(VM *vm);
+void ps_dbg_evento(VM *vm, const char *nome, const char *corpo);
+void ps_dbg_serve(VM *vm, int fp);
+void ps_dbg_passo(VM *vm, Proto *p, int ip, int fp, int sp, int locals_top);
 
 #endif /* PS_JINGA_VM_INTERNO_H */
