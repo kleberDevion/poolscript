@@ -2436,7 +2436,7 @@ function md(valor) { return { contents: { kind: MarkupKind.Markdown, value: valo
 /* Os modificadores COLADOS na cabeça da funct. Não são palavra reservada (o
  * lexer os entrega como IDENT, e `static = 1` continua valendo), então tudo
  * que o editor sabe sobre eles vem daqui — não de `META.keywords`. */
-const MODIFICADORES = ['static', 'nonnull', 'NonNull'];
+const MODIFICADORES = ['static', 'nonnull'];
 
 /* Os literais da linguagem. O lexer os entrega como token próprio (BOOL e
  * NULL), não como palavra reservada, então não estão na `KEYWORDS[]` que o
@@ -2455,7 +2455,7 @@ const LITERAIS = [
 function ehCabecaDeFunct(doc, tok) {
   const toks = tokensDe(doc).filter((t) => t.l0 === tok.l0 && t.c0 >= tok.c0 && t.n > 0);
   const passa = ['public', 'private', 'async', 'str', 'int', 'flo', 'bool',
-                'Null', 'object', 'list', 'dict', 'tup', 'byte', 'float'];
+                'Null', 'Object', 'list', 'dict', 'tup', 'byte', 'float'];
   for (const t of toks) {
     if (t === tok) continue;
     /* `funct`, e as grafias mortas que o lexer ainda reconhece pra acusar */
@@ -2797,8 +2797,8 @@ function hoverDeExcecaoLiteral(doc, tok) {
 }
 
 /* O token é modificador (`static`/`nonnull`) em qualquer forma da declaração:
- * campo (`static int n = 1`, `public static object mapp = …`), método
- * (`static Null funct main`) e a ordem livre da doc (`int static private d`,
+ * campo (`static int n = 1`, `public static Object mapp = …`), método
+ * (`static void funct main`) e a ordem livre da doc (`int static private d`,
  * `private int static c`). O `ehCabecaDeFunct` cobre a cabeça de funct; este
  * cobre o campo e o `static` no MEIO da declaração. */
 function ehModificadorDeCampo(doc, tok) {

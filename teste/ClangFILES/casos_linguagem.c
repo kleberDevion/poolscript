@@ -5175,12 +5175,31 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
 { "variadico: tipo antes da estrela (int *args) recebe a mensagem dedicada do tipo em estrela",
   "funct f(int *args) {\n    return args\n}\n",
   "", "SyntaxError: parametro `*int args` nao aceita tipo: `*args` e sempre tup e `**kwarg` sempre dict — escreva `*args`", 2 },
-{ "variadico: tipo antes da estrela (String *args) recebe a mensagem dedicada do tipo em estrela",
-  "funct f(String *args) {\n    return args\n}\n",
-  "", "SyntaxError: parametro `*String args` nao aceita tipo: `*args` e sempre tup e `**kwarg` sempre dict — escreva `*args`", 2 },
-{ "tipo em estrela: dict **kw",
-  "funct f(dict **kw) {\n    return kw\n}\n",
-  "", "SyntaxError: parametro `**dict kw` nao aceita tipo: `*args` e sempre tup e `**kwarg` sempre dict — escreva `**kw`", 2 },
+{ "variadico: tipo antes da estrela (str *args) recebe a mensagem dedicada do tipo em estrela",
+  /* `String` era apelido de `str` e saiu em 2026-12-09: o caso usa a grafia
+   * que a linguagem tem hoje. */
+  "funct f(str *args) {\n    return args\n}\n",
+  "", "SyntaxError: parametro `*str args` nao aceita tipo: `*args` e sempre tup e `**kwarg` sempre dict — escreva `*args`", 2 },
+{ "tipo em estrela: tup **kw (o dict que o `**` garante)",
+  "funct f(tup **kw) {\n    return kw\n}\n",
+  "", "SyntaxError: parametro `**tup kw` nao aceita tipo: `*args` e sempre tup e `**kwarg` sempre dict — escreva `**kw`", 2 },
+/* O tipo que a estrela JA garante e aceito: `*args` e tup e `**kwarg` e dict,
+ * entao a forma escrita por extenso nao pede nada que o motor nao faca —
+ * recusar seria recusar `tup x = ...` por "ja ser tup". A arvore guarda o
+ * tipo, entao quem consome (compilador, `--metadata`, editor) ve o MESMO com
+ * ou sem o declarado. */
+{ "variadico: *tup args vale igual a *args",
+  "funct f(*tup args) {\n    return args\n}\npost(f(1, 2), f())\n",
+  "(1, 2) ()", NULL, 0 },
+{ "variadico: **dict kwarg vale igual a **kwarg",
+  "funct f(**dict kwarg) {\n    return kwarg\n}\npost(f(x=1), f())\n",
+  "{'x': 1} {}", NULL, 0 },
+{ "variadico: tipo garantido junto com os comuns, na mesma funct",
+  "funct f(int a, *tup resto, **dict kw) {\n    post(a, resto, kw)\n}\nf(1, 2, 3, x=4)\n",
+  "1 (2, 3) {'x': 4}", NULL, 0 },
+{ "variadico: `Object` na estrela continua recusado (nao e o tup nem o dict)",
+  "funct f(*Object a) {\n    return a\n}\n",
+  "", "SyntaxError: parametro `*Object a` nao aceita tipo: `*args` e sempre tup e `**kwarg` sempre dict — escreva `*a`", 2 },
 { "tipo em estrela: lambda funct(int *a)",
   "f = funct(int *a) {\n    return a\n}\n",
   "", "SyntaxError: parametro `*int a` nao aceita tipo: `*args` e sempre tup e `**kwarg` sempre dict — escreva `*a`", 2 },

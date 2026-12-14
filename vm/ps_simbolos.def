@@ -96,10 +96,12 @@ PS_SIMBOLO(JSON,        "json",     PS_CAT_KW, PS_F_ABRE_EXPR | PS_F_TIPO_TO)
 /* `dict` e o tipo; `tup` nomeia a tupla */
 PS_SIMBOLO(DICT,        "dict",     PS_CAT_KW, PS_F_ABRE_EXPR | PS_F_TIPO_TO)
 PS_SIMBOLO(TUP,         "tup",      PS_CAT_KW, PS_F_ABRE_EXPR | PS_F_TIPO_TO)
-/* `Object`/`object`: o tipo de qualquer objeto que nao e str/list/dict/
- * tup/bytes — instancia de classe, servidor, conexao, arquivo. */
+/* `Object` é o tipo de qualquer objeto que não é str/list/dict/tup/bytes —
+ * instância de classe, servidor, conexão, arquivo. Uma grafia só: o apelido
+ * `object` saiu em 2026-12-09 (notas/A-FAZER-TIPOS) e NÃO é keyword — como
+ * palavra comum, o erro que a pessoa recebe é o da tabela de tipos
+ * ("tipo object não existe"), que é o que ela precisa ler. */
 PS_SIMBOLO(OBJECT_CAPS, "Object",   PS_CAT_KW, 0)
-PS_SIMBOLO(OBJECT,      "object",   PS_CAT_KW, 0)
 
 /* ── literais de uma grafia so ──────────────────────────────────────────── */
 /* `true`, `false`, `null`, `None` e `none` sao nomes comuns (sem definicao, o
