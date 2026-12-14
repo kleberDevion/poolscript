@@ -216,8 +216,10 @@ funct f(*int args) { }
 SyntaxError: parametro `*int args` nao aceita tipo: `*args` e sempre tup e `**kwarg` sempre dict — escreva `*args`
 ```
 
-O tipo escrito **antes** da estrela (`int *args`, `String *args`, `dict **kw`)
-recebe a mesma frase.
+O tipo escrito **antes** da estrela (`int *args`, `str *args`, `dict **kw`)
+recebe a mesma frase. O tipo que a estrela **já garante** é aceito —
+`*tup args` e `**dict kwarg` valem igual a `*args` e `**kwarg`, porque `*args`
+é uma tupla e `**kwarg` um dict: escrever é a forma explícita da mesma coisa.
 
 Um nomeado que **casa** com um parâmetro fixo fica nele; só o que não casa
 cai no `kwarg`:

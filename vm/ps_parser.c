@@ -1055,9 +1055,21 @@ static PSNode *bloco_entrada(P *p);
 /* `*int args` e `int *args`: a estrela já decide o tipo — tup no `*`, dict no
  * `**` —, então um tipo ali não teria o que checar. As duas ordens recebem a
  * MESMA frase: com o tipo antes da estrela, a de `int` dizia que ele é palavra
- * reservada e a de `String` dizia "faltou ')'", e nenhuma apontava o conserto. */
+ * reservada e a de `String` dizia "faltou ')'", e nenhuma apontava o conserto.
+ *
+ * A EXCEÇÃO é o tipo que a estrela já garante (`*tup args`, `**dict kwargs`):
+ * ali o tipo não pede nada que o motor não faça, é a forma explícita da mesma
+ * coisa — recusar seria recusar `tup x = ...` por "já ser tup". Quem decide é
+ * a TABELA (`TIPO_TUP`/`TIPO_DICT`, os mesmos que a VM usa ao montar a tup e o
+ * dict), não o texto escrito. Devolve -1 recusando, 0 aceitando. */
 static int recusa_tipo_em_estrela(P *p, PSToken *tt, int estrela, const char *nome)
 {
+    const char *canon = canonico_de_apelido(tt);
+    int cod = ps_tipo_codigo(canon ? canon : tt->texto);
+    int garantido = estrela == 1 ? (cod == PS_TIPO_TUP)
+                   : estrela == 2 ? (cod == PS_TIPO_DICT)
+                   : 0;
+    if (garantido) return 0;
     const char *nm = nome ? nome : "args";
     perro_f(p, tt, "parametro `%s%s %s` nao aceita tipo: `*args` e sempre tup "
                    "e `**kwarg` sempre dict — escreva `%s%s`",
@@ -1079,20 +1091,37 @@ static int parse_parametros(P *p, PSNode *n, int lambda, PSToken *abre)
          * O tipo é o token que vem colado ANTES de um nome — a mesma forma
          * do campo de Entity e do retorno da funct. Sem nome depois, o
          * token é o próprio nome do parâmetro (`funct f(corpo)`). */
-        const char *ptipo = NULL;
         PSToken *tt = atual(p);
+        const char *ptipo = NULL;
+        int tem_tipo = 0;
         if (recusa_tipo_de_valor(p, "o parametro")) return -1;
         if (!estrela && eh_tipo_de_retorno(tt)) {
             PSToken *op = espia(p, 1), *nx = espia(p, 2);
             if (op->type == T_OP && (op->sym == PS_SYM_STAR || op->sym == PS_SYM_STARSTAR)
-                    && (nx->type == T_IDENT || nx->type == T_IDENT_UPPER))
-                return recusa_tipo_em_estrela(p, tt, op->sym == PS_SYM_STARSTAR ? 2 : 1, nx->texto);
+                    && (nx->type == T_IDENT || nx->type == T_IDENT_UPPER)) {
+                /* Tipo ANTES da estrela (`dict **kw`). Aceito quando é o tipo
+                 * que a estrela garante: consome o tipo e a estrela e segue
+                 * para o NOME — recusar ou sair aqui perdia o parâmetro. */
+                int est = op->sym == PS_SYM_STARSTAR ? 2 : 1;
+                if (recusa_tipo_em_estrela(p, tt, est, nx->texto) != 0) return -1;
+                ptipo = tipo_retorno_dup(p, tt);
+                tem_tipo = 1;
+                p->pos += 2;                   /* tipo ** */
+                estrela = est;
+            }
         }
         if (eh_tipo_de_retorno(tt) && eh_nome_de_declaracao(p, 1, 1)) {
-            if (estrela) return recusa_tipo_em_estrela(p, tt, estrela, espia(p, 1)->texto);
+            /* O tipo que a estrela já garante é LIDO e vai na árvore: a forma
+             * explícita (`*tup args`) vale igual à implícita. */
+            if (estrela && recusa_tipo_em_estrela(p, tt, estrela, espia(p, 1)->texto) != 0) return -1;
             ptipo = tipo_retorno_dup(p, tt);
+            tem_tipo = 1;
             p->pos++;
         }
+        /* A ÁRVORE guarda o tipo IMPLÍCITO do variádico (`tup` / `dict`): quem
+         * consome (o compilador, o `--metadata`, o editor) vê o MESMO tipo com
+         * ou sem o declarado — que é o ponto da forma explícita ser aceita. */
+        if (estrela && !tem_tipo) ptipo = estrela == 2 ? "dict" : "tup";
         PSToken *nt = atual(p);
         const char *pn;
         if (!lambda && nt->sym == PS_SYM_SELF) {
