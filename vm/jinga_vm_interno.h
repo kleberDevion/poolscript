@@ -1406,6 +1406,8 @@ static inline void txt_solta(TxtBuf *t) { free(t->b); }
 #define SBUF_AUTO   __attribute__((cleanup(sb_solta))) SBuf
 #define TXTBUF_AUTO __attribute__((cleanup(txt_solta))) TxtBuf
 int  sb_bytes(SBuf *s, const char *src, int n);
+/* Fase 3b: o MIME do mail só tinha `sb_txt` porque morava neste TU; agora é
+ * o depurador (vm/vm_debug.c) quem o usa, então ele atravessa. */
 int  sb_txt(SBuf *b, const char *txt);
 int  json_texto(SBuf *b, const char *s, int len);
 int  json_escreve(VM *vm, SBuf *b, const Value *v, int prof, int compacto);
@@ -1413,6 +1415,33 @@ int  j_valor(VM *vm, JLeitor *j, Value *out, int prof);
 int  ps_vm_fixa_raiz(VM *vm, Value v);
 const char *ps_vm_nome_do_tipo_valor(Value v);
 int  ps_vm_valor_para_texto(TxtBuf *t, const Value *v, int dentro);
+
+/* ── Fase 3b: o que os drivers (vm/drv_mail.c) usam do núcleo ─────────────
+ *
+ * Mesma regra da Fase 2: entra o que o driver CHAMA, e nada além. Estes
+ * dois eram `static` no TU único e ganharam o nome da fronteira (`ps_vm_*`)
+ * porque agora atravessam. O corpo continua em jinga_vm.c — é MOVIMENTO.
+ * Os buffers SBUF_AUTO/TXTBUF_AUTO são do bloco acima. */
+/* A frase de "isso é texto, não caminho" (quebra de linha / byte nulo no nome):
+ * o attach() do mail usa. 0 = não se aplica. */
+int       ps_vm_frase_caminho_texto(char *buf, size_t cap, const char *oque, const char *cam);
+/* O `fib_offload` do núcleo: a I/O de rede/bloqueante cede a fibra. Era
+ * `static` e cada bloco (processo, sockets, mail, http, db, mongo) repetia
+ * o protótipo; agora o nome é um só. */
+void      ps_vm_fib_offload(VM *vm, void (*fn)(void *), void *arg);
+/* Os construtores de objeto e a escrita em dict/lista que o driver usa. Todos
+ * eram `static` no TU único; o corpo continua em jinga_vm.c. */
+PSString *ps_vm_nova_string(VM *vm, const char *chars, int len);
+PSDict   *ps_vm_novo_dict(VM *vm, int cap);
+PSList   *ps_vm_lista_com_cap(VM *vm, int cap, ObjType tipo);
+int       ps_vm_cresce_lista(VM *vm, PSList *l);
+int       ps_vm_dict_set(VM *vm, PSDict *d, const Value *chave, const Value *valor);
+int       ps_vm_truthy(const Value *v);
+char     *ps_vm_repr_str_dup(const char *s, int len);
+/* os mesmos do mail, agora usados pelo mongo: */
+int       ps_vm_dict_del(PSDict *d, const Value *chave, Value *out);
+/* o parser do JSON, nomeado para o driver do mongo (`mongo://`): */
+int       ps_vm_json_parse_texto(VM *vm, Value *args, int n, Value *out);
 
 /* ── Fase 3a: o driver do qrcode (vm/drv_qr.c) ───────────────────────────
  *
@@ -1463,6 +1492,27 @@ PSPoolFile *ps_vm_novo_poolfile(VM *vm, const char *caminho);
 #define PS_VM_INTEIRO_OU_ERRO(vm, v, dest) do { \
     if (!ps_vm_arg_inteiro((v), &(dest))) return ps_vm_erro_nao_inteiro((vm), (v)); \
 } while (0)
+
+/** De vm/drv_mail.c (Fase 3b do PLANO-VM-MODULAR.md), chamados pelo núcleo:
+ *  - as tabelas de métodos, que `TABELAS[]`/`TAM_TABELA[]` casam por índice;
+ *  - a tabela de membros do módulo `mail`, que o GET_MEMBER consulta;
+ *  - os finalizers que a `GC_INFO[]` aponta (o corpo saiu do TU do núcleo). */
+extern const MetodoNat METODOS_MAILSRV[4], METODOS_MAILMSG[6], METODOS_MAILRD[6];
+extern const MembroMod MOD_MAIL[3];
+void ps_mail_fin_srv(VM *vm, Obj *o);
+void ps_mail_fin_rd(VM *vm, Obj *o);
+void ps_mail_fin_msg(VM *vm, Obj *o);
+
+/** De vm/drv_mongo.c (Fase 3c do PLANO-VM-MODULAR.md), chamados pelo núcleo:
+ *  - as tabelas de métodos, que `TABELAS[]`/`TAM_TABELA[]` casam por índice;
+ *  - o `db.connect` com `mongo://` (o reconhecimento fica no núcleo, a conexão
+ *    é do driver);
+ *  - os finalizers que a `GC_INFO[]` aponta. */
+extern const MetodoNat METODOS_MONGOCONN[2], METODOS_MONGOCOL[7];
+int  ps_mongo_connect(VM *vm, const char *host, int porta, const char *user,
+                      const char *senha, const char *db, const char *url, Value *out);
+void ps_mongo_fin_conn(VM *vm, Obj *o);
+void ps_mongo_fin_col(VM *vm, Obj *o);
 
 /* De vm_debug.c, chamadas pelo núcleo. */
 void ps_debug_porta(int porta);

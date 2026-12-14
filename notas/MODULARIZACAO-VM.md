@@ -27,10 +27,12 @@ roda o `make check-asan` e, quando existe, o programa do depurador.
 | 1 | Os tipos do núcleo (VM, Value, structs dos objetos, macros da fronteira, SBuf/JSON) | `vm/jinga_vm_interno.h` | `7310cbf` |
 | 2 | O depurador inteiro (o bloco `dbg_*`, o Debug Adapter Protocol) | `vm/vm_debug.c` | `493ef9a` |
 | 0 | O script do gate | `scripts/verifica_extracao.sh` | `86b4eaa` |
-| 3a | O driver do módulo `qrcode` (QRFile, QRImage, o builder QRCode, `MOD_QRCODE`) | `vm/drv_qr.c` | (este commit) |
+| 3a | O driver do módulo `qrcode` (QRFile, QRImage, o builder QRCode, `MOD_QRCODE`) | `vm/drv_qr.c` | `(ver git log)` |
+| 3b | O driver do módulo `mail`: MailServer, MailMessage (MIME), MailReader (SMTP/IMAP), construtores, `MOD_MAIL` e finalizers | `vm/drv_mail.c` | (ver git log) |
+| 3c | O driver do MongoDB: `MongoConnection`/`MongoCollection`, find/insert/update/remove/count, offload em fibra, `ps_mongo_connect` e finalizers | `vm/drv_mongo.c` | (este commit) |
 
-Próximas, na ordem do plano (D3): 3b mail, 3c mongo, 3d db, 3e http, 4
-jinker, 5 exceções, 6 async, 7 JIT-bridge, 8 núcleo final.
+Próximas, na ordem do plano (D3): 3d db, 3e http, 4 jinker, 5 exceções,
+6 async, 7 JIT-bridge, 8 núcleo final.
 
 ## O que a Fase 3a leva e o que deixa
 
@@ -50,6 +52,57 @@ jinker, 5 exceções, 6 async, 7 JIT-bridge, 8 núcleo final.
 `drv_qr.c` não implementa portão dedicado próprio: a cobertura dele é a dos
 casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
 `casos_robustez.c` e `casos_linguagem.c` citam `qrcode`) mais o gate padrão.
+
+## O que a Fase 3b leva e o que deixa
+- Vai para `drv_mail.c`: os dois blocos do módulo (`── módulo mail`, com o
+  MIME e os métodos de `MailMessage`) e o de `── MailServer`/`── MailReader`
+  (SMTP e IMAP offloadados em fibra), os construtores, as tabelas
+  `METODOS_MAILSRV`/`METODOS_MAILMSG`/`METODOS_MAILRD` e `MOD_MAIL`, e os
+  finalizers `fin_mailsrv`/`fin_mailmsg`/`fin_mailrd`.
+- Continua em `jinga_vm.c`: só o que TODO driver deixa — as entradas de
+  `TABELAS[]`/`TAM_TABELA[]` (que agora apontam por `extern` para as tabelas
+  do driver), a entrada `mail` na tabela de módulos e as linhas de `GC_INFO[]`
+  (que apontam para os finalizers do driver). O código do `mail` não fica
+  mais um byte no núcleo.
+- O driver usa do núcleo, pela fronteira nova: `ps_vm_nova_string`,
+  `ps_vm_novo_dict`, `ps_vm_dict_set`, `ps_vm_lista_com_cap`,
+  `ps_vm_cresce_lista`, `ps_vm_truthy`, `ps_vm_repr_str_dup`,
+  `ps_vm_frase_caminho_texto` e `ps_vm_fib_offload`
+  (o último é uma camada fina de uma linha sobre o `fib_offload` `static`,
+  que continua com o nome antigo dentro do núcleo — o driver é o único que
+  precisava dele de fora; `nova_string`/`novo_dict`/`dict_set`/`cresce_lista`/
+  `lista_com_cap`/`val_truthy`/`repr_str_dup` ganharam o nome `ps_vm_*` no
+  próprio corpo. Se outro bloco lá na frente precisar deles, já estão na
+  fronteira).
+- `sb_txt` (constrói texto no `SBuf`) saiu do núcleo, mas o corpo ficou no
+  driver: o núcleo já não o usa; quem usa o `sb_bytes` por dentro é o próprio
+  `drv_mail.c`.
+- Portão específico (`mail_local.pr`, no `e2e_roda.pr`): passou. A suíte
+  inteira passou nos dois modos (10.429/10.429 com JIT=1 e JIT=0) e o
+  `make check-asan` está verde.
+
+## O que a Fase 3c leva e o que deixa
+
+- Vai para `drv_mongo.c`: o bloco `── psodbc: MongoDB` inteiro —
+  `novo_mongoconn`, a ponte JSON (`mongo_json_de_valor`, `mongo_json_para_lista`),
+  o offload em fibra (`MgFindOff` e companhia), `mongo_inteiro_opcional`,
+  `mongo_faz_find` e os `met_mcol_*`/`met_mconn_*`, `mongo_connect`,
+  as tabelas `METODOS_MONGOCONN`/`METODOS_MONGOCOL` e os finalizers
+  `fin_mongoconn`/`fin_mongocol` (agora `ps_mongo_fin_*`).
+- Continua em `jinga_vm.c`: a linha do `mod_db_connect` que reconhece
+  `mongo://` (chama `ps_mongo_connect` de lá), as entradas de
+  `TABELAS[]`/`TAM_TABELA[]` e as linhas de `GC_INFO[]`. O código do mongo não
+  fica mais no núcleo.
+- Fronteira nova: `ps_mongo_connect`, `ps_mongo_fin_conn`,
+  `ps_mongo_fin_col`, `METODOS_MONGOCONN[2]`, `METODOS_MONGOCOL[7]` e, entre
+  as funções do núcleo, `ps_vm_dict_del` e `ps_vm_json_parse_texto`
+  (o `mod_json_parse` do módulo `json` ganhou o nome da fronteira: o driver o
+  chama para ler o JSON que vem do servidor).
+- Portão específico: `mongo_roda.pr` EXIGE um `mongod` em 127.0.0.1:27017, que
+  não existe nesta máquina — o caso PULA (o mesmo caminho de antes da extração).
+  No lugar dele rodei o caminho sem servidor: `psodbc.connect(driver="mongo",
+  port=27099)` falha na conexão, e `c.collection("x").find()` num handle que
+  não abriu devolve `DatabaseError` — igual nos dois modos (JIT=1 e JIT=0).
 
 ## A ordem dos dois arrays casados
 
