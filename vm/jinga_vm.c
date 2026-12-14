@@ -209,7 +209,7 @@ static inline uint32_t str_hash(PSString *s)
     return s->hash;
 }
 
-static PSString *nova_string(VM *vm, const char *chars, int len)
+PSString *ps_vm_nova_string(VM *vm, const char *chars, int len)
 {
     PSString *s = malloc(sizeof(PSString) + (size_t)len + 1);
     if (!s) return NULL;
@@ -340,7 +340,7 @@ static PSList *nova_seq(VM *vm, int cap, ObjType tipo)
     return l;
 }
 
-static PSDict *novo_dict(VM *vm, int cap)
+PSDict *ps_vm_novo_dict(VM *vm, int cap)
 {
     PSDict *d = calloc(1, sizeof(PSDict));
     if (!d) return NULL;
@@ -498,7 +498,7 @@ static int chave_hashavel(VM *vm, const Value *k)
     return 0;
 }
 
-static int dict_set(VM *vm, PSDict *d, const Value *chave, const Value *valor)
+int ps_vm_dict_set(VM *vm, PSDict *d, const Value *chave, const Value *valor)
 {
     if (chave_hashavel(vm, chave) != 0) return -1;
     if (d->usados + 1 > d->cap * 3 / 4 || d->icap == 0) {
@@ -539,7 +539,7 @@ static void dict_limpa(PSDict *d)
 /* Remove a chave. Deixa lápide no índice e buraco no denso: a ordem de
  * inserção das outras não pode mudar, e a cadeia de sondagem de quem entrou
  * depois não pode ser cortada. */
-static int dict_del(PSDict *d, const Value *chave, Value *out)
+int ps_vm_dict_del(PSDict *d, const Value *chave, Value *out)
 {
     if (d->icap == 0) return -1;
     int slot = acha_slot(d, chave);
@@ -914,14 +914,17 @@ static void fin_regex(VM *vm, Obj *o) {
 /* Finalizers de lib/servidor (lote 2): DEFINIDOS mais abaixo, junto do
  * libera_obj, porque usam tipos/funções de lib que só existem lá. Aqui só o
  * forward-declare pra a GC_INFO poder referenciá-los. Cada um faz o
- * `vm->alocado -=` (a entrada põe tam=0) + libera os buffers. */
+ * `vm->alocado -=` (a entrada põe tam=0) + libera os buffers.
+ *
+ * Os três do MAIL (MailServer/MailMessage/MailReader) saíram daqui na Fase 3b
+ * do PLANO-VM-MODULAR: o corpo mora em vm/drv_mail.c e a declaração vem do
+ * jinga_vm_interno.h — mesma tabela, mesmo ponto (não são `static`, então não
+ * precisam de forward-declare neste TU). */
 static void fin_arquivo(VM *, Obj *);   static void fin_sqlcur(VM *, Obj *);
-static void fin_sqlconn(VM *, Obj *);   static void fin_mailsrv(VM *, Obj *);
-static void fin_mailrd(VM *, Obj *);    static void fin_response(VM *, Obj *);
+static void fin_sqlconn(VM *, Obj *);   static void fin_response(VM *, Obj *);
 static void fin_qrfile(VM *, Obj *);
 static void fin_dbconn(VM *, Obj *);    static void fin_dbcur(VM *, Obj *);
-static void fin_mongoconn(VM *, Obj *); static void fin_mongocol(VM *, Obj *);
-static void fin_mailmsg(VM *, Obj *);   static void fin_jinker(VM *, Obj *);
+static void fin_jinker(VM *, Obj *);
 static void fin_jcors(VM *, Obj *);     static void fin_jreg(VM *, Obj *);
 static void fin_jresp(VM *, Obj *);     static void fin_jreq(VM *, Obj *);
 static void fin_jproxy(VM *, Obj *);    static void fin_jupload(VM *, Obj *);
@@ -954,15 +957,15 @@ static const GcInfo GC_INFO[OBJ__COUNT] = {
     [OBJ_BYTES]      = { GC_LEAF, 0, NULL, 0, fin_str },
     [OBJ_SQLCONN]    = { GC_LEAF, 0, NULL, 0, fin_sqlconn },
     [OBJ_SQLCUR]     = { GC_ONE,  offsetof(PSSqlCur, conn), NULL, 0, fin_sqlcur },
-    [OBJ_MAILSRV]    = { GC_LEAF, 0, NULL, 0, fin_mailsrv },
-    [OBJ_MAILMSG]    = { GC_LEAF, 0, NULL, 0, fin_mailmsg },
-    [OBJ_MAILRD]     = { GC_LEAF, 0, NULL, 0, fin_mailrd },
+    [OBJ_MAILSRV]    = { GC_LEAF, 0, NULL, 0, ps_mail_fin_srv },
+    [OBJ_MAILMSG]    = { GC_LEAF, 0, NULL, 0, ps_mail_fin_msg },
+    [OBJ_MAILRD]     = { GC_LEAF, 0, NULL, 0, ps_mail_fin_rd },
     [OBJ_RESPONSE]   = { GC_FN,   0, gct_response, 0, fin_response },
     [OBJ_QRFILE]     = { GC_ONE,  offsetof(PSQRFile, conteudo), NULL, 0, fin_qrfile },
     [OBJ_DBCONN]     = { GC_LEAF, 0, NULL, 0, fin_dbconn },
     [OBJ_DBCUR]      = { GC_ONE,  offsetof(PSDbCursor, conexao), NULL, 0, fin_dbcur },
-    [OBJ_MONGOCONN]  = { GC_LEAF, 0, NULL, 0, fin_mongoconn },
-    [OBJ_MONGOCOL]   = { GC_ONE,  offsetof(PSMongoCol, conexao), NULL, 0, fin_mongocol },
+    [OBJ_MONGOCONN]  = { GC_LEAF, 0, NULL, 0, ps_mongo_fin_conn },
+    [OBJ_MONGOCOL]   = { GC_ONE,  offsetof(PSMongoCol, conexao), NULL, 0, ps_mongo_fin_col },
     [OBJ_POOLFILE]   = { GC_ONE,  offsetof(PSPoolFile, conteudo), NULL, sizeof(PSPoolFile), fin_poolfile },
     [OBJ_JINKER]     = { GC_FN,   0, gct_jinker, 0, fin_jinker },
     [OBJ_JCORS]      = { GC_LEAF, 0, NULL, 0, fin_jcors },
@@ -1032,17 +1035,6 @@ static void fin_sqlconn(VM *vm, Obj *o) {
     if (!cn->fechado && cn->db) sqlite3_close_v2(cn->db);   /* v2 tolera stmt vivo */
     vm->alocado -= sizeof(PSSqlConn);
 }
-static void fin_mailsrv(VM *vm, Obj *o) {
-    PSMailSrv *m = (PSMailSrv *)o;
-    if (m->conn) ps_mail_solta(m->conn);   /* socket órfão: só fecha */
-    free(m->user);
-    vm->alocado -= sizeof(PSMailSrv);
-}
-static void fin_mailrd(VM *vm, Obj *o) {
-    PSMailMsg_reader *m = (PSMailMsg_reader *)o;
-    if (m->conn) ps_mail_solta(m->conn);
-    vm->alocado -= sizeof(PSMailMsg_reader);
-}
 static void fin_response(VM *vm, Obj *o) {
     PSResponse *r = (PSResponse *)o;
     /* o arquivo do corpo é do motor quando ele mesmo o criou: some junto com a
@@ -1070,23 +1062,6 @@ static void fin_dbconn(VM *vm, Obj *o) {
 static void fin_dbcur(VM *vm, Obj *o) {
     ps_db_res_libera(&((PSDbCursor *)o)->res);
     vm->alocado -= sizeof(PSDbCursor);
-}
-static void fin_mongoconn(VM *vm, Obj *o) {
-    PSMongoConn *cn = (PSMongoConn *)o;
-    if (!cn->fechado && cn->m) ps_mongo_fecha(cn->m);
-    vm->alocado -= sizeof(PSMongoConn);
-}
-static void fin_mongocol(VM *vm, Obj *o) {
-    free(((PSMongoCol *)o)->nome);
-    vm->alocado -= sizeof(PSMongoCol);
-}
-static void fin_mailmsg(VM *vm, Obj *o) {
-    PSMailMsg *m = (PSMailMsg *)o;
-    for (int k = 0; k < m->ncabs; k++) { free(m->cabs[k].nome); free(m->cabs[k].valor); }
-    free(m->cabs);
-    for (int k = 0; k < m->npartes; k++) { free(m->partes[k].ct); free(m->partes[k].dados); }
-    free(m->partes);
-    vm->alocado -= sizeof(PSMailMsg);
 }
 static void fin_jinker(VM *vm, Obj *o) {
     PSJinker *j = (PSJinker *)o;
@@ -1527,7 +1502,7 @@ static int py_para_value(VM *vm, PyObject *o, Value *out)
         Py_ssize_t n = 0;
         const char *utf8 = PyUnicode_AsUTF8AndSize(o, &n);
         if (!utf8) return -1;
-        PSString *s = nova_string(vm, utf8, (int)n);
+        PSString *s = ps_vm_nova_string(vm, utf8, (int)n);
         if (!s) return -1;
         *out = MK_OBJ(s);
         return 0;
@@ -1589,7 +1564,7 @@ static PyObject *value_para_py(const Value *v)
 }
 #endif /* PS_MODULO_PYTHON */
 
-static int val_truthy(const Value *v)
+int ps_vm_truthy(const Value *v)
 {
     switch (v->t) {
         case V_NULL:   return 0;
@@ -2215,7 +2190,7 @@ static int ps_em_ciclo(const void *o)
 }
 
 
-static char *repr_str_dup(const char *s, int len);
+char *ps_vm_repr_str_dup(const char *s, int len);
 
 /* Descrição de UMA LINHA dos objetos "opacos" (os que não têm conteúdo
  * navegável: arquivo, conexão, servidor, socket, registrar...).
@@ -2242,7 +2217,7 @@ static int descreve_obj(const Value *v, char *buf, size_t cap)
             /* o repr do `re` do Python: `re.compile('a+')`, com o texto do
              * padrão cortado em 200 caracteres (o `%.200R` do CPython) */
             PSRegexObj *rx = (PSRegexObj *)o;
-            char *r = repr_str_dup(rx->pat ? rx->pat : "", rx->npat);
+            char *r = ps_vm_repr_str_dup(rx->pat ? rx->pat : "", rx->npat);
             if (!r) { snprintf(buf, cap, "<Pattern>"); return 1; }
             int corte = 0, nchars = 0;
             while (r[corte] && nchars < 200) {
@@ -2398,7 +2373,7 @@ static int fut_resolve(VM *vm, PSFuturo *fu);   /* async: resolve o future (def.
  * Antes todo UTF-8 passava cru: o espaço sem quebra e o U+3000 pareciam
  * espaço comum, e o U+0085 nem aparecia (`['']`, com um caractere dentro).
  * Devolve buffer malloc'd (NUL-terminado) ou NULL sem memória. */
-static char *repr_str_dup(const char *s, int len)
+char *ps_vm_repr_str_dup(const char *s, int len)
 {
     int tem_simples = 0, tem_duplas = 0;
     for (int i = 0; i < len; i++) {
@@ -2523,7 +2498,7 @@ static void escreve_valor(const Value *v, int dentro)
             if (v->as.obj->type == OBJ_STRING) {
                 PSString *s = (PSString *)v->as.obj;
                 if (dentro) {
-                    char *r = repr_str_dup(s->chars, s->len);
+                    char *r = ps_vm_repr_str_dup(s->chars, s->len);
                     if (r) { fputs(r, stdout); free(r); }
                     else { putchar('\''); fwrite(s->chars, 1, (size_t)s->len, stdout); putchar('\''); }
                 } else {
@@ -2640,7 +2615,7 @@ int ps_vm_valor_para_texto(TxtBuf *t, const Value *v, int dentro)
             if (v->as.obj->type == OBJ_STRING) {
                 PSString *st = (PSString *)v->as.obj;
                 if (!dentro) return txt_put(t, st->chars, st->len);
-                char *r = repr_str_dup(st->chars, st->len);
+                char *r = ps_vm_repr_str_dup(st->chars, st->len);
                 if (!r) return -1;
                 int rc = txt_put(t, r, (int)strlen(r));
                 free(r);
@@ -2949,8 +2924,11 @@ static const char *tipo_do_errno(int e)
  * a quebra visível (`\n`), sem partir caractere. Só entra quando a operação
  * JÁ falhou: o caminho com quebra que existe (no Linux é nome válido) abre
  * normalmente. `oque` nomeia o argumento ("o caminho", "o destino").
- * 0 = não tem quebra de linha, e a frase é a do sistema. */
-static int frase_caminho_texto(char *buf, size_t cap, const char *oque, const char *cam)
+ * 0 = não tem quebra de linha, e a frase é a do sistema.
+ *
+ * Fase 3b: virou nome da fronteira porque o driver do mail (drv_mail.c) a
+ * usa para o anexo; o corpo continua aqui. */
+int ps_vm_frase_caminho_texto(char *buf, size_t cap, const char *oque, const char *cam)
 {
     if (!cam || !strpbrk(cam, "\r\n")) return 0;
     long long linhas = 1, nchars = 0;
@@ -2988,8 +2966,8 @@ int ps_vm_erro_sistema(VM *vm, int e, const char *cam, const char *cam2)
 {
     /* o caminho que é texto: a frase da causa, no tipo que o errno já dava
      * (o `catch` de quem pega OSError continua pegando) */
-    if (frase_caminho_texto(vm->erro, sizeof(vm->erro), "o caminho", cam)
-            || frase_caminho_texto(vm->erro, sizeof(vm->erro), "o destino", cam2)) {
+    if (ps_vm_frase_caminho_texto(vm->erro, sizeof(vm->erro), "o caminho", cam)
+            || ps_vm_frase_caminho_texto(vm->erro, sizeof(vm->erro), "o destino", cam2)) {
         snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "%s", tipo_do_errno(e));
         return -1;
     }
@@ -3014,7 +2992,7 @@ int ps_vm_erro_salvar(VM *vm, const char *caminho)
 {
     static const char pre[] = "nao consegui salvar: ";
     memcpy(vm->erro, pre, sizeof(pre));
-    if (frase_caminho_texto(vm->erro + sizeof(pre) - 1, sizeof(vm->erro) - (sizeof(pre) - 1), "o caminho", caminho)) {
+    if (ps_vm_frase_caminho_texto(vm->erro + sizeof(pre) - 1, sizeof(vm->erro) - (sizeof(pre) - 1), "o caminho", caminho)) {
         snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "IOError");
         return -1;
     }
@@ -3126,7 +3104,7 @@ static int arg_exige_dict(VM *vm, Value v, const char *quem)
  * que todo builtin que devolve texto precisaria repetir. */
 int ps_vm_devolve_texto(VM *vm, Value *out, const char *buf, int len)
 {
-    PSString *s = nova_string(vm, buf, len);
+    PSString *s = ps_vm_nova_string(vm, buf, len);
     if (!s) BERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(s);
     return 0;
@@ -3292,7 +3270,7 @@ static int texto_para_flo(const char *s, int len, int so_ascii, double *out)
  * repr: o NUL aparece como \x00, e não corta a frase ali). */
 static int erro_texto_numero(VM *vm, const char *frase, const char *s, int len, int eh_byte)
 {
-    char *r = eh_byte ? repr_bytes_dup(s, len) : repr_str_dup(s, len);
+    char *r = eh_byte ? repr_bytes_dup(s, len) : ps_vm_repr_str_dup(s, len);
     snprintf(vm->erro, sizeof(vm->erro), "%s: %s", frase, r ? r : "?");
     snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "ValueError");
     free(r);
@@ -3377,7 +3355,7 @@ static int nativa_flo(VM *vm, Value *args, int n, Value *out)
 static int nativa_bool(VM *vm, Value *args, int n, Value *out)
 {
     EXIGE_ARGS(vm, "bool", 1);
-    *out = MK_BOOL(val_truthy(&args[0]));
+    *out = MK_BOOL(ps_vm_truthy(&args[0]));
     return 0;
 }
 
@@ -3976,7 +3954,7 @@ static int iteravel_item(VM *vm, const Value *v, int i, Value *out)
             if (!passo) return -1;
             if (k < i) byte += passo;
         }
-        PSString *c = nova_string(vm, s->chars + byte, passo);
+        PSString *c = ps_vm_nova_string(vm, s->chars + byte, passo);
         if (!c) return -1;
         *out = MK_OBJ(c);
         return 0;
@@ -3987,18 +3965,18 @@ static int iteravel_item(VM *vm, const Value *v, int i, Value *out)
 /* Lista nova já com `cap` posições. Usada por todo builtin que devolve
  * sequência — a alocação dos itens precisa da lista viva e alcançável antes,
  * senão o GC pode coletá-la no meio do preenchimento. */
-static PSList *lista_com_cap(VM *vm, int cap, ObjType tipo)
+PSList *ps_vm_lista_com_cap(VM *vm, int cap, ObjType tipo)
 {
     PSList *l = nova_seq(vm, cap > 0 ? cap : 1, tipo);
     if (l) l->len = 0;
     return l;
 }
 
-static int cresce_lista(VM *vm, PSList *l);
+int ps_vm_cresce_lista(VM *vm, PSList *l);
 /* Anexa um valor no fim, crescendo a capacidade se preciso. 0/-1. */
 static int lista_push(VM *vm, PSList *l, Value v)
 {
-    if (cresce_lista(vm, l) != 0) return -1;
+    if (ps_vm_cresce_lista(vm, l) != 0) return -1;
     l->itens[l->len++] = v;
     return 0;
 }
@@ -4106,7 +4084,7 @@ static int nativa_range(VM *vm, Value *args, int n, Value *out)
             BERRO(vm, "MemoryError", "range() grande demais");
         }
         int q = (int)mpz_get_si(qtd);
-        PSList *l = lista_com_cap(vm, q, OBJ_LIST);
+        PSList *l = ps_vm_lista_com_cap(vm, q, OBJ_LIST);
         if (!l || ps_vm_fixa_raiz(vm, MK_OBJ(l)) != 0) {
             mpz_clear(ini); mpz_clear(passo); mpz_clear(qtd);
             BERRO(vm, "MemoryError", "sem memoria em range()");
@@ -4137,7 +4115,7 @@ static int nativa_range(VM *vm, Value *args, int n, Value *out)
     uint64_t ap = passo > 0 ? (uint64_t)passo : (uint64_t)0 - (uint64_t)passo;
     uint64_t quant = span ? (span - 1) / ap + 1 : 0;
     if (quant > 50000000) BERRO(vm, "MemoryError", "range() grande demais");
-    PSList *l = lista_com_cap(vm, (int)quant, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, (int)quant, OBJ_LIST);
     if (!l) BERRO(vm, "MemoryError", "sem memoria em range()");
     for (uint64_t k = 0; k < quant; k++)
         l->itens[k] = MK_INT((int64_t)((uint64_t)ini + k * (uint64_t)passo));
@@ -4146,14 +4124,14 @@ static int nativa_range(VM *vm, Value *args, int n, Value *out)
     return 0;
 }
 
-static int cresce_lista(VM *vm, PSList *l);
+int ps_vm_cresce_lista(VM *vm, PSList *l);
 static int ger_retoma(VM *vm, PSGerador *g, Value *out);
 
 /* Esvazia um gerador numa lista. Usado por `list(g)` e por todo builtin que
  * precisa do conteúdo inteiro — não dá pra perguntar o tamanho antes. */
 static int drena_gerador(VM *vm, Value g, Value *out)
 {
-    PSList *l = lista_com_cap(vm, 4, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, 4, OBJ_LIST);
     if (!l) BERRO(vm, "MemoryError", "sem memoria");
     if (ps_vm_fixa_raiz(vm, MK_OBJ(l)) != 0) BERRO(vm, "RuntimeError", "estouro da pilha");
     for (;;) {
@@ -4161,7 +4139,7 @@ static int drena_gerador(VM *vm, Value g, Value *out)
         int r = ger_retoma(vm, COMO_GER(g), &item);
         if (r < 0) { vm->sp--; return -1; }
         if (!r) break;
-        if (l->len >= l->cap && cresce_lista(vm, l) != 0) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
+        if (l->len >= l->cap && ps_vm_cresce_lista(vm, l) != 0) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
         l->itens[l->len++] = item;
     }
     vm->sp--;
@@ -4184,7 +4162,7 @@ static int nativa_tup(VM *vm, Value *args, int n, Value *out)
     if (n > 1) return ps_vm_erro_aridade(vm, "tup", 0, 1, n);
     PSList *l;
     if (n == 0) {
-        l = lista_com_cap(vm, 0, OBJ_TUPLE);
+        l = ps_vm_lista_com_cap(vm, 0, OBJ_TUPLE);
         if (!l) BERRO(vm, "MemoryError", "sem memoria em tup()");
         *out = MK_OBJ(l);
         return 0;
@@ -4201,7 +4179,7 @@ static int nativa_tup(VM *vm, Value *args, int n, Value *out)
     int tam = iteravel_tam(&args[0]);
     if (tam < 0) BERRO(vm, "TypeError", "'%s' object is not iterable",
               ps_vm_nome_do_tipo_valor(args[0]));
-    l = lista_com_cap(vm, tam, OBJ_TUPLE);
+    l = ps_vm_lista_com_cap(vm, tam, OBJ_TUPLE);
     if (!l) BERRO(vm, "MemoryError", "sem memoria em tup()");
     /* no `out` ANTES do laço: se alocar um item disparar o GC, ela precisa
      * estar alcançável ou vira lixo no meio do caminho (mesma razão do list) */
@@ -4223,7 +4201,7 @@ static int nativa_tup(VM *vm, Value *args, int n, Value *out)
 static int nativa_dict(VM *vm, Value *args, int n, Value *out)
 {
     if (n > 1) return ps_vm_erro_aridade(vm, "dict", 0, 1, n);
-    PSDict *d = novo_dict(vm, 8);
+    PSDict *d = ps_vm_novo_dict(vm, 8);
     if (!d) BERRO(vm, "MemoryError", "sem memoria em dict()");
     *out = MK_OBJ(d);                     /* alcançável antes de qualquer alocação */
     if (n == 0) return 0;
@@ -4236,7 +4214,7 @@ static int nativa_dict(VM *vm, Value *args, int n, Value *out)
          * sofreu remoção. */
         for (int i = 0; i < o->usados; i++) {
             if (o->entradas[i].estado != 1) continue;
-            if (dict_set(vm, d, &o->entradas[i].chave, &o->entradas[i].valor) != 0)
+            if (ps_vm_dict_set(vm, d, &o->entradas[i].chave, &o->entradas[i].valor) != 0)
                 BERRO(vm, "MemoryError", "sem memoria em dict()");
         }
         return 0;
@@ -4261,7 +4239,7 @@ static int nativa_dict(VM *vm, Value *args, int n, Value *out)
         Value k, v;
         if (iteravel_item(vm, &par, 0, &k) != 0 || iteravel_item(vm, &par, 1, &v) != 0)
             BERRO(vm, "MemoryError", "sem memoria em dict()");
-        if (dict_set(vm, d, &k, &v) != 0) BERRO(vm, "MemoryError", "sem memoria em dict()");
+        if (ps_vm_dict_set(vm, d, &k, &v) != 0) BERRO(vm, "MemoryError", "sem memoria em dict()");
     }
     return 0;
 }
@@ -4272,7 +4250,7 @@ static int nativa_list(VM *vm, Value *args, int n, Value *out)
     if (n == 1 && EH_GERADOR(args[0])) return drena_gerador(vm, args[0], out);
     PSList *l;
     if (n == 0) {
-        l = lista_com_cap(vm, 0, OBJ_LIST);
+        l = ps_vm_lista_com_cap(vm, 0, OBJ_LIST);
         if (!l) BERRO(vm, "MemoryError", "sem memoria em list()");
         *out = MK_OBJ(l);
         return 0;
@@ -4280,7 +4258,7 @@ static int nativa_list(VM *vm, Value *args, int n, Value *out)
     int tam = iteravel_tam(&args[0]);
     if (tam < 0) BERRO(vm, "TypeError", "'%s' object is not iterable",
               ps_vm_nome_do_tipo_valor(args[0]));
-    l = lista_com_cap(vm, tam, OBJ_LIST);
+    l = ps_vm_lista_com_cap(vm, tam, OBJ_LIST);
     if (!l) BERRO(vm, "MemoryError", "sem memoria em list()");
     /* a lista entra no `out` antes do laço: se alocar um caractere disparar
      * o GC, ela precisa estar alcançável ou vira lixo no meio do caminho */
@@ -4432,7 +4410,7 @@ static int nativa_sorted(VM *vm, Value *args, int n, Value *out)
     int tam = iteravel_tam(&args[0]);
     if (tam < 0) BERRO(vm, "TypeError", "'%s' object is not iterable",
               ps_vm_nome_do_tipo_valor(args[0]));
-    PSList *l = lista_com_cap(vm, tam, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, tam, OBJ_LIST);
     if (!l) BERRO(vm, "MemoryError", "sem memoria em sorted()");
     *out = MK_OBJ(l);
     for (int i = 0; i < tam; i++) {
@@ -4470,7 +4448,7 @@ static int nativa_reversed(VM *vm, Value *args, int n, Value *out)
     int tam = iteravel_tam(&args[0]);
     if (tam < 0) BERRO(vm, "TypeError", "'%s' object is not reversible",
               ps_vm_nome_do_tipo_valor(args[0]));
-    PSList *l = lista_com_cap(vm, tam, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, tam, OBJ_LIST);
     if (!l) BERRO(vm, "MemoryError", "sem memoria em reversed()");
     *out = MK_OBJ(l);
     for (int i = 0; i < tam; i++) {
@@ -4488,7 +4466,7 @@ static int nativa_enumerate(VM *vm, Value *args, int n, Value *out)
     int tam = iteravel_tam(&args[0]);
     if (tam < 0) BERRO(vm, "TypeError", "'%s' object is not iterable",
               ps_vm_nome_do_tipo_valor(args[0]));
-    PSList *l = lista_com_cap(vm, tam, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, tam, OBJ_LIST);
     if (!l) BERRO(vm, "MemoryError", "sem memoria em enumerate()");
     *out = MK_OBJ(l);
     for (int i = 0; i < tam; i++) {
@@ -4517,7 +4495,7 @@ static int nativa_zip(VM *vm, Value *args, int n, Value *out)
               ps_vm_nome_do_tipo_valor(args[i]));
         if (i == 0 || t < menor) menor = t;
     }
-    PSList *l = lista_com_cap(vm, menor, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, menor, OBJ_LIST);
     if (!l) BERRO(vm, "MemoryError", "sem memoria em zip()");
     *out = MK_OBJ(l);
     for (int i = 0; i < menor; i++) {
@@ -4537,7 +4515,7 @@ static int nativa_zip(VM *vm, Value *args, int n, Value *out)
 }
 
 /* ── mutação de lista in-place ─────────────────────────────────────────── */
-static int cresce_lista(VM *vm, PSList *l)
+int ps_vm_cresce_lista(VM *vm, PSList *l)
 {
     if (l->len < l->cap) return 0;
     int novo = l->cap ? l->cap * 2 : 4;
@@ -4555,7 +4533,7 @@ static int nativa_add_end(VM *vm, Value *args, int n, Value *out)
     if (!EH_LIST(args[0])) BERRO(vm, "TypeError", "addEnd() argument 1 must be list, not %s",
                                             ps_vm_nome_do_tipo_valor(args[0]));
     PSList *l = COMO_LIST(args[0]);
-    if (cresce_lista(vm, l) != 0) BERRO(vm, "MemoryError", "sem memoria em addEnd()");
+    if (ps_vm_cresce_lista(vm, l) != 0) BERRO(vm, "MemoryError", "sem memoria em addEnd()");
     l->itens[l->len++] = args[1];
     *out = MK_NULL();
     return 0;
@@ -4567,7 +4545,7 @@ static int nativa_add_start(VM *vm, Value *args, int n, Value *out)
     if (!EH_LIST(args[0])) BERRO(vm, "TypeError", "addStart() argument 1 must be list, not %s",
                                             ps_vm_nome_do_tipo_valor(args[0]));
     PSList *l = COMO_LIST(args[0]);
-    if (cresce_lista(vm, l) != 0) BERRO(vm, "MemoryError", "sem memoria em addStart()");
+    if (ps_vm_cresce_lista(vm, l) != 0) BERRO(vm, "MemoryError", "sem memoria em addStart()");
     memmove(l->itens + 1, l->itens, sizeof(Value) * (size_t)l->len);
     l->itens[0] = args[1];
     l->len++;
@@ -4618,7 +4596,7 @@ static int jk_chama_obj(VM *vm, const JkChamavel *jc, Value alvo, const Value *p
 static Value jk_str_val(VM *vm, const char *s);
 
 
-static int cresce_lista(VM *vm, PSList *l);
+int ps_vm_cresce_lista(VM *vm, PSList *l);
 
 static PSMetodoNat *novo_metnat(VM *vm, Value alvo, int tabela, int idx)
 {
@@ -4798,7 +4776,7 @@ static int sb_cp(SBuf *s, uint32_t cp)
 /* Entrega o SBuf como PSString, sempre liberando o buffer. */
 static int devolve_sbuf(VM *vm, SBuf *s, Value *out)
 {
-    PSString *r = nova_string(vm, s->b ? s->b : "", s->n);
+    PSString *r = ps_vm_nova_string(vm, s->b ? s->b : "", s->n);
     free(s->b);
     /* ZERA após consumir: os chamadores agora usam SBUF_AUTO (cleanup libera na
      * saída do escopo) — sem zerar aqui, o cleanup daria double-free. */
@@ -4954,7 +4932,7 @@ static int met_apara(VM *vm, Value alvo, Value *args, int n, Value *out,
             j = t;
         }
     }
-    PSString *r = nova_string(vm, s->chars + i, j - i);
+    PSString *r = ps_vm_nova_string(vm, s->chars + i, j - i);
     if (!r) MERRO(vm, "MemoryError", "sem memoria em %s()", quem);
     *out = MK_OBJ(r);
     return 0;
@@ -5204,7 +5182,7 @@ static int met_split(VM *vm, Value alvo, Value *args, int n, Value *out)
     }
     int64_t limite = -1;
     if (n == 2) INTEIRO_OU_ERRO(vm, args[1], limite);
-    PSList *l = lista_com_cap(vm, 4, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, 4, OBJ_LIST);
     if (!l) MERRO(vm, "MemoryError", "sem memoria em split()");
     if (ps_vm_fixa_raiz(vm, MK_OBJ(l)) != 0) MERRO(vm, "RuntimeError", "estouro da pilha em split()");
 
@@ -5236,9 +5214,9 @@ static int met_split(VM *vm, Value alvo, Value *args, int n, Value *out)
             if (achou < 0) { fim = s->len; i = s->len; }
             else           { fim = achou;  i = achou + sep->len; }
         }
-        PSString *parte = nova_string(vm, s->chars + ini, fim - ini);
+        PSString *parte = ps_vm_nova_string(vm, s->chars + ini, fim - ini);
         if (!parte) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria em split()"); }
-        if (l->len >= l->cap && cresce_lista(vm, l) != 0) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
+        if (l->len >= l->cap && ps_vm_cresce_lista(vm, l) != 0) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
         l->itens[l->len++] = MK_OBJ(parte);
         feitos++;
         if (sep) { if (fim == s->len) break; }
@@ -5279,7 +5257,7 @@ static int met_rsplit(VM *vm, Value alvo, Value *args, int n, Value *out)
     /* branco sem limite: a direção não muda nada */
     if (!sep && limite < 0) return met_split(vm, alvo, args, n, out);
 
-    PSList *l = lista_com_cap(vm, 4, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, 4, OBJ_LIST);
     if (!l) MERRO(vm, "MemoryError", "sem memoria em rsplit()");
     if (ps_vm_fixa_raiz(vm, MK_OBJ(l)) != 0) MERRO(vm, "RuntimeError", "estouro da pilha");
     int fim = s->len;
@@ -5290,12 +5268,12 @@ static int met_rsplit(VM *vm, Value alvo, Value *args, int n, Value *out)
             for (int p = fim - sep->len; p >= 0; p--)
                 if (memcmp(s->chars + p, sep->chars, (size_t)sep->len) == 0) { achou = p; break; }
             if (achou < 0) break;
-            PSString *parte = nova_string(vm, s->chars + achou + sep->len, fim - achou - sep->len);
+            PSString *parte = ps_vm_nova_string(vm, s->chars + achou + sep->len, fim - achou - sep->len);
             if (!parte || lista_push(vm, l, MK_OBJ(parte)) != 0) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
             fim = achou;
             feitos++;
         }
-        PSString *parte = nova_string(vm, s->chars, fim);
+        PSString *parte = ps_vm_nova_string(vm, s->chars, fim);
         if (!parte || lista_push(vm, l, MK_OBJ(parte)) != 0) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
     } else {
         for (;;) {
@@ -5308,7 +5286,7 @@ static int met_rsplit(VM *vm, Value alvo, Value *args, int n, Value *out)
             if (fim == 0) break;
             if (feitos >= limite) {
                 /* o resto: com o branco da direita aparado, o da esquerda fica */
-                PSString *parte = nova_string(vm, s->chars, fim);
+                PSString *parte = ps_vm_nova_string(vm, s->chars, fim);
                 if (!parte || lista_push(vm, l, MK_OBJ(parte)) != 0) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
                 break;
             }
@@ -5318,7 +5296,7 @@ static int met_rsplit(VM *vm, Value alvo, Value *args, int n, Value *out)
                 if (cp_eh_branco(cp)) break;
                 ini = p;
             }
-            PSString *parte = nova_string(vm, s->chars + ini, fim - ini);
+            PSString *parte = ps_vm_nova_string(vm, s->chars + ini, fim - ini);
             if (!parte || lista_push(vm, l, MK_OBJ(parte)) != 0) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
             fim = ini;
             feitos++;
@@ -5337,7 +5315,7 @@ static int met_splitlines(VM *vm, Value alvo, Value *args, int n, Value *out)
     (void)args;
     if (n != 0) return ps_vm_erro_aridade(vm, "splitlines", 0, 0, n);
     PSString *s = COMO_STRING(alvo);
-    PSList *l = lista_com_cap(vm, 4, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, 4, OBJ_LIST);
     if (!l) MERRO(vm, "MemoryError", "sem memoria em splitlines()");
     if (ps_vm_fixa_raiz(vm, MK_OBJ(l)) != 0) MERRO(vm, "RuntimeError", "estouro da pilha");
     int i = 0;
@@ -5349,9 +5327,9 @@ static int met_splitlines(VM *vm, Value alvo, Value *args, int n, Value *out)
             if (s->chars[i] == '\r' && i + 1 < s->len && s->chars[i + 1] == '\n') i += 2;
             else i++;
         }
-        PSString *parte = nova_string(vm, s->chars + ini, fim - ini);
+        PSString *parte = ps_vm_nova_string(vm, s->chars + ini, fim - ini);
         if (!parte) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
-        if (l->len >= l->cap && cresce_lista(vm, l) != 0) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
+        if (l->len >= l->cap && ps_vm_cresce_lista(vm, l) != 0) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
         l->itens[l->len++] = MK_OBJ(parte);
     }
     vm->sp--;
@@ -5515,7 +5493,7 @@ static int met_particiona(VM *vm, Value alvo, Value *args, int n, Value *out,
         pedaco[2] = s->chars + achou + sep->len; tam[2] = s->len - achou - sep->len;
     }
     for (int i = 0; i < 3; i++) {
-        PSString *x = nova_string(vm, pedaco[i], tam[i]);
+        PSString *x = ps_vm_nova_string(vm, pedaco[i], tam[i]);
         if (!x) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
         t->itens[i] = MK_OBJ(x);
         t->len = i + 1;
@@ -5540,7 +5518,7 @@ static int met_remove_borda(VM *vm, Value alvo, Value *args, int n, Value *out,
                         : (memcmp(s->chars + s->len - b->len, b->chars, (size_t)b->len) == 0);
     const char *ini = s->chars + (corta && prefixo ? b->len : 0);
     int tam = s->len - (corta ? b->len : 0);
-    PSString *r = nova_string(vm, ini, tam);
+    PSString *r = ps_vm_nova_string(vm, ini, tam);
     if (!r) MERRO(vm, "MemoryError", "sem memoria em %s()", quem);
     *out = MK_OBJ(r);
     return 0;
@@ -5594,7 +5572,7 @@ static int met_preenche(VM *vm, Value alvo, Value *args, int n, Value *out,
         return erro_largura(vm, quem, args[0]);
     int64_t falta = larg - atual;
     if (falta <= 0) {
-        PSString *r = nova_string(vm, s->chars, s->len);
+        PSString *r = ps_vm_nova_string(vm, s->chars, s->len);
         if (!r) MERRO(vm, "MemoryError", "sem memoria");
         *out = MK_OBJ(r);
         return 0;
@@ -5921,7 +5899,7 @@ static int met_format_geral(VM *vm, Value alvo, Value *args, int n, Value *out, 
                 for (int k = 0; k < ncampo && idx <= n; k++) idx = idx * 10 + (campo[k] - '0');
                 if (idx < n) { v = args[idx]; achou = 1; }
             } else if (EH_DICT(mapa)) {
-                PSString *ch = nova_string(vm, campo, ncampo);
+                PSString *ch = ps_vm_nova_string(vm, campo, ncampo);
                 if (!ch) { MERRO(vm, "MemoryError", "sem memoria"); }
                 Value cv = MK_OBJ(ch);
                 achou = dict_get(COMO_DICT(mapa), &cv, &v) == 0;
@@ -6006,7 +5984,7 @@ static int met_maketrans(VM *vm, Value alvo, Value *args, int n, Value *out)
     PSString *de = COMO_STRING(args[0]), *para = COMO_STRING(args[1]);
     if (utf8_conta(de->chars, de->len) != utf8_conta(para->chars, para->len))
         MERRO(vm, "ValueError", "the first two maketrans arguments must have equal length");
-    PSDict *d = novo_dict(vm, 8);
+    PSDict *d = ps_vm_novo_dict(vm, 8);
     if (!d) MERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(d);
     if (ps_vm_fixa_raiz(vm, *out) != 0) MERRO(vm, "RuntimeError", "estouro da pilha");
@@ -6017,7 +5995,7 @@ static int met_maketrans(VM *vm, Value alvo, Value *args, int n, Value *out)
         int kb = utf8_le(para->chars, para->len, j, &b2);
         if (!ka || !kb) break;
         Value ck = MK_INT((int64_t)a), cv = MK_INT((int64_t)b2);
-        if (dict_set(vm, d, &ck, &cv) != 0) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
+        if (ps_vm_dict_set(vm, d, &ck, &cv) != 0) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
         i += ka; j += kb;
     }
     vm->sp--;
@@ -6101,7 +6079,7 @@ static int met_l_append(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     ARGS_MET(vm, "append", 1);
     PSList *l = COMO_LIST(alvo);
-    if (cresce_lista(vm, l) != 0) MERRO(vm, "MemoryError", "sem memoria em append()");
+    if (ps_vm_cresce_lista(vm, l) != 0) MERRO(vm, "MemoryError", "sem memoria em append()");
     l->itens[l->len++] = args[0];
     *out = MK_NULL();
     return 0;
@@ -6116,7 +6094,7 @@ static int met_l_extend(VM *vm, Value alvo, Value *args, int n, Value *out)
      * senão a condição de parada anda junto e o loop não termina. */
     int quantos = o->len;
     for (int i = 0; i < quantos; i++) {
-        if (cresce_lista(vm, l) != 0) MERRO(vm, "MemoryError", "sem memoria em extend()");
+        if (ps_vm_cresce_lista(vm, l) != 0) MERRO(vm, "MemoryError", "sem memoria em extend()");
         l->itens[l->len++] = o->itens[i];
     }
     *out = MK_NULL();
@@ -6131,7 +6109,7 @@ static int met_l_insert(VM *vm, Value alvo, Value *args, int n, Value *out)
     PSList *l = COMO_LIST(alvo);
     if (i < 0) i = i < -(int64_t)l->len ? 0 : i + l->len;
     if (i > l->len) i = l->len;            /* fora do fim gruda no fim */
-    if (cresce_lista(vm, l) != 0) MERRO(vm, "MemoryError", "sem memoria em insert()");
+    if (ps_vm_cresce_lista(vm, l) != 0) MERRO(vm, "MemoryError", "sem memoria em insert()");
     memmove(l->itens + i + 1, l->itens + i, sizeof(Value) * (size_t)(l->len - i));
     l->itens[i] = args[1];
     l->len++;
@@ -6278,7 +6256,7 @@ static int met_l_copy(VM *vm, Value alvo, Value *args, int n, Value *out)
     (void)args;
     if (n != 0) return ps_vm_erro_aridade(vm, "copy", 0, 0, n);
     PSList *l = COMO_LIST(alvo);
-    PSList *r = lista_com_cap(vm, l->len, OBJ_LIST);
+    PSList *r = ps_vm_lista_com_cap(vm, l->len, OBJ_LIST);
     if (!r) MERRO(vm, "MemoryError", "sem memoria em copy()");
     for (int i = 0; i < l->len; i++) r->itens[i] = l->itens[i];
     r->len = l->len;
@@ -6299,7 +6277,7 @@ static int met_l_len(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int dict_extrai(VM *vm, Value alvo, Value *out, int o_que)
 {
     PSDict *d = COMO_DICT(alvo);
-    PSList *l = lista_com_cap(vm, d->count, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, d->count, OBJ_LIST);
     if (!l) MERRO(vm, "MemoryError", "sem memoria");
     if (ps_vm_fixa_raiz(vm, MK_OBJ(l)) != 0) MERRO(vm, "RuntimeError", "estouro da pilha");
     for (int i = 0; i < d->usados; i++) {
@@ -6315,7 +6293,7 @@ static int dict_extrai(VM *vm, Value alvo, Value *out, int o_que)
             par->len = 2;
             v = MK_OBJ(par);
         }
-        if (l->len >= l->cap && cresce_lista(vm, l) != 0) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
+        if (l->len >= l->cap && ps_vm_cresce_lista(vm, l) != 0) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
         l->itens[l->len++] = v;
     }
     vm->sp--;
@@ -6348,7 +6326,7 @@ static int met_d_has(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int met_d_pop(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "pop", 1, 2, n);
-    if (dict_del(COMO_DICT(alvo), &args[0], out) != 0) {
+    if (ps_vm_dict_del(COMO_DICT(alvo), &args[0], out) != 0) {
         if (n == 2) { *out = args[1]; return 0; }
         /* Mesmo texto do `d["z"]` e do `d.z`: as tres respondem a mesma
          * pergunta, e ter tres redacoes pra isso era metade do I4. Hoje a
@@ -6371,7 +6349,7 @@ static int met_d_update(VM *vm, Value alvo, Value *args, int n, Value *out)
     if (d == o) { *out = MK_NULL(); return 0; }    /* `d.update(d)` é no-op */
     for (int i = 0; i < o->usados; i++) {
         if (o->entradas[i].estado != 1) continue;
-        if (dict_set(vm, d, &o->entradas[i].chave, &o->entradas[i].valor) != 0)
+        if (ps_vm_dict_set(vm, d, &o->entradas[i].chave, &o->entradas[i].valor) != 0)
             MERRO(vm, "MemoryError", "sem memoria em update()");
     }
     *out = MK_NULL();
@@ -6392,12 +6370,12 @@ static int met_d_copy(VM *vm, Value alvo, Value *args, int n, Value *out)
     (void)args;
     if (n != 0) return ps_vm_erro_aridade(vm, "copy", 0, 0, n);
     PSDict *d = COMO_DICT(alvo);
-    PSDict *r = novo_dict(vm, d->count > 0 ? d->count : 1);
+    PSDict *r = ps_vm_novo_dict(vm, d->count > 0 ? d->count : 1);
     if (!r) MERRO(vm, "MemoryError", "sem memoria em copy()");
     if (ps_vm_fixa_raiz(vm, MK_OBJ(r)) != 0) MERRO(vm, "RuntimeError", "estouro da pilha");
     for (int i = 0; i < d->usados; i++) {
         if (d->entradas[i].estado != 1) continue;
-        if (dict_set(vm, r, &d->entradas[i].chave, &d->entradas[i].valor) != 0) {
+        if (ps_vm_dict_set(vm, r, &d->entradas[i].chave, &d->entradas[i].valor) != 0) {
             vm->sp--; MERRO(vm, "MemoryError", "sem memoria em copy()");
         }
     }
@@ -6490,7 +6468,7 @@ static int met_a_readlines(VM *vm, Value alvo, Value *args, int n, Value *out)
     if (n != 0) return ps_vm_erro_aridade(vm, "readlines", 0, 0, n);
     PSArquivo *a;
     if (arq_exige(vm, alvo, "readlines", &a) != 0) return -1;
-    PSList *l = lista_com_cap(vm, 8, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, 8, OBJ_LIST);
     if (!l) MERRO(vm, "MemoryError", "sem memoria");
     if (ps_vm_fixa_raiz(vm, MK_OBJ(l)) != 0) MERRO(vm, "RuntimeError", "estouro da pilha");
     for (;;) {
@@ -6504,9 +6482,9 @@ static int met_a_readlines(VM *vm, Value alvo, Value *args, int n, Value *out)
         }
         if (!viu) { break; }
         PSString *linha = a->binario ? ps_vm_novo_bytes(vm, b.b ? b.b : "", b.n)
-                                     : nova_string(vm, b.b ? b.b : "", b.n);
+                                     : ps_vm_nova_string(vm, b.b ? b.b : "", b.n);
         if (!linha) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
-        if (l->len >= l->cap && cresce_lista(vm, l) != 0) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
+        if (l->len >= l->cap && ps_vm_cresce_lista(vm, l) != 0) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
         l->itens[l->len++] = MK_OBJ(linha);
     }
     vm->sp--;
@@ -6692,7 +6670,7 @@ static int met_a_save(VM *vm, Value alvo, Value *args, int n, Value *out)
             return ps_vm_erro_sistema(vm, e, NULL, NULL);
         }
     }
-    PSString *s = nova_string(vm, caminho, (int)strlen(caminho));
+    PSString *s = ps_vm_nova_string(vm, caminho, (int)strlen(caminho));
     if (!s) MERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(s);
     return 0;
@@ -7600,7 +7578,7 @@ static int by_push(VM *vm, PSList *l, const unsigned char *p, int n)
 {
     PSString *b = ps_vm_novo_bytes(vm, n > 0 ? (const char *)p : "", n);
     if (!b) return -1;
-    if (l->len >= l->cap && cresce_lista(vm, l) != 0) return -1;
+    if (l->len >= l->cap && ps_vm_cresce_lista(vm, l) != 0) return -1;
     l->itens[l->len++] = MK_OBJ(b);
     return 0;
 }
@@ -7612,7 +7590,7 @@ static int by_split(VM *vm, Value alvo, Value *args, int n, Value *out,
     BY_EU(alvo, s, slen);
     int64_t maxs = -1;
     if (n >= 2 && args[1].t != V_NULL) INTEIRO_OU_ERRO(vm, args[1], maxs);
-    PSList *l = lista_com_cap(vm, 4, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, 4, OBJ_LIST);
     if (!l) MERRO(vm, "MemoryError", "sem memoria em %s()", quem);
     if (ps_vm_fixa_raiz(vm, MK_OBJ(l)) != 0) MERRO(vm, "RuntimeError", "estouro da pilha");
 
@@ -7701,8 +7679,8 @@ static int met_b_splitlines(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     if (n > 1) return ps_vm_erro_aridade(vm, "splitlines", 0, 1, n);
     BY_EU(alvo, s, slen);
-    int guarda = n == 1 && val_truthy(&args[0]);
-    PSList *l = lista_com_cap(vm, 4, OBJ_LIST);
+    int guarda = n == 1 && ps_vm_truthy(&args[0]);
+    PSList *l = ps_vm_lista_com_cap(vm, 4, OBJ_LIST);
     if (!l) MERRO(vm, "MemoryError", "sem memoria em splitlines()");
     if (ps_vm_fixa_raiz(vm, MK_OBJ(l)) != 0) MERRO(vm, "RuntimeError", "estouro da pilha");
     int rc = 0, i = 0;
@@ -8497,7 +8475,7 @@ static int met_pf_readlines(VM *vm, Value alvo, Value *args, int n, Value *out)
         f->pos = k;
         Value s;
         if (ps_vm_devolve_texto(vm, &s, dados + ini, (int)(k - ini)) != 0) return -1;
-        if (cresce_lista(vm, l) != 0) return -1;
+        if (ps_vm_cresce_lista(vm, l) != 0) return -1;
         l->itens[l->len++] = s;
     }
     *out = MK_OBJ(l);
@@ -8581,38 +8559,9 @@ static const MetodoNat METODOS_DICT[] = {
     { "copy", met_d_copy, NULL }, { "len", met_d_len, NULL },
 };
 
-static int met_ms_conn(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_ms_login(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_ms_send(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_ms_quit(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_mm_from(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_mm_to(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_mm_subject(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_mm_body(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_mm_attach(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_mm_asstring(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_mr_conn(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_mr_login(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_mr_select(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_mr_search(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_mr_body(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_mr_close(VM *vm, Value alvo, Value *args, int n, Value *out);
-static const MetodoNat METODOS_MAILSRV[] = {
-    { "conn", met_ms_conn, "host,port=Null,tls=False" }, { "login", met_ms_login, "usuario,senha" },
-    { "send", met_ms_send, "to_or_msg,subject=Null,body=Null,html=False" }, { "quit", met_ms_quit, NULL },
-};
-static const MetodoNat METODOS_MAILMSG[] = {
-    { "fromAddress", met_mm_from, "endereco" }, { "toAddress", met_mm_to, "endereco" },
-    { "subject", met_mm_subject, "titulo" }, { "body", met_mm_body, "conteudo,is_html=False" },
-    { "attach", met_mm_attach, "arquivo_ou_caminho" }, { "get_as_string", met_mm_asstring, NULL },
-};
-static const MetodoNat METODOS_MAILRD[] = {
-    { "conn", met_mr_conn, "host,port=Null,tls=False" }, { "login", met_mr_login, "usuario,senha" },
-    { "select", met_mr_select, "folder=\"INBOX\",readonly=True" },
-    { "search", met_mr_search, "criterion_type=\"ALL\",term=Null,limit=Null,include_body=False" },
-    { "body", met_mr_body, "id" }, { "close", met_mr_close, NULL },
-};
-
+/* mail (Fase 3b do PLANO-VM-MODULAR): os métodos e as tabelas moraram aqui e
+ * agora moram em vm/drv_mail.c. As tabelas atravessam: TABELAS[]/TAM_TABELA[]
+ * logo abaixo as casam por índice e o GET_MEMBER as consulta. */
 /* sqlite3: corpos definidos junto do módulo, mais abaixo. */
 static int met_sqlconn_cursor(VM *vm, Value alvo, Value *args, int n, Value *out);
 static int met_sqlconn_execute(VM *vm, Value alvo, Value *args, int n, Value *out);
@@ -8671,25 +8620,6 @@ static const MetodoNat METODOS_DBCUR[] = {
 static const MetodoNat METODOS_DBCONN[] = {
     { "cursor", met_dbconn_cursor, NULL }, { "commit", met_dbconn_commit, NULL },
     { "close", met_dbconn_close, NULL },
-};
-static int met_mcol_find(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_mcol_find_one(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_mcol_insert(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_mcol_insert_many(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_mcol_update(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_mcol_remove(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_mcol_count(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int mongo_connect(VM *vm, const char *host, int porta, const char *user, const char *senha, const char *db, const char *url, Value *out);
-static int met_mconn_collection(VM *vm, Value alvo, Value *args, int n, Value *out);
-static int met_mconn_close(VM *vm, Value alvo, Value *args, int n, Value *out);
-static const MetodoNat METODOS_MONGOCOL[] = {
-    { "find", met_mcol_find, "query=Null,skip=0,limit=0,sort=Null" }, { "find_one", met_mcol_find_one, "query=Null" },
-    { "insert", met_mcol_insert, "documento" }, { "insert_many", met_mcol_insert_many, "documentos" },
-    { "update", met_mcol_update, "query,novo" }, { "remove", met_mcol_remove, "query" },
-    { "count", met_mcol_count, "query=Null" },
-};
-static const MetodoNat METODOS_MONGOCONN[] = {
-    { "collection", met_mconn_collection, "nome" }, { "close", met_mconn_close, NULL },
 };
 
 /* jinker — implementações mais adiante, junto do servidor */
@@ -9106,10 +9036,10 @@ static int mod_json_stringify(VM *vm, Value *args, int n, Value *out)
 {
     if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "stringify", 1, 2, n);
     /* 2º argumento liga o modo compacto: `json.stringify(x, True)` */
-    int compacto = (n == 2) && val_truthy(&args[1]);
+    int compacto = (n == 2) && ps_vm_truthy(&args[1]);
     SBUF_AUTO b = {0};
     if (json_escreve_ou_erro(vm, &b, &args[0], compacto) != 0) return -1;
-    PSString *r = nova_string(vm, b.b ? b.b : "", b.n);
+    PSString *r = ps_vm_nova_string(vm, b.b ? b.b : "", b.n);
     if (!r) BERRO(vm, "MemoryError", "sem memoria em stringify()");
     *out = MK_OBJ(r);
     return 0;
@@ -9228,7 +9158,7 @@ static int j_texto(VM *vm, JLeitor *j, Value *out)
     }
     if (j->i >= j->n) { return j_erro(vm, j, ini, "Unterminated string starting at"); }
     j->i++;                                   /* aspa de fechamento */
-    PSString *r = nova_string(vm, b.b ? b.b : "", b.n);
+    PSString *r = ps_vm_nova_string(vm, b.b ? b.b : "", b.n);
     if (!r) BERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(r);
     return 0;
@@ -9246,11 +9176,11 @@ int j_valor(VM *vm, JLeitor *j, Value *out, int prof)
         j->i++;
         Value cont;
         if (eh_obj) {
-            PSDict *d = novo_dict(vm, 4);
+            PSDict *d = ps_vm_novo_dict(vm, 4);
             if (!d) BERRO(vm, "MemoryError", "sem memoria");
             cont = MK_OBJ(d);
         } else {
-            PSList *l = lista_com_cap(vm, 4, OBJ_LIST);
+            PSList *l = ps_vm_lista_com_cap(vm, 4, OBJ_LIST);
             if (!l) BERRO(vm, "MemoryError", "sem memoria");
             cont = MK_OBJ(l);
         }
@@ -9273,13 +9203,13 @@ int j_valor(VM *vm, JLeitor *j, Value *out, int prof)
                 if (j->i >= j->n || j->s[j->i] != ':') { vm->sp -= 2; return j_erro(vm, j, j->i, "Expecting ':' delimiter"); }
                 j->i++;
                 if (j_valor(vm, j, &v, prof + 1) != 0) { vm->sp -= 2; return -1; }
-                if (dict_set(vm, COMO_DICT(cont), &k, &v) != 0) { vm->sp -= 2; BERRO(vm, "MemoryError", "sem memoria"); }
+                if (ps_vm_dict_set(vm, COMO_DICT(cont), &k, &v) != 0) { vm->sp -= 2; BERRO(vm, "MemoryError", "sem memoria"); }
                 vm->sp--;                     /* solta a chave */
             } else {
                 Value v;
                 if (j_valor(vm, j, &v, prof + 1) != 0) { vm->sp--; return -1; }
                 PSList *l = COMO_LIST(cont);
-                if (l->len >= l->cap && cresce_lista(vm, l) != 0) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
+                if (l->len >= l->cap && ps_vm_cresce_lista(vm, l) != 0) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
                 l->itens[l->len++] = v;
             }
             j_espaco(j);
@@ -9348,7 +9278,7 @@ int j_valor(VM *vm, JLeitor *j, Value *out, int prof)
     return j_erro(vm, j, j->i, "Expecting value");
 }
 
-static int mod_json_parse(VM *vm, Value *args, int n, Value *out)
+int ps_vm_json_parse_texto(VM *vm, Value *args, int n, Value *out)
 {
     EXIGE_ARGS(vm, "parse", 1);
     /* já estruturado passa reto */
@@ -9371,7 +9301,7 @@ static int data_formatada(VM *vm, Value *out, const char *fmt)
     localtime_r(&agora, &tmv);
     char buf[64];
     size_t k = strftime(buf, sizeof(buf), fmt, &tmv);
-    PSString *r = nova_string(vm, buf, (int)k);
+    PSString *r = ps_vm_nova_string(vm, buf, (int)k);
     if (!r) BERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(r);
     return 0;
@@ -10064,12 +9994,12 @@ static int grava_estatico(VM *vm, PSClass *dono, const Value *nomev, const char 
         return erro_esperava(vm, quem, t, valor);
     }
     if (!EH_DICT(dono->estaticos)) {
-        PSDict *d = novo_dict(vm, 4);
+        PSDict *d = ps_vm_novo_dict(vm, 4);
         if (!d) { snprintf(vm->erro, sizeof(vm->erro), "sem memoria");
                   snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "MemoryError"); return -1; }
         dono->estaticos = MK_OBJ(d);
     }
-    if (dict_set(vm, COMO_DICT(dono->estaticos), nomev, &valor) != 0) {
+    if (ps_vm_dict_set(vm, COMO_DICT(dono->estaticos), nomev, &valor) != 0) {
         snprintf(vm->erro, sizeof(vm->erro), "sem memoria");
         snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "MemoryError");
         return -1;
@@ -10142,14 +10072,14 @@ static __attribute__((noinline)) int classe_monta_membros(VM *vm, PSClass *nova,
         if (!(def->membros[i].marcas & PS_MEMB_ESTATICO)) continue;
         nova->tem_estatico = 1;
         if (!EH_DICT(nova->estaticos)) {
-            PSDict *ed = novo_dict(vm, 4);
+            PSDict *ed = ps_vm_novo_dict(vm, 4);
             if (!ed) goto sem_memoria;
             nova->estaticos = MK_OBJ(ed);
         }
-        PSString *ks = nova_string(vm, def->membros[i].nome, (int)strlen(def->membros[i].nome));
+        PSString *ks = ps_vm_nova_string(vm, def->membros[i].nome, (int)strlen(def->membros[i].nome));
         if (!ks) goto sem_memoria;
         Value kv = MK_OBJ(ks), nv = MK_NULL();
-        if (dict_set(vm, COMO_DICT(nova->estaticos), &kv, &nv) != 0) goto sem_memoria;
+        if (ps_vm_dict_set(vm, COMO_DICT(nova->estaticos), &kv, &nv) != 0) goto sem_memoria;
     }
     return 0;
 sem_memoria:
@@ -10318,7 +10248,7 @@ static int liga_args(VM *vm, const Proto *np, Value *dest, const Value *self, in
      * parâmetro, na ordem da chamada. */
     PSDict *kd = NULL;
     if (np->slot_kwarg >= 0) {
-        kd = novo_dict(vm, nkw > 0 ? nkw : 1);
+        kd = ps_vm_novo_dict(vm, nkw > 0 ? nkw : 1);
         if (!kd) {
             snprintf(vm->erro, sizeof(vm->erro), "sem memoria em **kwarg");
             snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "MemoryError");
@@ -10359,7 +10289,7 @@ static int liga_args(VM *vm, const Proto *np, Value *dest, const Value *self, in
                 snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "TypeError");
                 return -1;
             }
-            if (dict_set(vm, kd, &kw_nomes[k], &kw_vals[k]) != 0) {
+            if (ps_vm_dict_set(vm, kd, &kw_nomes[k], &kw_vals[k]) != 0) {
                 snprintf(vm->erro, sizeof(vm->erro), "sem memoria em **kwarg");
                 snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "MemoryError");
                 return -1;
@@ -10412,7 +10342,7 @@ static int count_percorre(VM *vm, Value cont, int64_t tipo, const Value *val, in
     PSList *lista = NULL;
     int64_t total = 0;
     if (pares) {
-        lista = lista_com_cap(vm, 4, OBJ_LIST);
+        lista = ps_vm_lista_com_cap(vm, 4, OBJ_LIST);
         if (!lista) { snprintf(vm->erro, sizeof(vm->erro), "sem memoria em count"); return -1; }
         if (ps_vm_fixa_raiz(vm, MK_OBJ(lista)) != 0) { snprintf(vm->erro, sizeof(vm->erro), "estouro da pilha"); return -1; }
     }
@@ -10434,7 +10364,7 @@ static int count_percorre(VM *vm, Value cont, int64_t tipo, const Value *val, in
             snprintf(vm->erro, sizeof(vm->erro), "sem memoria em count");
             return -1;
         }
-        PSString *txt = nova_string(vm, t.b ? t.b : "", t.n);
+        PSString *txt = ps_vm_nova_string(vm, t.b ? t.b : "", t.n);
         if (!txt) { if (pares) vm->sp--; snprintf(vm->erro, sizeof(vm->erro), "sem memoria"); return -1; }
         conv = MK_OBJ(txt);
     }
@@ -10456,11 +10386,11 @@ static int count_percorre(VM *vm, Value cont, int64_t tipo, const Value *val, in
                 if (memcmp(palheiro->chars + byte_, agulha->chars, (size_t)agulha->len) == 0) {
                     total++;
                     if (pares) {
-                        PSString *achado = nova_string(vm, agulha->chars, agulha->len);
+                        PSString *achado = ps_vm_nova_string(vm, agulha->chars, agulha->len);
                         PSList *par = achado ? nova_seq(vm, 2, OBJ_TUPLE) : NULL;
                         if (!par) { vm->sp--; snprintf(vm->erro, sizeof(vm->erro), "sem memoria"); return -1; }
                         par->itens[0] = MK_INT(idx); par->itens[1] = MK_OBJ(achado); par->len = 2;
-                        if (lista->len >= lista->cap && cresce_lista(vm, lista) != 0) {
+                        if (lista->len >= lista->cap && ps_vm_cresce_lista(vm, lista) != 0) {
                             vm->sp--; snprintf(vm->erro, sizeof(vm->erro), "sem memoria"); return -1;
                         }
                         lista->itens[lista->len++] = MK_OBJ(par);
@@ -10506,7 +10436,7 @@ static int count_percorre(VM *vm, Value cont, int64_t tipo, const Value *val, in
             unsigned int cp;
             int u = utf8_le(COMO_STRING(cont)->chars, COMO_STRING(cont)->len, byte, &cp);
             if (!u) break;
-            PSString *ch = nova_string(vm, COMO_STRING(cont)->chars + byte, u);
+            PSString *ch = ps_vm_nova_string(vm, COMO_STRING(cont)->chars + byte, u);
             if (!ch) { if (pares) vm->sp--; snprintf(vm->erro, sizeof(vm->erro), "sem memoria"); return -1; }
             byte += u;
             item = MK_OBJ(ch);
@@ -10532,7 +10462,7 @@ static int count_percorre(VM *vm, Value cont, int64_t tipo, const Value *val, in
         PSList *par = nova_seq(vm, 2, OBJ_TUPLE);
         if (!par) { vm->sp--; snprintf(vm->erro, sizeof(vm->erro), "sem memoria"); return -1; }
         par->itens[0] = chave; par->itens[1] = item; par->len = 2;
-        if (lista->len >= lista->cap && cresce_lista(vm, lista) != 0) {
+        if (lista->len >= lista->cap && ps_vm_cresce_lista(vm, lista) != 0) {
             vm->sp--; snprintf(vm->erro, sizeof(vm->erro), "sem memoria"); return -1;
         }
         lista->itens[lista->len++] = MK_OBJ(par);
@@ -10569,7 +10499,7 @@ static PSRegex *rx_compila(VM *vm, Value v, const char *quem)
 /* NÃO libera o `r`: quem compila é quem libera (o Pattern reusa). */
 static int rx_findall(VM *vm, PSRegex *r, const char *s, int len, Value *out)
 {
-    PSList *l = lista_com_cap(vm, 4, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, 4, OBJ_LIST);
     if (!l) { BERRO(vm, "MemoryError", "sem memoria"); }
     if (ps_vm_fixa_raiz(vm, MK_OBJ(l)) != 0) { BERRO(vm, "RuntimeError", "estouro da pilha"); }
     int ng = ps_regex_ngrupos(r);
@@ -10581,12 +10511,12 @@ static int rx_findall(VM *vm, PSRegex *r, const char *s, int len, Value *out)
         if (!achou) break;
         Value item;
         if (ng == 0) {
-            PSString *m = nova_string(vm, s + cap.inicio[0], cap.fim[0] - cap.inicio[0]);
+            PSString *m = ps_vm_nova_string(vm, s + cap.inicio[0], cap.fim[0] - cap.inicio[0]);
             if (!m) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
             item = MK_OBJ(m);
         } else if (ng == 1) {
             int i0 = cap.inicio[1], i1 = cap.fim[1];
-            PSString *m = (i0 < 0) ? nova_string(vm, "", 0) : nova_string(vm, s + i0, i1 - i0);
+            PSString *m = (i0 < 0) ? ps_vm_nova_string(vm, "", 0) : ps_vm_nova_string(vm, s + i0, i1 - i0);
             if (!m) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
             item = MK_OBJ(m);
         } else {
@@ -10597,14 +10527,14 @@ static int rx_findall(VM *vm, PSRegex *r, const char *s, int len, Value *out)
             if (ps_vm_fixa_raiz(vm, item) != 0) { vm->sp--; BERRO(vm, "RuntimeError", "estouro"); }
             for (int g = 1; g <= ng; g++) {
                 int i0 = cap.inicio[g], i1 = cap.fim[g];
-                PSString *m = (i0 < 0) ? nova_string(vm, "", 0) : nova_string(vm, s + i0, i1 - i0);
+                PSString *m = (i0 < 0) ? ps_vm_nova_string(vm, "", 0) : ps_vm_nova_string(vm, s + i0, i1 - i0);
                 if (!m) { vm->sp -= 2; BERRO(vm, "MemoryError", "sem memoria"); }
                 t->itens[g - 1] = MK_OBJ(m);
                 t->len = g;
             }
             vm->sp--;
         }
-        if (l->len >= l->cap && cresce_lista(vm, l) != 0) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
+        if (l->len >= l->cap && ps_vm_cresce_lista(vm, l) != 0) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
         l->itens[l->len++] = item;
         /* casamento vazio não trava o laço: a busca seguinte recomeça no
          * mesmo ponto, mas sem aceitar outro vazio lá (o `re` desde o 3.7:
@@ -10827,7 +10757,7 @@ static int rx_sub(VM *vm, PSRegex *r, const char *s, int len,
         proibido = (cap.fim[0] == cap.inicio[0]) ? de : -1;
     }
     if (de < len && sb_bytes(&b, s + de, len - de) != 0) BERRO(vm, "MemoryError", "sem memoria");
-    PSString *res = nova_string(vm, b.b ? b.b : "", b.n);
+    PSString *res = ps_vm_nova_string(vm, b.b ? b.b : "", b.n);
     if (!res) BERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(res);
     return 0;
@@ -10904,7 +10834,7 @@ static int mod_regex_sub(VM *vm, Value *args, int n, Value *out)
  * pode liberar o `r` — ele vive no objeto). */
 static int rx_split(VM *vm, PSRegex *r, const char *src, int slen, int64_t maxsplit, Value *out)
 {
-    PSList *l = lista_com_cap(vm, 4, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, 4, OBJ_LIST);
     if (!l) BERRO(vm, "MemoryError", "sem memoria");
     if (ps_vm_fixa_raiz(vm, MK_OBJ(l)) != 0) BERRO(vm, "RuntimeError", "estouro");
     int de = 0, ini_campo = 0;
@@ -10918,9 +10848,9 @@ static int rx_split(VM *vm, PSRegex *r, const char *src, int slen, int64_t maxsp
         if (!achou) break;
         if (maxsplit > 0 && cortes >= maxsplit) break;
         cortes++;
-        PSString *campo = nova_string(vm, src + ini_campo, cap.inicio[0] - ini_campo);
+        PSString *campo = ps_vm_nova_string(vm, src + ini_campo, cap.inicio[0] - ini_campo);
         if (!campo) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
-        if (l->len >= l->cap && cresce_lista(vm, l) != 0) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
+        if (l->len >= l->cap && ps_vm_cresce_lista(vm, l) != 0) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
         l->itens[l->len++] = MK_OBJ(campo);
         /* Grupos de captura do separador ENTRAM no resultado, como no `re`:
          * `split(r"(,)", "a,b")` dá ['a', ',', 'b']. Antes sumiam. */
@@ -10928,11 +10858,11 @@ static int rx_split(VM *vm, PSRegex *r, const char *src, int slen, int64_t maxsp
             Value v;
             if (cap.inicio[g] < 0) v = MK_NULL();
             else {
-                PSString *gs = nova_string(vm, src + cap.inicio[g], cap.fim[g] - cap.inicio[g]);
+                PSString *gs = ps_vm_nova_string(vm, src + cap.inicio[g], cap.fim[g] - cap.inicio[g]);
                 if (!gs) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
                 v = MK_OBJ(gs);
             }
-            if (l->len >= l->cap && cresce_lista(vm, l) != 0) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
+            if (l->len >= l->cap && ps_vm_cresce_lista(vm, l) != 0) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
             l->itens[l->len++] = v;
         }
         /* Separador VAZIO divide também: `split("", "abc")` dá ['', 'a',
@@ -10943,9 +10873,9 @@ static int rx_split(VM *vm, PSRegex *r, const char *src, int slen, int64_t maxsp
         ini_campo = de = cap.fim[0];
         proibido = (cap.fim[0] == cap.inicio[0]) ? de : -1;
     }
-    PSString *ultimo = nova_string(vm, src + ini_campo, slen - ini_campo);
+    PSString *ultimo = ps_vm_nova_string(vm, src + ini_campo, slen - ini_campo);
     if (!ultimo) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
-    if (l->len >= l->cap && cresce_lista(vm, l) != 0) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
+    if (l->len >= l->cap && ps_vm_cresce_lista(vm, l) != 0) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
     l->itens[l->len++] = MK_OBJ(ultimo);
     vm->sp--;
     *out = MK_OBJ(l);
@@ -11100,7 +11030,7 @@ static int mod_regex_escape(VM *vm, Value *args, int n, Value *out)
         if (especial && sb_bytes(&b, "\\", 1) != 0) { BERRO(vm, "MemoryError", "sem memoria"); }
         if (sb_bytes(&b, s->chars + i, 1) != 0) { BERRO(vm, "MemoryError", "sem memoria"); }
     }
-    PSString *r = nova_string(vm, b.b ? b.b : "", b.n);
+    PSString *r = ps_vm_nova_string(vm, b.b ? b.b : "", b.n);
     if (!r) BERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(r);
     return 0;
@@ -11153,7 +11083,7 @@ static int met_get_json(VM *vm, Value alvo, Value *args, int n, Value *out)
     Value dados;
     char erro_antes[sizeof(vm->erro)];
     memcpy(erro_antes, vm->erro, sizeof(erro_antes));
-    if (mod_json_parse(vm, um, 1, &dados) != 0) {
+    if (ps_vm_json_parse_texto(vm, um, 1, &dados) != 0) {
         memcpy(vm->erro, erro_antes, sizeof(erro_antes));
         vm->erro_tipo[0] = '\0';
         *out = MK_NULL();
@@ -11166,7 +11096,7 @@ static int met_get_json(VM *vm, Value alvo, Value *args, int n, Value *out)
 }
 
 static const MembroMod MOD_JSON[] = {
-    { "parse", mod_json_parse, 0, "text" }, { "stringify", mod_json_stringify, 0, "value" },
+    { "parse", ps_vm_json_parse_texto, 0, "text" }, { "stringify", mod_json_stringify, 0, "value" },
 };
 static const MembroMod MOD_DATE[] = {
     { "time", mod_date_time, 0, NULL }, { "today", mod_date_today, 0, NULL },
@@ -11637,7 +11567,7 @@ static __attribute__((noinline)) PSString *msg_do_pego(VM *vm, char *msgbuf, siz
         if (l > 0) snprintf(msgbuf, cap, "%s (linha %d)", vm->erro, l);
         else snprintf(msgbuf, cap, "%s", vm->erro);
     }
-    PSString *msg = nova_string(vm, msgbuf, (int)strlen(msgbuf));
+    PSString *msg = ps_vm_nova_string(vm, msgbuf, (int)strlen(msgbuf));
     if (msg) vm->pego_msg = (Obj *)msg;
     return msg;
 }
@@ -11727,13 +11657,13 @@ static int ds_achata(VM *vm, Value v, Value *out, const char *quem)
         BERRO(vm, "RecursionError", "%s(): Entity aninhada demais (ou que contem a si mesma)", quem);
     if (EH_INST(v)) {
         PSDict *d = COMO_INST(v)->campos;
-        PSDict *r = novo_dict(vm, d && d->count > 0 ? d->count : 1);
+        PSDict *r = ps_vm_novo_dict(vm, d && d->count > 0 ? d->count : 1);
         if (!r) BERRO(vm, "MemoryError", "sem memoria em %s()", quem);
         if (d) for (int i = 0; i < d->usados; i++) {
             if (d->entradas[i].estado != 1) continue;
             Value cv;
             if (ds_achata(vm, d->entradas[i].valor, &cv, quem) != 0) return -1;
-            if (dict_set(vm, r, &d->entradas[i].chave, &cv) != 0)
+            if (ps_vm_dict_set(vm, r, &d->entradas[i].chave, &cv) != 0)
                 BERRO(vm, "MemoryError", "sem memoria em %s()", quem);
         }
         *out = MK_OBJ(r);
@@ -11754,13 +11684,13 @@ static int ds_achata(VM *vm, Value v, Value *out, const char *quem)
     }
     if (EH_DICT(v)) {
         PSDict *d = COMO_DICT(v);
-        PSDict *r = novo_dict(vm, d->count > 0 ? d->count : 1);
+        PSDict *r = ps_vm_novo_dict(vm, d->count > 0 ? d->count : 1);
         if (!r) BERRO(vm, "MemoryError", "sem memoria em %s()", quem);
         for (int i = 0; i < d->usados; i++) {
             if (d->entradas[i].estado != 1) continue;
             Value cv;
             if (ds_achata(vm, d->entradas[i].valor, &cv, quem) != 0) return -1;
-            if (dict_set(vm, r, &d->entradas[i].chave, &cv) != 0)
+            if (ps_vm_dict_set(vm, r, &d->entradas[i].chave, &cv) != 0)
                 BERRO(vm, "MemoryError", "sem memoria em %s()", quem);
         }
         *out = MK_OBJ(r);
@@ -12186,7 +12116,7 @@ static int mod_bytes_tolist(VM *vm, Value *args, int n, Value *out)
     EXIGE_ARGS(vm, "tolist", 1);
     if (!EH_BYTES(args[0])) BY_ERRO_TIPO(vm, "tolist() argument 1 must be byte, not %s", by_nome(args[0]));
     PSString *b = COMO_BYTES(args[0]);
-    PSList *l = lista_com_cap(vm, b->len, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, b->len, OBJ_LIST);
     if (!l) BERRO(vm, "MemoryError", "sem memoria");
     for (int i = 0; i < b->len; i++) l->itens[i] = MK_INT((unsigned char)b->chars[i]);
     l->len = b->len;
@@ -12442,21 +12372,21 @@ static int mod_jwt_check(VM *vm, Value *args, int n, Value *out)
     if (npay < 0) { free(pay); return 0; }
 
     Value texto;
-    PSString *ps = nova_string(vm, (const char *)pay, (int)npay);
+    PSString *ps = ps_vm_nova_string(vm, (const char *)pay, (int)npay);
     free(pay);
     if (!ps) BERRO(vm, "MemoryError", "sem memoria");
     texto = MK_OBJ(ps);
     if (ps_vm_fixa_raiz(vm, texto) != 0) BERRO(vm, "RuntimeError", "estouro da pilha");
     Value payload;
     Value um[1] = { texto };
-    int rc = mod_json_parse(vm, um, 1, &payload);
+    int rc = ps_vm_json_parse_texto(vm, um, 1, &payload);
     vm->sp--;
     if (rc != 0) { vm->erro[0] = '\0'; vm->erro_tipo[0] = '\0'; return 0; }
     if (!EH_DICT(payload)) return 0;
 
     /* `exp` no passado invalida — em segundos desde a época, como o `time()` */
     Value chave_exp, valor_exp;
-    PSString *ce = nova_string(vm, "exp", 3);
+    PSString *ce = ps_vm_nova_string(vm, "exp", 3);
     if (!ce) BERRO(vm, "MemoryError", "sem memoria");
     chave_exp = MK_OBJ(ce);
     if (dict_get(COMO_DICT(payload), &chave_exp, &valor_exp) == 0) {
@@ -12485,14 +12415,14 @@ static int mod_sys_argv(VM *vm, Value *args, int n, Value *out)
 {
     (void)args; (void)n;
     const char *prog = vm->nome_script[0] ? vm->nome_script : "__main__";
-    PSList *l = lista_com_cap(vm, vm->argc_user + 1, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, vm->argc_user + 1, OBJ_LIST);
     if (!l) BERRO(vm, "MemoryError", "sem memoria");
     if (ps_vm_fixa_raiz(vm, MK_OBJ(l)) != 0) BERRO(vm, "RuntimeError", "estouro da pilha");
-    PSString *p0 = nova_string(vm, prog, (int)strlen(prog));
+    PSString *p0 = ps_vm_nova_string(vm, prog, (int)strlen(prog));
     if (!p0) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
     l->itens[l->len++] = MK_OBJ(p0);
     for (int i = 0; i < vm->argc_user; i++) {
-        PSString *a = nova_string(vm, vm->argv_user[i], (int)strlen(vm->argv_user[i]));
+        PSString *a = ps_vm_nova_string(vm, vm->argv_user[i], (int)strlen(vm->argv_user[i]));
         if (!a) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
         l->itens[l->len++] = MK_OBJ(a);
     }
@@ -12770,7 +12700,7 @@ static int escreve_em(VM *vm, FILE *f, Value *args, int n, Value *out, int sempr
     TXTBUF_AUTO t = {0};
     if (ps_vm_valor_para_texto(&t, &args[0], 0) != 0) { BERRO(vm, "MemoryError", "sem memoria"); }
     fwrite(t.b ? t.b : "", 1, (size_t)t.n, f);
-    int quebra = sempre_quebra || (n == 2 && val_truthy(&args[1]));
+    int quebra = sempre_quebra || (n == 2 && ps_vm_truthy(&args[1]));
     if (quebra) fputc('\n', f);
     fflush(f);
     *out = MK_NULL();
@@ -13079,7 +13009,7 @@ static int mod_dotenv_load(VM *vm, Value *args, int n, Value *out)
         }
     }
 
-    PSDict *d = novo_dict(vm, 8);
+    PSDict *d = ps_vm_novo_dict(vm, 8);
     if (!d) BERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(d);
     if (!caminho[0]) return 0;                /* sem .env: dict vazio, não erro */
@@ -13127,11 +13057,11 @@ static int mod_dotenv_load(VM *vm, Value *args, int n, Value *out)
             valor++;
         }
         setenv(chave, valor, 0);              /* 0 = não sobrescreve */
-        PSString *kc = nova_string(vm, chave, (int)strlen(chave));
-        PSString *vc = kc ? nova_string(vm, valor, (int)strlen(valor)) : NULL;
+        PSString *kc = ps_vm_nova_string(vm, chave, (int)strlen(chave));
+        PSString *vc = kc ? ps_vm_nova_string(vm, valor, (int)strlen(valor)) : NULL;
         if (!kc || !vc) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
         Value kv = MK_OBJ(kc), vv = MK_OBJ(vc);
-        if (dict_set(vm, d, &kv, &vv) != 0) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
+        if (ps_vm_dict_set(vm, d, &kv, &vv) != 0) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
     }
     vm->sp--;
     return 0;
@@ -13372,7 +13302,7 @@ static int par_boolean(VM *vm, Value *args, int n, Value *out)
         *out = MK_BOOL(!falso);
         return 0;
     }
-    *out = MK_BOOL(val_truthy(&args[0]));
+    *out = MK_BOOL(ps_vm_truthy(&args[0]));
     return 0;
 }
 
@@ -13400,7 +13330,7 @@ static int par_json(VM *vm, Value *args, int n, Value *out)
     if (EH_DICT(args[0]) || EH_SEQ(args[0])) { *out = args[0]; return 0; }
     if (EH_STRING(args[0])) {
         Value um[1] = { args[0] };
-        if (mod_json_parse(vm, um, 1, out) == 0) {
+        if (ps_vm_json_parse_texto(vm, um, 1, out) == 0) {
             /* o JSON que é dict ou lista; um escalar (`"123"`) não é o que a
              * função promete (`dict | list`) e cai no dict vazio, como o JSON
              * quebrado — num `dict d = ...` ele quebrava rodando */
@@ -13410,7 +13340,7 @@ static int par_json(VM *vm, Value *args, int n, Value *out)
             vm->erro[0] = '\0'; vm->erro_tipo[0] = '\0';
         }
     }
-    PSDict *d = novo_dict(vm, 1);
+    PSDict *d = ps_vm_novo_dict(vm, 1);
     if (!d) BERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(d);
     return 0;
@@ -13424,7 +13354,7 @@ static int par_array(VM *vm, Value *args, int n, Value *out)
         Value um[1] = { args[0] };
         return nativa_list(vm, um, 1, out);    /* dict vira lista de CHAVES */
     }
-    PSList *l = lista_com_cap(vm, 1, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, 1, OBJ_LIST);
     if (!l) BERRO(vm, "MemoryError", "sem memoria");
     l->itens[0] = args[0];
     l->len = 1;
@@ -13520,13 +13450,13 @@ static int csv_campo(CsvLeitor *c, SBuf *saida, int *fim_linha)
 static int csv_para_lista(VM *vm, const char *texto, int tam, Value *out)
 {
     CsvLeitor c = { texto, tam, 0 };
-    PSList *linhas = lista_com_cap(vm, 4, OBJ_LIST);
+    PSList *linhas = ps_vm_lista_com_cap(vm, 4, OBJ_LIST);
     if (!linhas) BERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(linhas);
     if (ps_vm_fixa_raiz(vm, *out) != 0) BERRO(vm, "RuntimeError", "estouro da pilha");
 
     /* cabeçalho */
-    PSList *cab = lista_com_cap(vm, 4, OBJ_LIST);
+    PSList *cab = ps_vm_lista_com_cap(vm, 4, OBJ_LIST);
     if (!cab) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
     if (ps_vm_fixa_raiz(vm, MK_OBJ(cab)) != 0) { vm->sp--; BERRO(vm, "RuntimeError", "estouro"); }
     SBUF_AUTO campo = {0};
@@ -13536,9 +13466,9 @@ static int csv_para_lista(VM *vm, const char *texto, int tam, Value *out)
      * da linha */
     while (!fim) {
         if (csv_campo(&c, &campo, &fim) != 0) goto sem_memoria;
-        PSString *k = nova_string(vm, campo.b ? campo.b : "", campo.n);
+        PSString *k = ps_vm_nova_string(vm, campo.b ? campo.b : "", campo.n);
         if (!k) goto sem_memoria;
-        if (cab->len >= cab->cap && cresce_lista(vm, cab) != 0) goto sem_memoria;
+        if (cab->len >= cab->cap && ps_vm_cresce_lista(vm, cab) != 0) goto sem_memoria;
         cab->itens[cab->len++] = MK_OBJ(k);
     }
 
@@ -13550,7 +13480,7 @@ static int csv_para_lista(VM *vm, const char *texto, int tam, Value *out)
             c.i++;
             continue;
         }
-        PSDict *d = novo_dict(vm, cab->len + 1);
+        PSDict *d = ps_vm_novo_dict(vm, cab->len + 1);
         if (!d) goto sem_memoria;
         Value dv = MK_OBJ(d);
         if (ps_vm_fixa_raiz(vm, dv) != 0) goto sem_memoria;
@@ -13559,29 +13489,29 @@ static int csv_para_lista(VM *vm, const char *texto, int tam, Value *out)
         fim = 0;
         while (!fim) {
             if (csv_campo(&c, &campo, &fim) != 0) { vm->sp--; goto sem_memoria; }
-            PSString *v = nova_string(vm, campo.b ? campo.b : "", campo.n);
+            PSString *v = ps_vm_nova_string(vm, campo.b ? campo.b : "", campo.n);
             if (!v) { vm->sp--; goto sem_memoria; }
             Value vv = MK_OBJ(v);
             if (col < cab->len) {
-                if (dict_set(vm, d, &cab->itens[col], &vv) != 0) { vm->sp--; goto sem_memoria; }
+                if (ps_vm_dict_set(vm, d, &cab->itens[col], &vv) != 0) { vm->sp--; goto sem_memoria; }
             } else {
                 if (!sobra) {
-                    sobra = lista_com_cap(vm, 2, OBJ_LIST);
+                    sobra = ps_vm_lista_com_cap(vm, 2, OBJ_LIST);
                     if (!sobra) { vm->sp--; goto sem_memoria; }
                     Value ch = MK_NULL(), lv = MK_OBJ(sobra);
-                    if (dict_set(vm, d, &ch, &lv) != 0) { vm->sp--; goto sem_memoria; }
+                    if (ps_vm_dict_set(vm, d, &ch, &lv) != 0) { vm->sp--; goto sem_memoria; }
                 }
-                if (sobra->len >= sobra->cap && cresce_lista(vm, sobra) != 0) { vm->sp--; goto sem_memoria; }
+                if (sobra->len >= sobra->cap && ps_vm_cresce_lista(vm, sobra) != 0) { vm->sp--; goto sem_memoria; }
                 sobra->itens[sobra->len++] = vv;
             }
             col++;
         }
         for (int i = col; i < cab->len; i++) {
             Value nulo = MK_NULL();
-            if (dict_set(vm, d, &cab->itens[i], &nulo) != 0) { vm->sp--; goto sem_memoria; }
+            if (ps_vm_dict_set(vm, d, &cab->itens[i], &nulo) != 0) { vm->sp--; goto sem_memoria; }
         }
         vm->sp--;
-        if (linhas->len >= linhas->cap && cresce_lista(vm, linhas) != 0) goto sem_memoria;
+        if (linhas->len >= linhas->cap && ps_vm_cresce_lista(vm, linhas) != 0) goto sem_memoria;
         linhas->itens[linhas->len++] = dv;
     }
     vm->sp -= 2;
@@ -13752,10 +13682,10 @@ static int mod_os_loadfile(VM *vm, Value *args, int n, Value *out)
         return rc;
     }
     if (!strcmp(ext, ".json")) {
-        PSString *txt = nova_string(vm, b.b ? b.b : "", b.n);
+        PSString *txt = ps_vm_nova_string(vm, b.b ? b.b : "", b.n);
         if (!txt) BERRO(vm, "MemoryError", "sem memoria");
         Value um[1] = { MK_OBJ(txt) };
-        return mod_json_parse(vm, um, 1, out);
+        return ps_vm_json_parse_texto(vm, um, 1, out);
     }
     return devolve_sbuf(vm, &b, out);
 }
@@ -13856,7 +13786,7 @@ static int mod_os_writefile(VM *vm, Value *args, int n, Value *out)
     if (ps_vm_grava_e_fecha(f, dados, (size_t)ndados) != 0)
         { int e = errno; if (fixado) vm->sp--; return ps_vm_erro_sistema(vm, e, p->chars, NULL); }
     if (fixado) vm->sp--;             /* os bytes convertidos ja foram gravados */
-    PSString *rp = nova_string(vm, p->chars, p->len);
+    PSString *rp = ps_vm_nova_string(vm, p->chars, p->len);
     if (!rp) BERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(rp);
     return 0;
@@ -13867,7 +13797,7 @@ static int mod_os_mkdir(VM *vm, Value *args, int n, Value *out)
     if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "mkdir", 1, 2, n);
     PSString *p;
     if (os_caminho(vm, args[0], "mkdir", "o caminho", &p) != 0) return -1;
-    int ok_existir = (n == 2) && val_truthy(&args[1]);
+    int ok_existir = (n == 2) && ps_vm_truthy(&args[1]);
     /* cria a cadeia inteira, como `makedirs`; cortado, criaria OUTRA pasta e
      * responderia ok */
     char tmp[PS_CAMINHO_MAX];
@@ -14001,7 +13931,7 @@ static int mod_os_rmdir(VM *vm, Value *args, int n, Value *out)
     if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "rmdir", 1, 2, n);
     PSString *p;
     if (os_caminho(vm, args[0], "rmdir", "o caminho", &p) != 0) return -1;
-    int forca = (n == 2) && val_truthy(&args[1]);
+    int forca = (n == 2) && ps_vm_truthy(&args[1]);
     /* Sem `force`, só remove diretório VAZIO — apagar conteúdo sem o usuário
      * pedir é destrutivo demais pra ser o padrão. */
     int rc = forca ? apaga_arvore(p->chars) : rmdir(p->chars);
@@ -14021,7 +13951,7 @@ static int mod_os_ls(VM *vm, Value *args, int n, Value *out)
     }
     DIR *d = opendir(dir);
     if (!d) return ps_vm_erro_sistema(vm, errno, dir, NULL);
-    PSList *l = lista_com_cap(vm, 8, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, 8, OBJ_LIST);
     if (!l) { closedir(d); BERRO(vm, "MemoryError", "sem memoria"); }
     if (ps_vm_fixa_raiz(vm, MK_OBJ(l)) != 0) { closedir(d); BERRO(vm, "RuntimeError", "estouro"); }
     struct dirent *e;
@@ -14038,23 +13968,23 @@ static int mod_os_ls(VM *vm, Value *args, int n, Value *out)
         int eh_dir = (stat(cam, &st) == 0 && S_ISDIR(st.st_mode));
         int64_t tam = (!eh_dir && stat(cam, &st) == 0) ? (int64_t)st.st_size : 0;
 
-        PSDict *item = novo_dict(vm, 4);
+        PSDict *item = ps_vm_novo_dict(vm, 4);
         if (!item) { closedir(d); vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
         Value iv = MK_OBJ(item);
         if (ps_vm_fixa_raiz(vm, iv) != 0) { closedir(d); vm->sp--; BERRO(vm, "RuntimeError", "estouro"); }
-        PSString *kn = nova_string(vm, "name", 4);
-        PSString *vn = nova_string(vm, e->d_name, (int)strlen(e->d_name));
-        PSString *kt = nova_string(vm, "type", 4);
-        PSString *vt = nova_string(vm, eh_dir ? "dir" : "file", eh_dir ? 3 : 4);
-        PSString *ks = nova_string(vm, "size", 4);
+        PSString *kn = ps_vm_nova_string(vm, "name", 4);
+        PSString *vn = ps_vm_nova_string(vm, e->d_name, (int)strlen(e->d_name));
+        PSString *kt = ps_vm_nova_string(vm, "type", 4);
+        PSString *vt = ps_vm_nova_string(vm, eh_dir ? "dir" : "file", eh_dir ? 3 : 4);
+        PSString *ks = ps_vm_nova_string(vm, "size", 4);
         if (!kn || !vn || !kt || !vt || !ks) { closedir(d); vm->sp -= 2; BERRO(vm, "MemoryError", "sem memoria"); }
         Value k1 = MK_OBJ(kn), v1 = MK_OBJ(vn), k2 = MK_OBJ(kt), v2 = MK_OBJ(vt), k3 = MK_OBJ(ks), v3 = MK_INT(tam);
-        if (dict_set(vm, item, &k1, &v1) != 0 || dict_set(vm, item, &k2, &v2) != 0
-                || dict_set(vm, item, &k3, &v3) != 0) {
+        if (ps_vm_dict_set(vm, item, &k1, &v1) != 0 || ps_vm_dict_set(vm, item, &k2, &v2) != 0
+                || ps_vm_dict_set(vm, item, &k3, &v3) != 0) {
             closedir(d); vm->sp -= 2; BERRO(vm, "MemoryError", "sem memoria");
         }
         vm->sp--;
-        if (l->len >= l->cap && cresce_lista(vm, l) != 0) { closedir(d); vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
+        if (l->len >= l->cap && ps_vm_cresce_lista(vm, l) != 0) { closedir(d); vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
         l->itens[l->len++] = iv;
     }
     closedir(d);
@@ -14171,18 +14101,18 @@ static int mod_os_environ(VM *vm, Value *args, int n, Value *out)
         if (!v) { *out = MK_NULL(); return 0; }
         return ps_vm_devolve_texto(vm, out, v, (int)strlen(v));
     }
-    PSDict *d = novo_dict(vm, 32);
+    PSDict *d = ps_vm_novo_dict(vm, 32);
     if (!d) BERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(d);
     if (ps_vm_fixa_raiz(vm, *out) != 0) BERRO(vm, "RuntimeError", "estouro da pilha");
     for (char **e = environ; *e; e++) {
         const char *igual = strchr(*e, '=');
         if (!igual) continue;
-        PSString *k = nova_string(vm, *e, (int)(igual - *e));
-        PSString *v = k ? nova_string(vm, igual + 1, (int)strlen(igual + 1)) : NULL;
+        PSString *k = ps_vm_nova_string(vm, *e, (int)(igual - *e));
+        PSString *v = k ? ps_vm_nova_string(vm, igual + 1, (int)strlen(igual + 1)) : NULL;
         if (!k || !v) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
         Value kv = MK_OBJ(k), vv = MK_OBJ(v);
-        if (dict_set(vm, d, &kv, &vv) != 0) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
+        if (ps_vm_dict_set(vm, d, &kv, &vv) != 0) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
     }
     vm->sp--;
     return 0;
@@ -14301,7 +14231,7 @@ static int checa_exec_erro(VM *vm, int rfd, const char *prog)
 /* Lê tudo que o processo escreveu. `stdout` vazio cai pro `stderr`: comando
  * que falhou tem a mensagem lá, e devolver vazio esconderia o motivo. */
 static void proc_filho_limpa(int canal);   /* def. junto do processo vivo */
-static void fib_offload(VM *vm, void (*fn)(void *), void *arg);
+static void fib_offload(VM *vm, void (*fn)(void *), void *arg);   /* def. junto do jinker */
 
 /* Drena os dois canos do filho e espera ele terminar. Roda numa THREAD (pelo
  * `fib_offload`), então não toca na VM: só fds, SBuf e waitpid.
@@ -14398,7 +14328,7 @@ static int roda_processo(VM *vm, const char *cmd_sh, char *const *argv_,
             return -1;
         }
         EsperaProc e; e.pid = pid; e.st = 0;
-        fib_offload(vm, espera_proc_off, &e);   /* não trava as outras fibras */
+        ps_vm_fib_offload(vm, espera_proc_off, &e);   /* não trava as outras fibras */
         *out = MK_NULL();
         return 0;
     }
@@ -14450,14 +14380,13 @@ static int roda_processo(VM *vm, const char *cmd_sh, char *const *argv_,
     /* A espera CEDE: dentro do jinker ou de um `async`, esperar o comando
      * terminar travava o worker inteiro — as outras requisições ficavam na
      * fila atrás de um `os.cmd`. */
-    fib_offload(vm, drena_proc_off, &dp);
+    ps_vm_fib_offload(vm, drena_proc_off, &dp);
     if (dp.estourou) BERRO(vm, "MemoryError", "sem memoria");
     return devolve_saida(vm, &so, &se, out);
 }
 
 #else /* PS_SO_WINDOWS */
 
-static void fib_offload(VM *vm, void (*fn)(void *), void *arg);
 
 /* Windows: o mesmo contrato, pelo CreateProcess. Programa que não existe
  * falha já no disparo (o CreateProcess devolve o erro), sem o cano do erro de
@@ -14528,7 +14457,7 @@ static int roda_processo(VM *vm, const char *cmd_sh, char *const *argv_,
         if (ps_w_proc_cria(cmd_sh, argv_, -1, -1, -1, 0, &w) != 0)
             return proc_nao_disparou(vm, errno, cmd_sh ? NULL : argv_[0]);
         EsperaProc e; e.w = &w; e.st = 0;
-        fib_offload(vm, espera_proc_off, &e);   /* não trava as outras fibras */
+        ps_vm_fib_offload(vm, espera_proc_off, &e);   /* não trava as outras fibras */
         ps_w_proc_solta(&w);
         *out = MK_NULL();
         return 0;
@@ -14549,7 +14478,7 @@ static int roda_processo(VM *vm, const char *cmd_sh, char *const *argv_,
     dp.fds[0] = po[0]; dp.fds[1] = pe[0];
     dp.destino[0] = &so; dp.destino[1] = &se;
     dp.w = &w; dp.st = 0; dp.estourou = 0;
-    fib_offload(vm, drena_proc_off, &dp);
+    ps_vm_fib_offload(vm, drena_proc_off, &dp);
     ps_w_proc_solta(&w);
     if (dp.estourou) BERRO(vm, "MemoryError", "sem memoria");
     return devolve_saida(vm, &so, &se, out);
@@ -14564,7 +14493,7 @@ static int mod_os_cmd(VM *vm, Value *args, int n, Value *out)
             || ps_vm_sem_byte_nulo(vm, c, "o comando", "argumento de programa") != 0) return -1;
     /* COM shell: `;` `|` `$` são interpretados. Dado de usuário aqui é
      * injeção — pra isso existe o `run`, que não passa por shell. */
-    return roda_processo(vm, c->chars, NULL, (n == 2) && val_truthy(&args[1]), out);
+    return roda_processo(vm, c->chars, NULL, (n == 2) && ps_vm_truthy(&args[1]), out);
 }
 
 /* Vetor de argumentos do `run` sem teto. Era `char *vetor[64]`: lista com
@@ -14681,7 +14610,6 @@ static int os_run_dispara(VM *vm, char **vetor, int capturar, Value *out)
  * Toda espera passa pelo `fib_offload`: dentro do jinker ou de um `async`,
  * esperar o filho não trava as outras requisições. */
 
-static void fib_offload(VM *vm, void (*fn)(void *), void *arg);   /* def. junto do jinker */
 
 /* O que TODO filho faz entre o fork e o exec.
  *
@@ -14915,7 +14843,7 @@ static int proc_enche(VM *vm, PSProcesso *p, int stderr_lado)
     int fd = stderr_lado ? p->fd_err : p->fd_out;
     if (fd < 0) return 0;
     ProcLerOff o; o.fd = fd; o.lidos = 0; o.err = 0;
-    fib_offload(vm, proc_ler_off, &o);         /* esperar o filho não trava as fibras */
+    ps_vm_fib_offload(vm, proc_ler_off, &o);         /* esperar o filho não trava as fibras */
     if (o.lidos < 0) {
         /* pty fechado do outro lado dá EIO: é o fim da saída, não erro */
         if (o.err == EIO && p->eh_pty) return 0;
@@ -14938,7 +14866,7 @@ static int proc_entrega(VM *vm, PSProcesso *p, int stderr_lado, int n, Value *ou
     int quer = n < *nbuf ? n : *nbuf;
     quer -= proc_sobra_utf8(*buf, quer);
     if (quer < 0) quer = 0;
-    PSString *s = nova_string(vm, *buf, quer);
+    PSString *s = ps_vm_nova_string(vm, *buf, quer);
     if (!s) MERRO(vm, "MemoryError", "sem memoria");
     memmove(*buf, *buf + quer, (size_t)(*nbuf - quer));
     *nbuf -= quer;
@@ -14992,7 +14920,7 @@ static int met_pr_read_err(VM *vm, Value alvo, Value *args, int n, Value *out)
      * filho já chegou junto no `read`. */
     if (p->eh_pty) {
         if (n > 1) return ps_vm_erro_aridade(vm, "read_err", 0, 1, n);
-        PSString *s = nova_string(vm, "", 0);
+        PSString *s = ps_vm_nova_string(vm, "", 0);
         if (!s) MERRO(vm, "MemoryError", "sem memoria");
         *out = MK_OBJ(s);
         return 0;
@@ -15065,7 +14993,7 @@ static int met_pr_wait(VM *vm, Value alvo, Value *args, int n, Value *out)
     if (p->terminou) { *out = MK_INT(p->codigo); return 0; }
     ProcEsperaOff o;
     PROC_ESPERA_DE(o, p);
-    fib_offload(vm, proc_espera_off, &o);
+    ps_vm_fib_offload(vm, proc_espera_off, &o);
     /* Outra tarefa leu o `returncode` enquanto este `wait()` esperava e
      * recolheu o filho (`proc_confere`): o `waitpid` daqui dá ECHILD, e o
      * código já está guardado. */
@@ -15156,7 +15084,7 @@ static int os_run_captura_pty(VM *vm, char **vetor, Value *out)
     }
     ProcEsperaOff o;
     PROC_ESPERA_DE(o, p);
-    fib_offload(vm, proc_espera_off, &o);
+    ps_vm_fib_offload(vm, proc_espera_off, &o);
     p->terminou = 1;
     p->codigo = PROC_CODIGO(o.st);
     /* no Windows a entrada do console é um cano à parte */
@@ -15182,8 +15110,8 @@ static int mod_os_run(VM *vm, Value *args, int n, Value *out)
     if (n >= 2 && EH_STRING(args[1]) && !vivo)
         BERRO(vm, "ValueError", "run(): capture de texto so aceita \"live\" (veio \"%.20s\")",
               COMO_STRING(args[1])->chars);
-    int capturar = !vivo && (n >= 2) && val_truthy(&args[1]);
-    int pty = (n == 3) && val_truthy(&args[2]);
+    int capturar = !vivo && (n >= 2) && ps_vm_truthy(&args[1]);
+    int pty = (n == 3) && ps_vm_truthy(&args[2]);
     if (pty && !vivo && !capturar)
         BERRO(vm, "ValueError",
               "run(): pty=True precisa de capture=\"live\" ou capture=True (ninguem leria o terminal)");
@@ -15409,13 +15337,13 @@ static int sql_liga_params(VM *vm, sqlite3 *db, sqlite3_stmt *stmt, Value pars)
 static int sql_linha(VM *vm, sqlite3_stmt *stmt, Value *out)
 {
     int ncols = sqlite3_column_count(stmt);
-    PSDict *d = novo_dict(vm, ncols > 0 ? ncols : 1);
+    PSDict *d = ps_vm_novo_dict(vm, ncols > 0 ? ncols : 1);
     if (!d) { snprintf(vm->erro, sizeof(vm->erro), "sem memoria"); return -1; }
     *out = MK_OBJ(d);
     if (ps_vm_fixa_raiz(vm, *out) != 0) { snprintf(vm->erro, sizeof(vm->erro), "estouro da pilha"); return -1; }
     for (int c = 0; c < ncols; c++) {
         const char *nome = sqlite3_column_name(stmt, c);
-        PSString *k = nova_string(vm, nome ? nome : "?", nome ? (int)strlen(nome) : 1);
+        PSString *k = ps_vm_nova_string(vm, nome ? nome : "?", nome ? (int)strlen(nome) : 1);
         if (!k) { vm->sp--; snprintf(vm->erro, sizeof(vm->erro), "sem memoria"); return -1; }
         Value kv = MK_OBJ(k), vv;
         switch (sqlite3_column_type(stmt, c)) {
@@ -15436,14 +15364,14 @@ static int sql_linha(VM *vm, sqlite3_stmt *stmt, Value *out)
                 const unsigned char *t = sqlite3_column_text(stmt, c);
                 int nb = sqlite3_column_bytes(stmt, c);
                 if (ps_vm_fixa_raiz(vm, kv) != 0) { vm->sp--; snprintf(vm->erro, sizeof(vm->erro), "estouro"); return -1; }
-                PSString *tx = nova_string(vm, t ? (const char *)t : "", nb);
+                PSString *tx = ps_vm_nova_string(vm, t ? (const char *)t : "", nb);
                 vm->sp--;
                 if (!tx) { vm->sp--; snprintf(vm->erro, sizeof(vm->erro), "sem memoria"); return -1; }
                 vv = MK_OBJ(tx);
                 break;
             }
         }
-        if (dict_set(vm, d, &kv, &vv) != 0) { vm->sp--; snprintf(vm->erro, sizeof(vm->erro), "sem memoria"); return -1; }
+        if (ps_vm_dict_set(vm, d, &kv, &vv) != 0) { vm->sp--; snprintf(vm->erro, sizeof(vm->erro), "sem memoria"); return -1; }
     }
     vm->sp--;
     return 0;
@@ -15568,7 +15496,7 @@ static int met_sqlcur_executemany(VM *vm, Value alvo, Value *args, int n, Value 
 static int sql_busca(VM *vm, Value alvo, int64_t quantos, Value *out)
 {
     PSSqlCur *cur = COMO_SQLCUR(alvo);
-    PSList *l = lista_com_cap(vm, 4, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, 4, OBJ_LIST);
     if (!l) MERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(l);
     if (ps_vm_fixa_raiz(vm, *out) != 0) MERRO(vm, "RuntimeError", "estouro da pilha");
@@ -15588,7 +15516,7 @@ static int sql_busca(VM *vm, Value alvo, int64_t quantos, Value *out)
         }
         Value linha;
         if (sql_linha(vm, cur->stmt, &linha) != 0) { vm->sp--; return -1; }
-        if (l->len >= l->cap && cresce_lista(vm, l) != 0) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
+        if (l->len >= l->cap && ps_vm_cresce_lista(vm, l) != 0) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
         l->itens[l->len++] = linha;
     }
     vm->sp--;
@@ -15733,278 +15661,6 @@ static const MembroMod MOD_SQLITE3[] = {
 };
 
 
-/* ── módulo mail ────────────────────────────────────────────────────────── */
-/* SMTP/IMAP/MIME em C (libmail.c). O `conn` recebe o HOST como está escrito,
- * sem tabela de provedores. Sem porta, usa a do modo: 25/143 em texto puro,
- * 587/993 com TLS. */
-#define MAIL_PORTA_SMTP 25
-#define MAIL_PORTA_SMTP_TLS 587
-#define MAIL_PORTA_IMAP 143
-#define MAIL_PORTA_IMAP_TLS 993
-
-/* Erro de rede vira OSError; erro de uso (ordem errada de chamada) vira
- * RuntimeError — é a divisão entre erro de rede e erro de uso. */
-#define MAIL_ERRO_REDE(vm, msg) do { \
-    snprintf((vm)->erro, sizeof((vm)->erro), "%s", msg); \
-    snprintf((vm)->erro_tipo, sizeof((vm)->erro_tipo), "OSError"); \
-    return -1; \
-} while (0)
-
-/* ── MailMessage: construção ────────────────────────────────────────────── */
-
-int sb_txt(SBuf *b, const char *txt)
-{
-    return sb_bytes(b, txt, (int)strlen(txt));
-}
-
-static int mailmsg_add_cab(VM *vm, PSMailMsg *m, const char *nome, const char *valor)
-{
-    /* CR/LF num header abre um header NOVO: `subject("Oi\r\nBcc: x@y")` saia
-     * com um Bcc de verdade. O sb_header ja blindava o caso nao-ASCII via RFC
-     * 2047 — so o ASCII puro passava cru, e os dois ramos discordavam. */
-    if (strpbrk(valor, "\r\n")) {
-        char *r = repr_str_dup(valor, (int)strlen(valor));
-        char v[180];
-        snprintf(v, sizeof(v), "%s", r ? r : "");
-        free(r);
-        MERRO(vm, "ValueError",
-              "header value appears to contain an embedded header: %s", v);
-    }
-    if (m->ncabs >= m->cap_cabs) {
-        int nc = m->cap_cabs < 4 ? 4 : m->cap_cabs * 2;
-        MailCab *nn = realloc(m->cabs, sizeof(MailCab) * (size_t)nc);
-        if (!nn) MERRO(vm, "MemoryError", "sem memoria");
-        m->cabs = nn; m->cap_cabs = nc;
-    }
-    m->cabs[m->ncabs].nome = strdup(nome);
-    m->cabs[m->ncabs].valor = strdup(valor);
-    if (!m->cabs[m->ncabs].nome || !m->cabs[m->ncabs].valor) MERRO(vm, "MemoryError", "sem memoria");
-    m->ncabs++;
-    return 0;
-}
-
-static int mailmsg_add_parte(VM *vm, PSMailMsg *m, int anexo, const char *ct,
-                             const char *dados, size_t n)
-{
-    if (m->npartes >= m->cap_partes) {
-        int nc = m->cap_partes < 4 ? 4 : m->cap_partes * 2;
-        MailParte *nn = realloc(m->partes, sizeof(MailParte) * (size_t)nc);
-        if (!nn) MERRO(vm, "MemoryError", "sem memoria");
-        m->partes = nn; m->cap_partes = nc;
-    }
-    MailParte *p = &m->partes[m->npartes];
-    p->anexo = anexo;
-    p->ct = strdup(ct);
-    p->dados = malloc(n + 1);
-    if (!p->ct || !p->dados) MERRO(vm, "MemoryError", "sem memoria");
-    memcpy(p->dados, dados, n);
-    p->dados[n] = '\0';
-    p->ndados = n;
-    m->npartes++;
-    return 0;
-}
-
-static int texto_tem_nao_ascii(const char *s, int n)
-{
-    for (int i = 0; i < n; i++) if ((unsigned char)s[i] >= 0x80) return 1;
-    return 0;
-}
-
-/* base64 quebrado em linhas de 76, como o email lib. */
-static int sb_base64_76(SBuf *b, const char *dados, size_t n)
-{
-    char *tmp = malloc(((n + 2) / 3) * 4 + 4);
-    if (!tmp) return -1;
-    size_t nb = ps_base64_encode((const unsigned char *)dados, n, tmp);
-    for (size_t i = 0; i < nb; i += 76) {
-        size_t linha = nb - i < 76 ? nb - i : 76;
-        if (sb_bytes(b, tmp + i, (int)linha) != 0 || sb_bytes(b, "\n", 1) != 0) {
-            free(tmp); return -1;
-        }
-    }
-    free(tmp);
-    return 0;
-}
-
-/* Header, com RFC 2047 (=?utf-8?b?..?=) só quando tem byte não-ASCII. */
-static int sb_header(SBuf *b, const char *nome, const char *valor)
-{
-    if (sb_bytes(b, nome, (int)strlen(nome)) != 0 || sb_bytes(b, ": ", 2) != 0) return -1;
-    int nv = (int)strlen(valor);
-    if (!texto_tem_nao_ascii(valor, nv))
-        return sb_bytes(b, valor, nv) != 0 || sb_bytes(b, "\n", 1) != 0 ? -1 : 0;
-    char *tmp = malloc(((size_t)nv + 2) / 3 * 4 + 4);
-    if (!tmp) return -1;
-    size_t nb = ps_base64_encode((const unsigned char *)valor, (size_t)nv, tmp);
-    int rc = sb_bytes(b, "=?utf-8?b?", 10) != 0
-          || sb_bytes(b, tmp, (int)nb) != 0
-          || sb_bytes(b, "?=\n", 3) != 0;
-    free(tmp);
-    return rc ? -1 : 0;
-}
-
-/* Monta o MIME multipart/mixed. `boundary` fixo — quem compara normaliza. */
-#define MAIL_BOUNDARY "===============0000000000000000000=="
-
-static int mailmsg_monta(VM *vm, PSMailMsg *m, SBuf *b)
-{
-    if (sb_txt(b, "Content-Type: multipart/mixed; boundary=\"" MAIL_BOUNDARY "\"\n") != 0)
-        MERRO(vm, "MemoryError", "sem memoria");
-    if (sb_txt(b, "MIME-Version: 1.0\n") != 0) MERRO(vm, "MemoryError", "sem memoria");
-    for (int i = 0; i < m->ncabs; i++)
-        if (sb_header(b, m->cabs[i].nome, m->cabs[i].valor) != 0)
-            MERRO(vm, "MemoryError", "sem memoria");
-    if (sb_bytes(b, "\n", 1) != 0) MERRO(vm, "MemoryError", "sem memoria");
-
-    for (int i = 0; i < m->npartes; i++) {
-        MailParte *p = &m->partes[i];
-        if (sb_txt(b, "--" MAIL_BOUNDARY "\n") != 0) MERRO(vm, "MemoryError", "sem memoria");
-        if (p->anexo) {
-            char cd[512];
-            /* nome de arquivo com \r\n injetava header MIME na parte; sem
-             * aspas, nome com espaco ja saia quebrado. Nome de anexo vem de
-             * upload (request.file) ou de diretorio de terceiro. */
-            char nomeseg[300];
-            size_t nj = 0;
-            for (const char *q = p->ct; *q && nj + 1 < sizeof(nomeseg); q++)
-                if (*q != '\r' && *q != '\n' && *q != '"' && *q != '\\') nomeseg[nj++] = *q;
-            nomeseg[nj] = '\0';
-            snprintf(cd, sizeof(cd),
-                     "Content-Type: application/octet-stream\n"
-                     "MIME-Version: 1.0\n"
-                     "Content-Transfer-Encoding: base64\n"
-                     "Content-Disposition: attachment; filename=\"%s\"\n\n", nomeseg);
-            if (sb_txt(b, cd) != 0) MERRO(vm, "MemoryError", "sem memoria");
-        } else {
-            char ph[128];
-            snprintf(ph, sizeof(ph),
-                     "Content-Type: %s; charset=\"utf-8\"\n"
-                     "MIME-Version: 1.0\n"
-                     "Content-Transfer-Encoding: base64\n\n", p->ct);
-            if (sb_txt(b, ph) != 0) MERRO(vm, "MemoryError", "sem memoria");
-        }
-        if (sb_base64_76(b, p->dados, p->ndados) != 0) MERRO(vm, "MemoryError", "sem memoria");
-        if (sb_bytes(b, "\n", 1) != 0) MERRO(vm, "MemoryError", "sem memoria");
-    }
-    if (sb_txt(b, "--" MAIL_BOUNDARY "--\n") != 0) MERRO(vm, "MemoryError", "sem memoria");
-    return 0;
-}
-
-static int met_mm_from(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    ARGS_MET(vm, "fromAddress", 1);
-    if (!EH_STRING(args[0])) MERRO(vm, "TypeError", "fromAddress() argument 1 must be str, not %s",
-                                  ps_vm_nome_do_tipo_valor(args[0]));
-    if (mailmsg_add_cab(vm, COMO_MAILMSG(alvo), "From", COMO_STRING(args[0])->chars) != 0) return -1;
-    *out = alvo;
-    return 0;
-}
-static int met_mm_to(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    ARGS_MET(vm, "toAddress", 1);
-    if (!EH_STRING(args[0])) MERRO(vm, "TypeError", "toAddress() argument 1 must be str, not %s",
-                                  ps_vm_nome_do_tipo_valor(args[0]));
-    if (mailmsg_add_cab(vm, COMO_MAILMSG(alvo), "To", COMO_STRING(args[0])->chars) != 0) return -1;
-    *out = alvo;
-    return 0;
-}
-static int met_mm_subject(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    ARGS_MET(vm, "subject", 1);
-    if (!EH_STRING(args[0])) MERRO(vm, "TypeError", "subject() argument 1 must be str, not %s",
-                                  ps_vm_nome_do_tipo_valor(args[0]));
-    if (mailmsg_add_cab(vm, COMO_MAILMSG(alvo), "Subject", COMO_STRING(args[0])->chars) != 0) return -1;
-    *out = alvo;
-    return 0;
-}
-static int met_mm_body(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "body", 1, 2, n);
-    if (!EH_STRING(args[0])) MERRO(vm, "TypeError", "body() argument 1 must be str, not %s",
-                                  ps_vm_nome_do_tipo_valor(args[0]));
-    int html = (n == 2) && val_truthy(&args[1]);
-    PSString *c = COMO_STRING(args[0]);
-    if (mailmsg_add_parte(vm, COMO_MAILMSG(alvo), 0, html ? "text/html" : "text/plain",
-                          c->chars, (size_t)c->len) != 0) return -1;
-    *out = alvo;
-    return 0;
-}
-static int met_mm_attach(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    ARGS_MET(vm, "attach", 1);
-    PSMailMsg *m = COMO_MAILMSG(alvo);
-    if (EH_PFILE(args[0])) {
-        PSPoolFile *pf = COMO_PFILE(args[0]);
-        PSString *by = EH_BYTES(pf->conteudo) ? COMO_BYTES(pf->conteudo) : NULL;
-        if (mailmsg_add_parte(vm, m, 1, pf->nome, by ? by->chars : "",
-                              by ? (size_t)by->len : 0) != 0) return -1;
-        *out = MK_BOOL(1);
-        return 0;
-    }
-    /* O QRPoolFile é a imagem do QR ainda em memória (`qrcode.gen` e
-     * `QRImage.to_file`), com nome e bytes como o PoolFile. A página do
-     * `attach` promete anexá-lo, e o `to_file` ensina exatamente isso:
-     * aceitar aqui evita o desvio de gravar em disco só pra anexar. */
-    if (EH_QRFILE(args[0])) {
-        PSQRFile *q = COMO_QRFILE(args[0]);
-        PSString *by = EH_BYTES(q->conteudo) ? COMO_BYTES(q->conteudo) : NULL;
-        if (mailmsg_add_parte(vm, m, 1, q->nome, by ? by->chars : "",
-                              by ? (size_t)by->len : 0) != 0) return -1;
-        *out = MK_BOOL(1);
-        return 0;
-    }
-    if (EH_STRING(args[0])) {
-        if (CAMINHO_SEM_NUL(vm, COMO_STRING(args[0]), "o caminho") != 0) return -1;
-        const char *caminho = COMO_STRING(args[0])->chars;
-        /* Pasta é recusada ANTES de abrir, como no `open()` e no `os.readFile`:
-         * no Linux e no macOS o fopen de pasta sucede e quem falha é o fread
-         * (EISDIR), e no Windows o próprio abrir recusa com EACCES — o mesmo
-         * anexo dava dois erros conforme o sistema. */
-        struct stat st_anexo;
-        if (stat(caminho, &st_anexo) == 0 && S_ISDIR(st_anexo.st_mode))
-            BERRO(vm, "IOError", "[Errno %d] %s: '%.190s'", EISDIR, strerror(EISDIR), caminho);
-        FILE *f = fopen(caminho, "rb");
-        if (!f) {
-            int er = errno;
-            char fr[256];
-            if (frase_caminho_texto(fr, sizeof(fr), "o caminho", caminho)) BERRO(vm, "IOError", "%s", fr);
-            BERRO(vm, "IOError", "[Errno %d] %s: '%.190s'", er, strerror(er), caminho);
-        }
-        SBUF_AUTO b = {0};
-        char ped[4096];
-        size_t k;
-        while ((k = fread(ped, 1, sizeof(ped), f)) > 0)
-            if (sb_bytes(&b, ped, (int)k) != 0) { fclose(f); MERRO(vm, "MemoryError", "sem memoria"); }
-        if (ferror(f)) {
-            /* fopen de PASTA sucede no Linux, quem falha e o fread (EISDIR):
-             * o anexo saia com ZERO byte e o attach devolvia True */
-            int er = errno;
-            fclose(f);
-            BERRO(vm, "IOError", "[Errno %d] %s: '%.190s'", er, strerror(er), caminho);
-        }
-        fclose(f);
-        const char *base = ps_ultimo_sep(caminho);
-        base = base ? base + 1 : caminho;
-        int rc = mailmsg_add_parte(vm, m, 1, base, b.b ? b.b : "", (size_t)b.n);
-        if (rc != 0) return -1;
-        *out = MK_BOOL(1);
-        return 0;
-    }
-    MERRO(vm, "TypeError", "attach() argument 1 must be str, not %s",
-          ps_vm_nome_do_tipo_valor(args[0]));
-}
-static int met_mm_asstring(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    (void)args;
-    if (n != 0) return ps_vm_erro_aridade(vm, "get_as_string", 0, 0, n);
-    SBUF_AUTO b = {0};
-    if (mailmsg_monta(vm, COMO_MAILMSG(alvo), &b) != 0) { return -1; }
-    PSString *s = nova_string(vm, b.b ? b.b : "", b.n);
-    if (!s) MERRO(vm, "MemoryError", "sem memoria");
-    *out = MK_OBJ(s);
-    return 0;
-}
-
 /* ══ lib `sockets` ═══════════════════════════════════════════════════════════
  *
  * Toda a API: o objeto socket (bind, listen, accept, connect, send, recv...),
@@ -16023,7 +15679,6 @@ static int met_mm_asstring(VM *vm, Value alvo, Value *args, int n, Value *out)
  * só depois do offload voltar. */
 
 static double g_sk_def_timeout = -1.0;   /* setdefaulttimeout(); <0 = Null */
-static void fib_offload(VM *vm, void (*fn)(void *), void *arg);   /* def. junto do jinker */
 
 static PSSocket *novo_socket(VM *vm, int fd, int familia, int tipo, int proto)
 {
@@ -16149,9 +15804,9 @@ static int sk_addr_valor(VM *vm, const struct sockaddr_storage *sa, Value *out)
     if (sa->ss_family == AF_INET) {
         const struct sockaddr_in *v4 = (const struct sockaddr_in *)sa;
         inet_ntop(AF_INET, &v4->sin_addr, ip, sizeof(ip));
-        PSList *t = lista_com_cap(vm, 2, OBJ_TUPLE);
+        PSList *t = ps_vm_lista_com_cap(vm, 2, OBJ_TUPLE);
         if (!t) return -1;
-        PSString *h = nova_string(vm, ip, (int)strlen(ip));
+        PSString *h = ps_vm_nova_string(vm, ip, (int)strlen(ip));
         if (!h) return -1;
         t->itens[0] = MK_OBJ(h); t->itens[1] = MK_INT(ntohs(v4->sin_port)); t->len = 2;
         *out = MK_OBJ(t);
@@ -16160,9 +15815,9 @@ static int sk_addr_valor(VM *vm, const struct sockaddr_storage *sa, Value *out)
     if (sa->ss_family == AF_INET6) {
         const struct sockaddr_in6 *v6 = (const struct sockaddr_in6 *)sa;
         inet_ntop(AF_INET6, &v6->sin6_addr, ip, sizeof(ip));
-        PSList *t = lista_com_cap(vm, 4, OBJ_TUPLE);
+        PSList *t = ps_vm_lista_com_cap(vm, 4, OBJ_TUPLE);
         if (!t) return -1;
-        PSString *h = nova_string(vm, ip, (int)strlen(ip));
+        PSString *h = ps_vm_nova_string(vm, ip, (int)strlen(ip));
         if (!h) return -1;
         t->itens[0] = MK_OBJ(h);
         t->itens[1] = MK_INT(ntohs(v6->sin6_port));
@@ -16174,7 +15829,7 @@ static int sk_addr_valor(VM *vm, const struct sockaddr_storage *sa, Value *out)
     }
     if (sa->ss_family == AF_UNIX) {
         const struct sockaddr_un *un = (const struct sockaddr_un *)sa;
-        PSString *h = nova_string(vm, un->sun_path, (int)strlen(un->sun_path));
+        PSString *h = ps_vm_nova_string(vm, un->sun_path, (int)strlen(un->sun_path));
         if (!h) return -1;
         *out = MK_OBJ(h);
         return 0;
@@ -16308,7 +15963,7 @@ static int met_sk_accept(VM *vm, Value alvo, Value *args, int n, Value *out)
     if (n != 0) return ps_vm_erro_aridade(vm, "accept", 0, 0, n);
     PSSocket *s = NULL; if (sk_exige(vm, alvo, "accept", &s) != 0) return -1;
     SkAccOff o = { s->fd, -1, {0}, 0, 0 };
-    fib_offload(vm, sk_acc_off, &o);
+    ps_vm_fib_offload(vm, sk_acc_off, &o);
     if (o.novofd < 0) SK_ERRNO(vm, "accept", o.err);
     PSSocket *ns = novo_socket(vm, o.novofd, s->familia, s->tipo, s->proto);
     if (!ns) { ps_sock_fecha(o.novofd); MERRO(vm, "MemoryError", "sem memoria"); }
@@ -16316,7 +15971,7 @@ static int met_sk_accept(VM *vm, Value alvo, Value *args, int n, Value *out)
     if (ns->timeout >= 0) sk_aplica_timeout(ns);
     Value av;
     if (sk_addr_valor(vm, &o.sa, &av) != 0) MERRO(vm, "MemoryError", "sem memoria");
-    PSList *par = lista_com_cap(vm, 2, OBJ_TUPLE);
+    PSList *par = ps_vm_lista_com_cap(vm, 2, OBJ_TUPLE);
     if (!par) MERRO(vm, "MemoryError", "sem memoria");
     par->itens[0] = MK_OBJ(ns); par->itens[1] = av; par->len = 2;
     *out = MK_OBJ(par);
@@ -16329,7 +15984,7 @@ static int sk_connect_nucleo(VM *vm, Value alvo, Value addr, const char *quem, i
     struct sockaddr_storage sa; socklen_t sl;
     if (sk_monta_addr(vm, s->familia, s->tipo, addr, quem, &sa, &sl, 0) != 0) return -1;
     SkConnOff o = { s->fd, (struct sockaddr *)&sa, sl, s->timeout, 0, 0 };
-    fib_offload(vm, sk_conn_off, &o);
+    ps_vm_fib_offload(vm, sk_conn_off, &o);
     *err = o.rc ? o.err : 0;
     return 0;
 }
@@ -16362,7 +16017,7 @@ static int sk_send_nucleo(VM *vm, Value alvo, Value *args, int n, const char *qu
     if (sk_dados(vm, args[0], quem, &p, &tam) != 0) return -1;
     int flags = (n == 2 && args[1].t == V_INT) ? (int)args[1].as.i : 0;
     SkSendOff o = { s->fd, p, tam, flags, tudo, 0, 0, NULL, 0 };
-    fib_offload(vm, sk_send_off, &o);
+    ps_vm_fib_offload(vm, sk_send_off, &o);
     if (o.rc < 0) SK_ERRNO(vm, quem, o.err);
     *out = tudo ? MK_NULL() : MK_INT(o.rc);
     return 0;
@@ -16391,7 +16046,7 @@ static int met_sk_sendto(VM *vm, Value alvo, Value *args, int n, Value *out)
     struct sockaddr_storage sa; socklen_t sl;
     if (sk_monta_addr(vm, s->familia, s->tipo, addr, "sendto", &sa, &sl, 0) != 0) return -1;
     SkSendOff o = { s->fd, p, tam, flags, 0, 0, 0, (struct sockaddr *)&sa, sl };
-    fib_offload(vm, sk_send_off, &o);
+    ps_vm_fib_offload(vm, sk_send_off, &o);
     if (o.rc < 0) SK_ERRNO(vm, "sendto", o.err);
     *out = MK_INT(o.rc);
     return 0;
@@ -16415,7 +16070,7 @@ static int sk_recv_nucleo(VM *vm, Value alvo, Value *args, int n, const char *qu
     char *buf = malloc(cap > 0 ? cap : 1);
     if (!buf) MERRO(vm, "MemoryError", "sem memoria");
     SkRecvOff o = { s->fd, buf, cap, flags, 0, 0, com_addr, {0}, 0 };
-    fib_offload(vm, sk_recv_off, &o);
+    ps_vm_fib_offload(vm, sk_recv_off, &o);
     if (o.rc < 0) { int e = o.err; free(buf); SK_ERRNO(vm, quem, e); }
     PSString *by = ps_vm_novo_bytes(vm, buf, (int)o.rc);
     free(buf);
@@ -16423,7 +16078,7 @@ static int sk_recv_nucleo(VM *vm, Value alvo, Value *args, int n, const char *qu
     if (!com_addr) { *out = MK_OBJ(by); return 0; }
     Value av;
     if (sk_addr_valor(vm, &o.sa, &av) != 0) MERRO(vm, "MemoryError", "sem memoria");
-    PSList *par = lista_com_cap(vm, 2, OBJ_TUPLE);
+    PSList *par = ps_vm_lista_com_cap(vm, 2, OBJ_TUPLE);
     if (!par) MERRO(vm, "MemoryError", "sem memoria");
     par->itens[0] = MK_OBJ(by); par->itens[1] = av; par->len = 2;
     *out = MK_OBJ(par);
@@ -16533,7 +16188,7 @@ static int met_sk_setblocking(VM *vm, Value alvo, Value *args, int n, Value *out
 {
     ARGS_MET(vm, "setblocking", 1);
     PSSocket *s = NULL; if (sk_exige(vm, alvo, "setblocking", &s) != 0) return -1;
-    s->timeout = val_truthy(&args[0]) ? -1.0 : 0.0;   /* igual settimeout(Null/0) */
+    s->timeout = ps_vm_truthy(&args[0]) ? -1.0 : 0.0;   /* igual settimeout(Null/0) */
     sk_aplica_timeout(s);
     *out = MK_NULL();
     return 0;
@@ -16642,10 +16297,10 @@ static int mod_sk_create_server(VM *vm, Value *args, int n, Value *out)
     ps_sock_reusa_endereco(fd);
 #ifdef SO_REUSEPORT
     int um = 1;
-    if (n >= 3 && val_truthy(&args[2])) setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &um, sizeof(um));
+    if (n >= 3 && ps_vm_truthy(&args[2])) setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &um, sizeof(um));
 #else
     /* o Windows não tem SO_REUSEPORT: pedir e não ter é erro, não silêncio */
-    if (n >= 3 && val_truthy(&args[2]))
+    if (n >= 3 && ps_vm_truthy(&args[2]))
         BERRO(vm, "ValueError", "create_server: reuse_port nao existe neste sistema (SO_REUSEPORT)");
 #endif
     struct sockaddr_storage sa; socklen_t sl;
@@ -16675,7 +16330,7 @@ static int mod_sk_socketpair(VM *vm, Value *args, int n, Value *out)
     if (!a) { ps_sock_fecha(par[0]); ps_sock_fecha(par[1]); BERRO(vm, "MemoryError", "sem memoria"); }
     PSSocket *b = novo_socket(vm, par[1], fam_par, SOCK_STREAM, 0);
     if (!b) { ps_sock_fecha(par[1]); BERRO(vm, "MemoryError", "sem memoria"); }
-    PSList *t = lista_com_cap(vm, 2, OBJ_TUPLE);
+    PSList *t = ps_vm_lista_com_cap(vm, 2, OBJ_TUPLE);
     if (!t) BERRO(vm, "MemoryError", "sem memoria");
     t->itens[0] = MK_OBJ(a); t->itens[1] = MK_OBJ(b); t->len = 2;
     *out = MK_OBJ(t);
@@ -16687,7 +16342,7 @@ static int mod_sk_gethostname(VM *vm, Value *args, int n, Value *out)
     (void)args; (void)n;
     char nome[256] = "";
     gethostname(nome, sizeof(nome) - 1);
-    PSString *r = nova_string(vm, nome, (int)strlen(nome));
+    PSString *r = ps_vm_nova_string(vm, nome, (int)strlen(nome));
     if (!r) BERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(r);
     return 0;
@@ -16717,9 +16372,9 @@ static int mod_sk_gethostbyname(VM *vm, Value *args, int n, Value *out)
     if (!EH_STRING(args[0])) BERRO(vm, "TypeError", "gethostbyname() argument 1 must be str, not %s",
                                   ps_vm_nome_do_tipo_valor(args[0]));
     SkDnsOff o = { COMO_STRING(args[0])->chars, "", AF_INET, 0 };
-    fib_offload(vm, sk_dns_off, &o);
+    ps_vm_fib_offload(vm, sk_dns_off, &o);
     if (o.rc != 0) BERRO(vm, "RuntimeError", "[Errno %d] %s", o.rc, gai_strerror(o.rc));
-    PSString *r = nova_string(vm, o.ip, (int)strlen(o.ip));
+    PSString *r = ps_vm_nova_string(vm, o.ip, (int)strlen(o.ip));
     if (!r) BERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(r);
     return 0;
@@ -16739,7 +16394,7 @@ static int mod_sk_getfqdn(VM *vm, Value *args, int n, Value *out)
     const char *fq = nome;
     if (getaddrinfo(nome, NULL, &hints, &res) == 0 && res && res->ai_canonname)
         fq = res->ai_canonname;
-    PSString *r = nova_string(vm, fq, (int)strlen(fq));
+    PSString *r = ps_vm_nova_string(vm, fq, (int)strlen(fq));
     if (res) freeaddrinfo(res);
     if (!r) BERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(r);
@@ -16757,27 +16412,27 @@ static int sk_host_ex(VM *vm, const char *nome_of, const char *host, Value *out)
               : (herr == NO_RECOVERY) ? EAI_FAIL : EAI_NONAME;
         BERRO(vm, "RuntimeError", "[Errno %d] %s", g, gai_strerror(g));
     }
-    PSList *t = lista_com_cap(vm, 3, OBJ_TUPLE);
+    PSList *t = ps_vm_lista_com_cap(vm, 3, OBJ_TUPLE);
     if (!t) BERRO(vm, "MemoryError", "sem memoria");
     t->len = 3;
     t->itens[1] = MK_NULL(); t->itens[2] = MK_NULL();   /* GC ve tup consistente */
-    PSString *nm = nova_string(vm, rhe->h_name, (int)strlen(rhe->h_name));
+    PSString *nm = ps_vm_nova_string(vm, rhe->h_name, (int)strlen(rhe->h_name));
     if (!nm) BERRO(vm, "MemoryError", "sem memoria");
     t->itens[0] = MK_OBJ(nm);
-    PSList *al = lista_com_cap(vm, 4, OBJ_LIST);
+    PSList *al = ps_vm_lista_com_cap(vm, 4, OBJ_LIST);
     if (!al) BERRO(vm, "MemoryError", "sem memoria");
     t->itens[1] = MK_OBJ(al);
     for (char **a = rhe->h_aliases; a && *a; a++) {
-        PSString *sa2 = nova_string(vm, *a, (int)strlen(*a));
+        PSString *sa2 = ps_vm_nova_string(vm, *a, (int)strlen(*a));
         if (!sa2 || lista_push(vm, al, MK_OBJ(sa2)) != 0) BERRO(vm, "MemoryError", "sem memoria");
     }
-    PSList *ips = lista_com_cap(vm, 4, OBJ_LIST);
+    PSList *ips = ps_vm_lista_com_cap(vm, 4, OBJ_LIST);
     if (!ips) BERRO(vm, "MemoryError", "sem memoria");
     t->itens[2] = MK_OBJ(ips);
     for (char **a = rhe->h_addr_list; a && *a; a++) {
         char ip[INET6_ADDRSTRLEN];
         inet_ntop(rhe->h_addrtype, *a, ip, sizeof(ip));
-        PSString *si = nova_string(vm, ip, (int)strlen(ip));
+        PSString *si = ps_vm_nova_string(vm, ip, (int)strlen(ip));
         if (!si || lista_push(vm, ips, MK_OBJ(si)) != 0) BERRO(vm, "MemoryError", "sem memoria");
     }
     *out = MK_OBJ(t);
@@ -16823,11 +16478,11 @@ static int mod_sk_getaddrinfo(VM *vm, Value *args, int n, Value *out)
     hints.ai_flags    = (n >= 6 && args[5].t == V_INT) ? (int)args[5].as.i : 0;
     int rc = getaddrinfo(host, porta[0] ? porta : NULL, &hints, &res);
     if (rc != 0) BERRO(vm, "RuntimeError", "[Errno %d] %s", rc, gai_strerror(rc));
-    PSList *l = lista_com_cap(vm, 4, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, 4, OBJ_LIST);
     if (!l) { freeaddrinfo(res); BERRO(vm, "MemoryError", "sem memoria"); }
     *out = MK_OBJ(l);
     for (struct addrinfo *ai = res; ai; ai = ai->ai_next) {
-        PSList *t = lista_com_cap(vm, 5, OBJ_TUPLE);
+        PSList *t = ps_vm_lista_com_cap(vm, 5, OBJ_TUPLE);
         if (!t || lista_push(vm, l, MK_OBJ(t)) != 0) { freeaddrinfo(res); BERRO(vm, "MemoryError", "sem memoria"); }
         t->len = 5;
         t->itens[0] = MK_INT(ai->ai_family);
@@ -16835,7 +16490,7 @@ static int mod_sk_getaddrinfo(VM *vm, Value *args, int n, Value *out)
         t->itens[2] = MK_INT(ai->ai_protocol);
         const char *cn = ai->ai_canonname ? ai->ai_canonname : "";
         t->itens[3] = MK_NULL(); t->itens[4] = MK_NULL();
-        PSString *cs = nova_string(vm, cn, (int)strlen(cn));
+        PSString *cs = ps_vm_nova_string(vm, cn, (int)strlen(cn));
         if (!cs) { freeaddrinfo(res); BERRO(vm, "MemoryError", "sem memoria"); }
         t->itens[3] = MK_OBJ(cs);
         struct sockaddr_storage sa; memset(&sa, 0, sizeof(sa));
@@ -16857,13 +16512,13 @@ static int mod_sk_getnameinfo(VM *vm, Value *args, int n, Value *out)
     char host[256] = "", serv[64] = "";
     int rc = getnameinfo((struct sockaddr *)&sa, sl, host, sizeof(host), serv, sizeof(serv), flags);
     if (rc != 0) BERRO(vm, "RuntimeError", "getnameinfo: %s", gai_strerror(rc));
-    PSList *t = lista_com_cap(vm, 2, OBJ_TUPLE);
+    PSList *t = ps_vm_lista_com_cap(vm, 2, OBJ_TUPLE);
     if (!t) BERRO(vm, "MemoryError", "sem memoria");
     t->len = 2; t->itens[0] = MK_NULL(); t->itens[1] = MK_NULL();
-    PSString *h = nova_string(vm, host, (int)strlen(host));
+    PSString *h = ps_vm_nova_string(vm, host, (int)strlen(host));
     if (!h) BERRO(vm, "MemoryError", "sem memoria");
     t->itens[0] = MK_OBJ(h);
-    PSString *sv = nova_string(vm, serv, (int)strlen(serv));
+    PSString *sv = ps_vm_nova_string(vm, serv, (int)strlen(serv));
     if (!sv) BERRO(vm, "MemoryError", "sem memoria");
     t->itens[1] = MK_OBJ(sv);
     *out = MK_OBJ(t);
@@ -16891,7 +16546,7 @@ static int mod_sk_getservbyport(VM *vm, Value *args, int n, Value *out)
     const char *proto = (n == 2 && EH_STRING(args[1])) ? COMO_STRING(args[1])->chars : NULL;
     struct servent *se = getservbyport(htons((uint16_t)porta), proto);
     if (!se) BERRO(vm, "RuntimeError", "port/proto not found");
-    PSString *r = nova_string(vm, se->s_name, (int)strlen(se->s_name));
+    PSString *r = ps_vm_nova_string(vm, se->s_name, (int)strlen(se->s_name));
     if (!r) BERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(r);
     return 0;
@@ -16954,7 +16609,7 @@ static int mod_sk_inet_ntoa(VM *vm, Value *args, int n, Value *out)
     struct in_addr a;
     memcpy(&a, COMO_STRING(args[0])->chars, 4);
     const char *ip = inet_ntoa(a);
-    PSString *r = nova_string(vm, ip, (int)strlen(ip));
+    PSString *r = ps_vm_nova_string(vm, ip, (int)strlen(ip));
     if (!r) BERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(r);
     return 0;
@@ -16990,7 +16645,7 @@ static int mod_sk_inet_ntop(VM *vm, Value *args, int n, Value *out)
      * reporta é EAFNOSUPPORT, e é essa a frase. */
     if (!inet_ntop(fam, COMO_STRING(args[1])->chars, ip, sizeof(ip)))
         BERRO(vm, "ValueError", "unknown address family %d", fam);
-    PSString *r = nova_string(vm, ip, (int)strlen(ip));
+    PSString *r = ps_vm_nova_string(vm, ip, (int)strlen(ip));
     if (!r) BERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(r);
     return 0;
@@ -17037,15 +16692,15 @@ static int mod_sk_if_nameindex(VM *vm, Value *args, int n, Value *out)
     if (n != 0) return ps_vm_erro_aridade(vm, "if_nameindex", 0, 0, n);
     struct if_nameindex *ifs = if_nameindex();
     if (!ifs) BERRO(vm, "RuntimeError", "if_nameindex: %s", strerror(errno));
-    PSList *l = lista_com_cap(vm, 4, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, 4, OBJ_LIST);
     if (!l) { if_freenameindex(ifs); BERRO(vm, "MemoryError", "sem memoria"); }
     *out = MK_OBJ(l);
     for (struct if_nameindex *i = ifs; i->if_index != 0 && i->if_name; i++) {
-        PSList *t = lista_com_cap(vm, 2, OBJ_TUPLE);
+        PSList *t = ps_vm_lista_com_cap(vm, 2, OBJ_TUPLE);
         if (!t || lista_push(vm, l, MK_OBJ(t)) != 0) { if_freenameindex(ifs); BERRO(vm, "MemoryError", "sem memoria"); }
         t->len = 2;
         t->itens[0] = MK_INT(i->if_index); t->itens[1] = MK_NULL();
-        PSString *nm = nova_string(vm, i->if_name, (int)strlen(i->if_name));
+        PSString *nm = ps_vm_nova_string(vm, i->if_name, (int)strlen(i->if_name));
         if (!nm) { if_freenameindex(ifs); BERRO(vm, "MemoryError", "sem memoria"); }
         t->itens[1] = MK_OBJ(nm);
     }
@@ -17074,7 +16729,7 @@ static int mod_sk_if_indextoname(VM *vm, Value *args, int n, Value *out)
     char nome[IF_NAMESIZE];
     if (!if_indextoname((unsigned)idx, nome))
         BERRO(vm, "RuntimeError", "[Errno %d] %s", errno, strerror(errno));
-    PSString *r = nova_string(vm, nome, (int)strlen(nome));
+    PSString *r = ps_vm_nova_string(vm, nome, (int)strlen(nome));
     if (!r) BERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(r);
     return 0;
@@ -17205,377 +16860,9 @@ static const MembroMod MOD_SOCKETS[] = {
 };
 
 
-/* ── MailServer ─────────────────────────────────────────────────────────── */
-
-/* SMTP offloadado: a I/O de rede bloqueante (connect/login/envia) roda numa
- * thread do pool e a fibra cede — igual banco e HTTP, pra `await` no mail não
- * travar o worker. Só dados C viajam pra thread. */
-static void fib_offload(VM *vm, void (*fn)(void *), void *arg);   /* def. junto do jinker */
-typedef struct { const char *host; int porta, tls; char *erro; size_t cap; PSMailConn *conn; } SmtpConnOff;
-static void smtp_conn_off(void *p){ SmtpConnOff *o = (SmtpConnOff *)p;
-    o->conn = ps_smtp_conecta(o->host, o->porta, o->tls, o->erro, o->cap); }
-typedef struct { PSMailConn *c; const char *user, *senha; char *erro; size_t cap; int rc; } SmtpLoginOff;
-static void smtp_login_off(void *p){ SmtpLoginOff *o = (SmtpLoginOff *)p;
-    o->rc = ps_smtp_login(o->c, o->user, o->senha, o->erro, o->cap); }
-typedef struct { PSMailConn *c; const char *de, *para, *msg; size_t n; char *erro; size_t cap; int rc; } SmtpSendOff;
-static void smtp_send_off(void *p){ SmtpSendOff *o = (SmtpSendOff *)p;
-    o->rc = ps_smtp_envia(o->c, o->de, o->para, o->msg, o->n, o->erro, o->cap); }
-/* IMAP (leitura de mail) offloadado — reusa as structs conn/login do SMTP */
-static void imap_conn_off(void *p){ SmtpConnOff *o = (SmtpConnOff *)p;
-    o->conn = ps_imap_conecta(o->host, o->porta, o->tls, o->erro, o->cap); }
-static void imap_login_off(void *p){ SmtpLoginOff *o = (SmtpLoginOff *)p;
-    o->rc = ps_imap_login(o->c, o->user, o->senha, o->erro, o->cap); }
-typedef struct { PSMailConn *c; const char *pasta; int readonly; char *erro; size_t cap; int rc; } ImapSelOff;
-static void imap_sel_off(void *p){ ImapSelOff *o = (ImapSelOff *)p;
-    o->rc = ps_imap_select(o->c, o->pasta, o->readonly, o->erro, o->cap); }
-/* Escreve `chave: valor` (os dois texto) num dict recém-criado. Existe pra o
- * search() não repetir cinco vezes a criação das duas strings. */
-static int mail_poe_str(VM *vm, PSDict *d, const char *chave, const char *valor)
-{
-    PSString *ck = nova_string(vm, chave, (int)strlen(chave));
-    if (!ck) return -1;
-    Value cv = MK_OBJ(ck);
-    if (ps_vm_fixa_raiz(vm, cv) != 0) return -1;
-    PSString *vs = nova_string(vm, valor, (int)strlen(valor));
-    if (!vs) { vm->sp--; return -1; }
-    Value vv = MK_OBJ(vs);
-    int rc = dict_set(vm, d, &cv, &vv);
-    vm->sp--;
-    return rc;
-}
-
-typedef struct { PSMailConn *c; const char *crit; const char *termo;
-                 char **ids; char *erro; size_t cap; int rc; } ImapSearchOff;
-static void imap_search_off(void *p){ ImapSearchOff *o = (ImapSearchOff *)p;
-    o->rc = ps_imap_search(o->c, o->crit, o->termo, o->ids, o->erro, o->cap); }
-typedef struct { PSMailConn *c; const char *id; int corpo; char **msg; size_t *n;
-                 char *erro; size_t cap; int rc; } ImapFetchOff;
-static void imap_fetch_off(void *p){ ImapFetchOff *o = (ImapFetchOff *)p;
-    o->rc = ps_imap_fetch(o->c, o->id, o->corpo, o->msg, o->n, o->erro, o->cap); }
-
-static int met_ms_conn(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    if (n < 1 || n > 3) return ps_vm_erro_aridade(vm, "conn", 1, 3, n);
-    if (!EH_STRING(args[0])) MERRO(vm, "TypeError", "conn() argument 1 must be str, not %s",
-                                  ps_vm_nome_do_tipo_valor(args[0]));
-    int porta_in = (n >= 2 && args[1].t == V_INT) ? (int)args[1].as.i : 0;
-    int tls = (n >= 3) && val_truthy(&args[2]);
-    char host[256];
-    snprintf(host, sizeof(host), "%s", COMO_STRING(args[0])->chars);
-    int porta = porta_in > 0 ? porta_in : (tls ? MAIL_PORTA_SMTP_TLS : MAIL_PORTA_SMTP);
-    PSMailSrv *m = COMO_MAILSRV(alvo);
-    if (m->conn) { ps_mail_solta(m->conn); m->conn = NULL; }
-    char e[180];
-    SmtpConnOff co = { host, porta, tls, e, sizeof(e), NULL };
-    fib_offload(vm, smtp_conn_off, &co);   /* connect+TLS na thread: não trava */
-    PSMailConn *c = co.conn;
-    if (!c) MAIL_ERRO_REDE(vm, e);
-    m->conn = c;
-    *out = MK_BOOL(1);
-    return 0;
-}
-static int met_ms_login(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    ARGS_MET(vm, "login", 2);
-    if (!EH_STRING(args[0]) || !EH_STRING(args[1]))
-        MERRO(vm, "TypeError", "login() argument %d must be str, not %s",
-              EH_STRING(args[0]) ? 2 : 1,
-              ps_vm_nome_do_tipo_valor(EH_STRING(args[0]) ? args[1] : args[0]));
-    PSMailSrv *m = COMO_MAILSRV(alvo);
-    if (!m->conn) MERRO(vm, "RuntimeError", "erro de execução: chame .conn() antes de .login()");
-    char e[180];
-    SmtpLoginOff lo = { m->conn, COMO_STRING(args[0])->chars, COMO_STRING(args[1])->chars, e, sizeof(e), 0 };
-    fib_offload(vm, smtp_login_off, &lo);   /* AUTH na thread: não trava */
-    if (lo.rc != 0)
-        MAIL_ERRO_REDE(vm, e);
-    free(m->user);
-    m->user = strdup(COMO_STRING(args[0])->chars);
-    *out = MK_BOOL(1);
-    return 0;
-}
-static int met_ms_send(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    if (n < 1 || n > 4) return ps_vm_erro_aridade(vm, "send", 1, 4, n);
-    PSMailSrv *m = COMO_MAILSRV(alvo);
-    if (!m->conn) MERRO(vm, "RuntimeError", "erro de execução: chame .conn() antes de .send()");
-
-    SBUF_AUTO b = {0};
-    const char *para = NULL;
-    if (EH_MAILMSG(args[0])) {
-        PSMailMsg *msg = COMO_MAILMSG(args[0]);
-        /* From padrão = usuário logado, se a mensagem não tiver um */
-        int tem_from = 0;
-        for (int i = 0; i < msg->ncabs; i++)
-            if (strcmp(msg->cabs[i].nome, "From") == 0) tem_from = 1;
-        if (!tem_from && m->user && mailmsg_add_cab(vm, msg, "From", m->user) != 0) return -1;
-        for (int i = 0; i < msg->ncabs; i++)
-            if (strcmp(msg->cabs[i].nome, "To") == 0) para = msg->cabs[i].valor;
-        if (mailmsg_monta(vm, msg, &b) != 0) { return -1; }
-    } else {
-        if (!EH_STRING(args[0])) MERRO(vm, "TypeError", "send() argument 1 must be str, not %s",
-                                      ps_vm_nome_do_tipo_valor(args[0]));
-        const char *dest = COMO_STRING(args[0])->chars;
-        const char *subj = (n >= 2 && EH_STRING(args[1])) ? COMO_STRING(args[1])->chars : "";
-        const char *corpo = (n >= 3 && EH_STRING(args[2])) ? COMO_STRING(args[2])->chars : "";
-        int html = (n >= 4) && val_truthy(&args[3]);
-        PSMailMsg tmp = {0};
-        /* o retorno era jogado fora: header recusado seguia pro envio */
-        int rc = 0;
-        if (m->user) rc = mailmsg_add_cab(vm, &tmp, "From", m->user);
-        if (rc == 0) rc = mailmsg_add_cab(vm, &tmp, "To", dest);
-        if (rc == 0) rc = mailmsg_add_cab(vm, &tmp, "Subject", subj);
-        if (rc == 0) rc = mailmsg_add_parte(vm, &tmp, 0, html ? "text/html" : "text/plain",
-                                            corpo, strlen(corpo));
-        if (rc == 0) rc = mailmsg_monta(vm, &tmp, &b);
-        para = dest;
-        for (int k = 0; k < tmp.ncabs; k++) { free(tmp.cabs[k].nome); free(tmp.cabs[k].valor); }
-        free(tmp.cabs);
-        for (int k = 0; k < tmp.npartes; k++) { free(tmp.partes[k].ct); free(tmp.partes[k].dados); }
-        free(tmp.partes);
-        if (rc != 0) { return -1; }
-    }
-    char e[180];
-    SmtpSendOff so = { m->conn, m->user ? m->user : "", para ? para : "",
-                       b.b ? b.b : "", (size_t)b.n, e, sizeof(e), 0 };
-    fib_offload(vm, smtp_send_off, &so);   /* MAIL/RCPT/DATA na thread: não trava */
-    int rc = so.rc;
-    if (rc != 0) MAIL_ERRO_REDE(vm, e);
-    *out = MK_BOOL(1);
-    return 0;
-}
-static int met_ms_quit(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    (void)vm; (void)args; (void)n;
-    PSMailSrv *m = COMO_MAILSRV(alvo);
-    if (m->conn) { ps_smtp_quit(m->conn); m->conn = NULL; }
-    *out = MK_BOOL(1);
-    return 0;
-}
-
-/* ── MailReader ─────────────────────────────────────────────────────────── */
-
-static int met_mr_conn(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    if (n < 1 || n > 3) return ps_vm_erro_aridade(vm, "conn", 1, 3, n);
-    if (!EH_STRING(args[0])) MERRO(vm, "TypeError", "conn() argument 1 must be str, not %s",
-                                  ps_vm_nome_do_tipo_valor(args[0]));
-    int porta_in = (n >= 2 && args[1].t == V_INT) ? (int)args[1].as.i : 0;
-    int tls = (n >= 3) && val_truthy(&args[2]);
-    char host[256];
-    snprintf(host, sizeof(host), "%s", COMO_STRING(args[0])->chars);
-    int porta = porta_in > 0 ? porta_in : (tls ? MAIL_PORTA_IMAP_TLS : MAIL_PORTA_IMAP);
-    PSMailMsg_reader *m = COMO_MAILRD(alvo);
-    if (m->conn) { ps_mail_solta(m->conn); m->conn = NULL; }
-    char e[180];
-    SmtpConnOff co = { host, porta, tls, e, sizeof(e), NULL };
-    fib_offload(vm, imap_conn_off, &co);   /* connect+TLS IMAP na thread: não trava */
-    PSMailConn *c = co.conn;
-    if (!c) MAIL_ERRO_REDE(vm, e);
-    m->conn = c;
-    *out = MK_BOOL(1);
-    return 0;
-}
-static int met_mr_login(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    ARGS_MET(vm, "login", 2);
-    if (!EH_STRING(args[0]) || !EH_STRING(args[1]))
-        MERRO(vm, "TypeError", "login() argument %d must be str, not %s",
-              EH_STRING(args[0]) ? 2 : 1,
-              ps_vm_nome_do_tipo_valor(EH_STRING(args[0]) ? args[1] : args[0]));
-    PSMailMsg_reader *m = COMO_MAILRD(alvo);
-    if (!m->conn) MERRO(vm, "RuntimeError", "erro de execução: chame .conn() antes de .login()");
-    char e[180];
-    SmtpLoginOff lo = { m->conn, COMO_STRING(args[0])->chars, COMO_STRING(args[1])->chars, e, sizeof(e), 0 };
-    fib_offload(vm, imap_login_off, &lo);   /* AUTH IMAP na thread: não trava */
-    if (lo.rc != 0)
-        MAIL_ERRO_REDE(vm, e);
-    *out = MK_BOOL(1);
-    return 0;
-}
-static int met_mr_select(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    if (n > 2) return ps_vm_erro_aridade(vm, "select", 0, 2, n);
-    PSMailMsg_reader *m = COMO_MAILRD(alvo);
-    if (!m->conn) MERRO(vm, "RuntimeError", "erro de execução: chame .conn() e .login() antes de .select()");
-    const char *pasta = (n >= 1 && EH_STRING(args[0])) ? COMO_STRING(args[0])->chars : "INBOX";
-    int readonly = (n >= 2) ? val_truthy(&args[1]) : 1;
-    char e[180];
-    ImapSelOff so = { m->conn, pasta, readonly, e, sizeof(e), 0 };
-    fib_offload(vm, imap_sel_off, &so);   /* SELECT IMAP na thread: não trava */
-    if (so.rc != 0)
-        MAIL_ERRO_REDE(vm, e);
-    m->teve_select = 1;
-    *out = alvo;
-    return 0;
-}
-static int met_mr_search(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    if (n > 4) return ps_vm_erro_aridade(vm, "search", 0, 4, n);
-    PSMailMsg_reader *m = COMO_MAILRD(alvo);
-    /* dois passos, duas frases: sem conexão o conselho ".select()" só leva a
-     * outro erro */
-    if (!m->conn) MERRO(vm, "RuntimeError", "erro de execução: chame .conn() e .login() antes de .search()");
-    if (!m->teve_select)
-        MERRO(vm, "RuntimeError", "erro de execução: chame .select() antes de .search()");
-    const char *crit = (n >= 1 && EH_STRING(args[0])) ? COMO_STRING(args[0])->chars : "ALL";
-    const char *termo = (n >= 2 && EH_STRING(args[1])) ? COMO_STRING(args[1])->chars : NULL;
-    int64_t limite = (n >= 3 && args[2].t == V_INT) ? args[2].as.i : -1;
-    int com_corpo = (n >= 4) ? val_truthy(&args[3]) : 0;
-
-    char e[220];
-    char *ids = NULL;
-    ImapSearchOff so = { m->conn, crit, termo, &ids, e, sizeof(e), 0 };
-    fib_offload(vm, imap_search_off, &so);
-    if (so.rc != 0) MAIL_ERRO_REDE(vm, e);
-
-    /* O SEARCH devolve os ids em ordem CRESCENTE (mais antigo primeiro) e o
-     * `limit` pede os MAIS RECENTES — então a lista é lida de trás pra frente
-     * e o resultado sai do mais novo pro mais velho. */
-    int cap_id = 16, nid = 0;
-    char **lista = malloc(sizeof(char *) * (size_t)cap_id);
-    if (!lista) { free(ids); MERRO(vm, "MemoryError", "sem memoria em search()"); }
-    for (char *tok = strtok(ids, " \t\r\n"); tok; tok = strtok(NULL, " \t\r\n")) {
-        if (nid >= cap_id) {
-            cap_id *= 2;
-            char **nl = realloc(lista, sizeof(char *) * (size_t)cap_id);
-            if (!nl) { free(lista); free(ids); MERRO(vm, "MemoryError", "sem memoria em search()"); }
-            lista = nl;
-        }
-        lista[nid++] = tok;
-    }
-
-    int quantos = nid;
-    if (limite >= 0 && limite < quantos) quantos = (int)limite;
-
-    vm->sp = vm->sp;   /* estado publicado: o laço abaixo aloca e pode coletar */
-    PSList *res = lista_com_cap(vm, quantos > 0 ? quantos : 1, OBJ_LIST);
-    if (!res) { free(lista); free(ids); MERRO(vm, "MemoryError", "sem memoria em search()"); }
-    if (ps_vm_fixa_raiz(vm, MK_OBJ(res)) != 0) { free(lista); free(ids);
-        MERRO(vm, "RuntimeError", "estouro da pilha em search()"); }
-
-    for (int k = 0; k < quantos; k++) {
-        const char *id = lista[nid - 1 - k];        /* do mais recente pro mais antigo */
-        char *msg = NULL; size_t nmsg = 0;
-        ImapFetchOff fo = { m->conn, id, com_corpo, &msg, &nmsg, e, sizeof(e), 0 };
-        fib_offload(vm, imap_fetch_off, &fo);
-        if (fo.rc != 0) { vm->sp--; free(lista); free(ids); MAIL_ERRO_REDE(vm, e); }
-
-        PSDict *d = novo_dict(vm, 8);
-        if (!d) { free(msg); vm->sp--; free(lista); free(ids);
-                  MERRO(vm, "MemoryError", "sem memoria em search()"); }
-        Value dv = MK_OBJ(d);
-        if (ps_vm_fixa_raiz(vm, dv) != 0) { free(msg); vm->sp--; free(lista); free(ids);
-            MERRO(vm, "RuntimeError", "estouro da pilha em search()"); }
-
-        mail_poe_str(vm, d, "id", id);
-        /* From/Subject podem vir codificados (RFC 2047) — decodifica pra UTF-8 */
-        static const char *CAMPO[3] = { "from", "subject", "date" };
-        static const char *HDR[3]   = { "From", "Subject", "Date" };
-        for (int q = 0; q < 3; q++) {
-            char *v = ps_mime_header(msg, nmsg, HDR[q]);
-            char *dec = v ? ps_mime_decodifica_header(v, strlen(v)) : NULL;
-            mail_poe_str(vm, d, CAMPO[q], dec ? dec : (v ? v : ""));
-            free(dec); free(v);
-        }
-        if (com_corpo) {
-            char *corpo = ps_mime_corpo(msg, nmsg);
-            mail_poe_str(vm, d, "body", corpo ? corpo : "");
-            free(corpo);
-        }
-        free(msg);
-        vm->sp--;                                    /* solta o dict */
-        if (res->len >= res->cap && cresce_lista(vm, res) != 0) {
-            vm->sp--; free(lista); free(ids);
-            MERRO(vm, "MemoryError", "sem memoria em search()");
-        }
-        res->itens[res->len++] = dv;
-    }
-    vm->sp--;
-    free(lista);
-    free(ids);
-    *out = MK_OBJ(res);
-    return 0;
-}
-static int met_mr_body(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    ARGS_MET(vm, "body", 1);
-    PSMailMsg_reader *m = COMO_MAILRD(alvo);
-    if (!m->conn) MERRO(vm, "RuntimeError", "erro de execução: chame .conn() e .login() antes de .body()");
-    if (!m->teve_select)
-        MERRO(vm, "RuntimeError", "erro de execução: chame .select() antes de .body()");
-    if (!EH_STRING(args[0])) MERRO(vm, "TypeError", "body() argument 1 must be str, not %s",
-                                  ps_vm_nome_do_tipo_valor(args[0]));
-    const char *id = COMO_STRING(args[0])->chars;
-
-    char e[220];
-    char *msg = NULL; size_t nmsg = 0;
-    /* RFC822 inteiro (corpo=1): o `.search()` sem `include_body` traz só o
-     * header, então quem quer o texto vem aqui com o id daquele e-mail. */
-    ImapFetchOff fo = { m->conn, id, 1, &msg, &nmsg, e, sizeof(e), 0 };
-    fib_offload(vm, imap_fetch_off, &fo);
-    if (fo.rc != 0) MAIL_ERRO_REDE(vm, e);
-
-    char *corpo = ps_mime_corpo(msg, nmsg);
-    free(msg);
-    PSString *r = nova_string(vm, corpo ? corpo : "", corpo ? (int)strlen(corpo) : 0);
-    free(corpo);
-    if (!r) MERRO(vm, "MemoryError", "sem memoria em body()");
-    *out = MK_OBJ(r);
-    return 0;
-}
-static int met_mr_close(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    (void)vm; (void)args; (void)n;
-    PSMailMsg_reader *m = COMO_MAILRD(alvo);
-    if (m->conn) { ps_imap_close(m->conn, m->teve_select); m->conn = NULL; m->teve_select = 0; }
-    *out = MK_BOOL(1);
-    return 0;
-}
-
-/* ── construtores do módulo ─────────────────────────────────────────────── */
-
-static int mod_mail_server(VM *vm, Value *args, int n, Value *out)
-{
-    (void)args;
-    if (n != 0) return ps_vm_erro_aridade(vm, "MailServer", 0, 0, n);
-    PSMailSrv *m = calloc(1, sizeof(PSMailSrv));
-    if (!m) BERRO(vm, "MemoryError", "sem memoria");
-    m->obj.type = OBJ_MAILSRV; m->obj.marked = 0;
-    m->obj.next = vm->objetos; vm->objetos = (Obj *)m;
-    vm->alocado += sizeof(PSMailSrv);
-    *out = MK_OBJ(m);
-    return 0;
-}
-static int mod_mail_message(VM *vm, Value *args, int n, Value *out)
-{
-    (void)args;
-    if (n != 0) return ps_vm_erro_aridade(vm, "MailMessage", 0, 0, n);
-    PSMailMsg *m = calloc(1, sizeof(PSMailMsg));
-    if (!m) BERRO(vm, "MemoryError", "sem memoria");
-    m->obj.type = OBJ_MAILMSG; m->obj.marked = 0;
-    m->obj.next = vm->objetos; vm->objetos = (Obj *)m;
-    vm->alocado += sizeof(PSMailMsg);
-    *out = MK_OBJ(m);
-    return 0;
-}
-static int mod_mail_reader(VM *vm, Value *args, int n, Value *out)
-{
-    (void)args;
-    if (n != 0) return ps_vm_erro_aridade(vm, "MailReader", 0, 0, n);
-    PSMailMsg_reader *m = calloc(1, sizeof(PSMailMsg_reader));
-    if (!m) BERRO(vm, "MemoryError", "sem memoria");
-    m->obj.type = OBJ_MAILRD; m->obj.marked = 0;
-    m->obj.next = vm->objetos; vm->objetos = (Obj *)m;
-    vm->alocado += sizeof(PSMailMsg_reader);
-    *out = MK_OBJ(m);
-    return 0;
-}
-
-static const MembroMod MOD_MAIL[] = {
-    { "MailServer", mod_mail_server, 0, NULL },
-    { "MailMessage", mod_mail_message, 0, NULL },
-    { "MailReader", mod_mail_reader, 0, NULL },
-};
+/* mail (Fase 3b do PLANO-VM-MODULAR): MailServer/MailReader, os construtores do
+ * módulo e a tabela MOD_MAIL moraram aqui e agora moram em vm/drv_mail.c
+ * (mesmo código; `MOD_MAIL` atravessa para a tabela de módulos abaixo). */
 
 
 /* ── módulo request ─────────────────────────────────────────────────────── */
@@ -17683,7 +16970,7 @@ static int met_resp_text(VM *vm, Value alvo, Value *out)
     PSResponse *rp = COMO_RESP(alvo);
     PSString *b = resp_corpo(vm, rp);
     if (!b) return -1;
-    PSString *s = nova_string(vm, b->chars, b->len);
+    PSString *s = ps_vm_nova_string(vm, b->chars, b->len);
     if (!s) { snprintf(vm->erro, sizeof(vm->erro), "sem memoria");
               snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "MemoryError"); return -1; }
     *out = MK_OBJ(s);
@@ -17763,7 +17050,7 @@ static int met_resp_get(VM *vm, Value alvo, Value *args, int n, Value *out)
     char antes[sizeof(vm->erro)];
     memcpy(antes, vm->erro, sizeof(antes));
     Value um[1] = { txt };
-    if (mod_json_parse(vm, um, 1, &dados) == 0 && EH_DICT(dados)) {
+    if (ps_vm_json_parse_texto(vm, um, 1, &dados) == 0 && EH_DICT(dados)) {
         vm->sp--;
         if (dict_get(COMO_DICT(dados), &args[0], out) == 0) return 0;
         *out = MK_NULL();
@@ -17785,7 +17072,7 @@ static int met_resp_get_json(VM *vm, Value alvo, Value *args, int n, Value *out)
     char antes[sizeof(vm->erro)];
     memcpy(antes, vm->erro, sizeof(antes));
     Value um[1] = { txt };
-    int ok = mod_json_parse(vm, um, 1, &dados) == 0;
+    int ok = ps_vm_json_parse_texto(vm, um, 1, &dados) == 0;
     vm->sp--;
     if (!ok) { memcpy(vm->erro, antes, sizeof(antes)); vm->erro_tipo[0] = '\0'; *out = MK_NULL(); return 0; }
     if (n == 0) { *out = dados; return 0; }
@@ -17917,10 +17204,10 @@ static int monta_response(VM *vm, PSHttpResp *hr, const char *arquivo, int tempo
         rp->temporario = temporario;
     }
     rp->nbytes = hr->nbaixado;
-    PSString *u = nova_string(vm, hr->url_final ? hr->url_final : "", (int)strlen(hr->url_final ? hr->url_final : ""));
+    PSString *u = ps_vm_nova_string(vm, hr->url_final ? hr->url_final : "", (int)strlen(hr->url_final ? hr->url_final : ""));
     if (u) rp->url = MK_OBJ(u);
 
-    PSDict *d = novo_dict(vm, 8);
+    PSDict *d = ps_vm_novo_dict(vm, 8);
     if (!d) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
     rp->headers = MK_OBJ(d);
     /* header cru "Nome: valor\n" → dict, na ordem; dup sobrescreve */
@@ -17933,11 +17220,11 @@ static int monta_response(VM *vm, PSHttpResp *hr, const char *arquivo, int tempo
             const char *vv = dois + 1;
             while (*vv == ' ' || *vv == '\t') vv++;
             int nv = (int)(tam - (size_t)(vv - p));
-            PSString *ck = nova_string(vm, p, nk);
-            PSString *cv = ck ? nova_string(vm, vv, nv) : NULL;
+            PSString *ck = ps_vm_nova_string(vm, p, nk);
+            PSString *cv = ck ? ps_vm_nova_string(vm, vv, nv) : NULL;
             if (ck && cv) {
                 Value kk = MK_OBJ(ck), vvl = MK_OBJ(cv);
-                if (dict_set(vm, d, &kk, &vvl) != 0) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
+                if (ps_vm_dict_set(vm, d, &kk, &vvl) != 0) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
             }
         }
         if (!fim) break;
@@ -17951,7 +17238,6 @@ static int monta_response(VM *vm, PSHttpResp *hr, const char *arquivo, int tempo
 /* request de SAÍDA offloada: a I/O de rede (DNS+connect+TLS+send+recv) roda numa
  * thread do pool pra NÃO travar o worker — mesmíssimo mecanismo do banco. Só
  * dados C viajam pra thread; nenhum acesso à VM (por isso é seguro). */
-static void fib_offload(VM *vm, void (*fn)(void *), void *arg);   /* def. junto do jinker */
 typedef struct {
     const char *metodo, *url, *cabs, *corpo;
     size_t ncorpo; int timeout; long teto;
@@ -17980,7 +17266,7 @@ static int request_comum(VM *vm, const char *nome, const char *metodo, Value *ar
     /* `max_size` só limita quando `stream` é true — sem stream o interpretador
      * lê o corpo inteiro e ignora o teto. Copiar essa regra é o que faz
      * `get(url, max_size=1000)` (sem stream) devolver o arquivo todo nos dois. */
-    int stream    = (n > 4) && val_truthy(&args[4]);
+    int stream    = (n > 4) && ps_vm_truthy(&args[4]);
     long teto     = 0;
     if (stream && n > 5 && args[5].t == V_INT) teto = args[5].as.i;
 
@@ -18258,7 +17544,7 @@ static int request_comum(VM *vm, const char *nome, const char *metodo, Value *ar
     PSHttpResp hr;
     ReqOffload ro = { metodo, COMO_STRING(args[0])->chars, cabs.b ? cabs.b : "",
                       corpo, ncorpo, timeout, teto, destino, &hr, 0 };
-    fib_offload(vm, req_http_offload, &ro);   /* rede numa thread: NÃO trava o worker */
+    ps_vm_fib_offload(vm, req_http_offload, &ro);   /* rede numa thread: NÃO trava o worker */
     int rc = ro.rc;
     /* Disco cheio aparece no `fwrite` curto ou no flush do `fclose`. Ignorar os
      * dois era responder 200 com o arquivo truncado. */
@@ -18360,7 +17646,7 @@ static int ws_drena(VM *vm, PSWsConn *w, int timeout_ms)
     for (;;) {
         if (!w->conn) break;
         WsRecvOff ro = { w->conn, timeout_ms, 0, 0, NULL, 0 };
-        fib_offload(vm, ws_recv_off, &ro);
+        ps_vm_fib_offload(vm, ws_recv_off, &ro);
         if (!ro.tem) break;
         timeout_ms = 0;   /* só a primeira espera paga o timeout */
         char *raw = ro.raw;
@@ -18372,7 +17658,7 @@ static int ws_drena(VM *vm, PSWsConn *w, int timeout_ms)
         free(raw);
         if (ps_vm_fixa_raiz(vm, sv) != 0) { rc = -1; break; }
         Value msg, um[1] = { sv };
-        if (mod_json_parse(vm, um, 1, &msg) != 0) { vm->erro[0]='\0'; vm->erro_tipo[0]='\0'; msg = sv; }
+        if (ps_vm_json_parse_texto(vm, um, 1, &msg) != 0) { vm->erro[0]='\0'; vm->erro_tipo[0]='\0'; msg = sv; }
         vm->stack[vm->sp - 1] = msg;   /* raiz troca pra mensagem final */
         Value ret;
         /* a drenagem ESPERA o callback: `async funct` roda aqui, em ordem, como
@@ -18418,13 +17704,13 @@ static int met_ws_send(VM *vm, Value alvo, Value *args, int n, Value *out)
     if (EH_STRING(args[0])) {
         PSString *s = COMO_STRING(args[0]);
         WsSendOff wo = { w->conn, s->chars, (size_t)s->len, 0 };
-        fib_offload(vm, ws_send_off, &wo);
+        ps_vm_fib_offload(vm, ws_send_off, &wo);
         rc = wo.rc;
     } else {
         SBUF_AUTO b = {0};
         if (json_escreve(vm, &b, &args[0], 0, 0) != 0) { REERRO(vm, "TypeError"); }
         WsSendOff wo = { w->conn, b.b ? b.b : "null", b.b ? (size_t)b.n : 4, 0 };
-        fib_offload(vm, ws_send_off, &wo);
+        ps_vm_fib_offload(vm, ws_send_off, &wo);
         rc = wo.rc;
     }
     if (rc != 0) { ph_jk_close(w->conn); w->conn = NULL; }
@@ -18496,7 +17782,7 @@ static int mod_req_ws(VM *vm, Value *args, int n, Value *out)
      * desconectado e o send avisa "não conectado". */
     char erro[256];
     WsConnOffload wo = { host, porta, path, erro, sizeof(erro), NULL };
-    fib_offload(vm, ws_conn_offload, &wo);
+    ps_vm_fib_offload(vm, ws_conn_offload, &wo);
 
     PSWsConn *w = calloc(1, sizeof(PSWsConn));
     if (!w) { if (wo.conn) ph_jk_close(wo.conn); BERRO(vm, "MemoryError", "sem memoria"); }
@@ -18561,7 +17847,7 @@ static Value db_cel_valor(VM *vm, PSCel *cel)
         case PS_CEL_BOOL:  return MK_BOOL(cel->b);
         case PS_CEL_NULL:  return MK_NULL();
         default: {
-            PSString *s = nova_string(vm, cel->txt ? cel->txt : "", cel->txt ? cel->n : 0);
+            PSString *s = ps_vm_nova_string(vm, cel->txt ? cel->txt : "", cel->txt ? cel->n : 0);
             return s ? MK_OBJ(s) : MK_NULL();
         }
     }
@@ -18570,15 +17856,15 @@ static Value db_cel_valor(VM *vm, PSCel *cel)
 /* linha do result -> dict {coluna: valor}, fixado como raiz ao voltar */
 static int db_linha_dict(VM *vm, PSDbRes *res, int lin, Value *out)
 {
-    PSDict *d = novo_dict(vm, res->ncols + 1);
+    PSDict *d = ps_vm_novo_dict(vm, res->ncols + 1);
     if (!d) return -1;
     *out = MK_OBJ(d);
     if (ps_vm_fixa_raiz(vm, *out) != 0) return -1;
     for (int c = 0; c < res->ncols; c++) {
-        PSString *k = nova_string(vm, res->cols[c], (int)strlen(res->cols[c]));
+        PSString *k = ps_vm_nova_string(vm, res->cols[c], (int)strlen(res->cols[c]));
         if (!k) { vm->sp--; return -1; }
         Value kv = MK_OBJ(k), vv = db_cel_valor(vm, &res->linhas[lin][c]);
-        if (dict_set(vm, d, &kv, &vv) != 0) { vm->sp--; return -1; }
+        if (ps_vm_dict_set(vm, d, &kv, &vv) != 0) { vm->sp--; return -1; }
     }
     vm->sp--;
     return 0;
@@ -18648,7 +17934,7 @@ static int db_params_txt(VM *vm, Value v, char ***arr_out, int **lens_out, char 
 /* offload de ps_db_exec pra thread pool: a chamada é C pura (enche PSDbRes, não
  * toca a VM), então roda numa thread enquanto a fibra cede — o `recv` bloqueante
  * do driver não trava mais o worker. (def. de fib_offload junto do jinker.) */
-static void fib_offload(VM *vm, void (*fn)(void *), void *arg);
+void ps_vm_fib_offload(VM *vm, void (*fn)(void *), void *arg);
 static void fib_espera_ms(VM *vm, int ms);   /* cede a fibra por `ms`; def. junto do sleep() */
 typedef struct {
     PSDbConn *c; const char *sql; const char **params; const int *lens; const char *tipos; int nparams;
@@ -18732,7 +18018,7 @@ static int met_dbcur_execute(VM *vm, Value alvo, Value *args, int n, Value *out)
     while (cn->ocupada) fib_espera_ms(vm, 1);
     cn->ocupada = 1;
     if (cu->drv == PS_DB_SQLITE) db_exec_offload(&dea);
-    else                         fib_offload(vm, db_exec_offload, &dea);
+    else                         ps_vm_fib_offload(vm, db_exec_offload, &dea);
     cn->ocupada = 0;
     free(tipos);
     free(lens);
@@ -18749,14 +18035,14 @@ static int met_dbcur_execute(VM *vm, Value alvo, Value *args, int n, Value *out)
 
 static int db_busca(VM *vm, PSDbCursor *cu, int quantos, Value *out)
 {
-    PSList *l = lista_com_cap(vm, 4, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, 4, OBJ_LIST);
     if (!l) MERRO(vm, "MemoryError", "sem memoria");
     *out = MK_OBJ(l);
     if (ps_vm_fixa_raiz(vm, *out) != 0) MERRO(vm, "RuntimeError", "estouro");
     while (cu->pos < cu->res.nlinhas && (quantos < 0 || l->len < quantos)) {
         Value dv;
         if (db_linha_dict(vm, &cu->res, cu->pos, &dv) != 0) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
-        if (l->len >= l->cap && cresce_lista(vm, l) != 0) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
+        if (l->len >= l->cap && ps_vm_cresce_lista(vm, l) != 0) { vm->sp--; MERRO(vm, "MemoryError", "sem memoria"); }
         l->itens[l->len++] = dv;
         cu->pos++;
     }
@@ -18902,7 +18188,7 @@ static int mod_db_connect(VM *vm, Value *args, int n, Value *out)
     /* mongo tem modelo próprio (coleções, não cursor SQL) */
     { char low[32]; minusculo(driver, low, sizeof(low));
       if (!strcmp(low,"mongo")||!strcmp(low,"mongodb")||!strcmp(low,"mongodb+srv"))
-          return mongo_connect(vm, host, porta, user, senha, db, url, out); }
+          return ps_mongo_connect(vm, host, porta, user, senha, db, url, out); }
 
     PSDbDriver drv;
     if (db_resolve_driver(driver, &drv) != 0)
@@ -18940,7 +18226,7 @@ static int mod_db_connect(VM *vm, Value *args, int n, Value *out)
     /* SQLite abre na hora (arquivo local); rede (postgres/mysql/mssql) faz
      * handshake bloqueante -> offload pra thread, a fibra cede. */
     if (drv == PS_DB_SQLITE) db_conn_offload(&dca);
-    else                     fib_offload(vm, db_conn_offload, &dca);
+    else                     ps_vm_fib_offload(vm, db_conn_offload, &dca);
     PSDbConn *c = dca.out;
     if (!c) {
         snprintf(vm->erro, sizeof(vm->erro), "%.200s", erro);
@@ -19042,14 +18328,14 @@ static int mod_db_query(VM *vm, Value *args, int n, Value *out)
         *out = MK_NULL();
         return 0;
     }
-    PSList *l = lista_com_cap(vm, res.nlinhas, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, res.nlinhas, OBJ_LIST);
     if (!l) { ps_db_res_libera(&res); ps_db_solta(c); BERRO(vm, "MemoryError", "sem memoria"); }
     *out = MK_OBJ(l);
     if (ps_vm_fixa_raiz(vm, *out) != 0) { ps_db_res_libera(&res); ps_db_solta(c); BERRO(vm, "RuntimeError", "estouro"); }
     for (int i = 0; i < res.nlinhas; i++) {
         Value dv;
         if (db_linha_dict(vm, &res, i, &dv) != 0) { vm->sp--; ps_db_res_libera(&res); ps_db_solta(c); BERRO(vm, "MemoryError", "sem memoria"); }
-        if (l->len >= l->cap && cresce_lista(vm, l) != 0) { vm->sp--; ps_db_res_libera(&res); ps_db_solta(c); BERRO(vm, "MemoryError", "sem memoria"); }
+        if (l->len >= l->cap && ps_vm_cresce_lista(vm, l) != 0) { vm->sp--; ps_db_res_libera(&res); ps_db_solta(c); BERRO(vm, "MemoryError", "sem memoria"); }
         l->itens[l->len++] = dv;
     }
     vm->sp--;
@@ -19064,272 +18350,10 @@ static const MembroMod MOD_PSODBC[] = {
 };
 
 /* ── psodbc: MongoDB ────────────────────────────────────────────────────── */
-/* Ponte JSON (libmongo.c). MongoConnection.collection(nome) -> MongoCollection
- * com find/find_one/insert/insert_many/update/remove/count. */
-
-static PSMongoConn *novo_mongoconn(VM *vm, PSMongo *m)
-{
-    PSMongoConn *o = calloc(1, sizeof(PSMongoConn));
-    if (!o) return NULL;
-    o->obj.type = OBJ_MONGOCONN; o->obj.marked = 0;
-    o->obj.next = vm->objetos; vm->objetos = (Obj *)o;
-    o->m = m; o->fechado = 0;
-    vm->alocado += sizeof(PSMongoConn);
-    return o;
-}
-
-/* Value -> JSON compacto (string C malloc). NULL/UNSET -> "{}". */
-static char *mongo_json_de_valor(VM *vm, Value v)
-{
-    if (v.t == V_NULL || v.t == V_UNSET) return strdup("{}");
-    SBuf b = {0};
-    if (json_escreve(vm, &b, &v, 0, 1) != 0) { free(b.b); return NULL; }
-    if (!b.b) return strdup("{}");
-    /* o SBuf NÃO é NUL-terminado; bson_new_from_json(-1) faria strlen e leria
-     * lixo. Termina explicitamente. */
-    char *r = realloc(b.b, (size_t)b.n + 1);
-    if (!r) { free(b.b); return NULL; }
-    r[b.n] = '\0';
-    return r;
-}
-
-/* JSON (array) -> lista de dicts, removendo "_id" de cada um */
-static int mongo_json_para_lista(VM *vm, const char *json, Value *out)
-{
-    PSString *s = nova_string(vm, json, (int)strlen(json));
-    if (!s) return -1;
-    Value um[1] = { MK_OBJ(s) };
-    if (mod_json_parse(vm, um, 1, out) != 0) return -1;
-    if (EH_SEQ(*out)) {
-        PSList *l = COMO_LIST(*out);
-        for (int i = 0; i < l->len; i++) {
-            if (!EH_DICT(l->itens[i])) continue;
-            PSString *k = nova_string(vm, "_id", 3);
-            if (!k) continue;
-            Value kv = MK_OBJ(k), lixo;
-            dict_del(COMO_DICT(l->itens[i]), &kv, &lixo);
-        }
-    }
-    return 0;
-}
-
-static int met_mcol_find(VM *vm, Value alvo, Value *args, int n, Value *out);   /* fwd */
-
-/* mongo offloadado: as ops de rede (find/insert/update/remove/count/connect)
- * rodam numa thread do pool e a fibra cede — igual postgres/mysql, pra `await`
- * no mongo não travar o worker. Só dados C (PSMongo + JSON) viajam pra thread. */
-typedef struct { PSMongo *m; const char *col, *q; int umso; int64_t skip, limit; const char *sort;
-                 char **rj; char *erro; size_t cap; int rc; } MgFindOff;
-static void mg_find_off(void *p){ MgFindOff *o = (MgFindOff *)p;
-    o->rc = ps_mongo_find(o->m, o->col, o->q, o->umso, o->skip, o->limit, o->sort,
-                          o->rj, o->erro, o->cap); }
-typedef struct { PSMongo *m; const char *col, *doc; int muitos; char *erro; size_t cap; int rc; } MgInsOff;
-static void mg_ins_off(void *p){ MgInsOff *o = (MgInsOff *)p;
-    o->rc = ps_mongo_insert(o->m, o->col, o->doc, o->muitos, o->erro, o->cap); }
-typedef struct { PSMongo *m; const char *col, *q, *s; char *erro; size_t cap; int rc; } MgUpdOff;
-static void mg_upd_off(void *p){ MgUpdOff *o = (MgUpdOff *)p;
-    o->rc = ps_mongo_update(o->m, o->col, o->q, o->s, o->erro, o->cap); }
-typedef struct { PSMongo *m; const char *col, *q; char *erro; size_t cap; int rc; } MgRmOff;
-static void mg_rm_off(void *p){ MgRmOff *o = (MgRmOff *)p;
-    o->rc = ps_mongo_remove(o->m, o->col, o->q, o->erro, o->cap); }
-typedef struct { PSMongo *m; const char *col, *q; char *erro; size_t cap; int64_t rc; } MgCntOff;
-static void mg_cnt_off(void *p){ MgCntOff *o = (MgCntOff *)p;
-    o->rc = ps_mongo_count(o->m, o->col, o->q, o->erro, o->cap); }
-typedef struct { const char *uri, *db; char *erro; size_t cap; PSMongo *m; } MgConnOff;
-static void mg_conn_off(void *p){ MgConnOff *o = (MgConnOff *)p;
-    o->m = ps_mongo_conecta(o->uri, o->db, o->erro, o->cap); }
-
-/* `skip`/`limit` do find: Null (o buraco de um nomeado pulado) é o padrão 0;
- * fora isso, só int >= 0. 0/-1 com o erro posto. */
-static int mongo_inteiro_opcional(VM *vm, Value v, const char *nome, int64_t *out)
-{
-    *out = 0;
-    if (v.t == V_NULL || v.t == V_UNSET) return 0;
-    int64_t x;
-    if (!ps_vm_arg_inteiro(v, &x))   /* int, bool e inteiro grande (este satura) */
-        MERRO(vm, "TypeError", "find(): '%s' tem que ser int, nao %s", nome, ps_vm_nome_do_tipo_valor(v));
-    if (x < 0)
-        MERRO(vm, "ValueError", "find(): '%s' nao pode ser negativo (%lld)", nome, (long long)x);
-    *out = x;
-    return 0;
-}
-
-/* núcleo do find/find_one. find(query=Null, skip=0, limit=0, sort=Null):
- * skip/limit/sort vão pro SERVIDOR (ver ps_mongo_find) — é o que torna paginar
- * possível sem trazer a coleção inteira. find_one só tem `query`. */
-static int mongo_faz_find(VM *vm, Value alvo, Value *args, int n, int um_so, Value *out)
-{
-    if (um_so && n > 1) return ps_vm_erro_aridade(vm, "find_one", 0, 1, n);
-    if (!um_so && n > 4) return ps_vm_erro_aridade(vm, "find", 0, 4, n);
-    PSMongoCol *mc = COMO_MONGOCOL(alvo);
-    PSMongoConn *cn = COMO_MONGOCONN(mc->conexao);
-    if (cn->fechado) MERRO(vm, "TypeError", "conexao fechada");
-    int64_t skip = 0, limit = 0;
-    if (n >= 2 && mongo_inteiro_opcional(vm, args[1], "skip", &skip) != 0) return -1;
-    if (n >= 3 && mongo_inteiro_opcional(vm, args[2], "limit", &limit) != 0) return -1;
-    char *sj = NULL;
-    if (n >= 4 && args[3].t != V_NULL && args[3].t != V_UNSET) {
-        if (!EH_DICT(args[3]))
-            MERRO(vm, "TypeError", "find(): 'sort' tem que ser dict ({\"campo\": 1 ou -1}), nao %s",
-                  ps_vm_nome_do_tipo_valor(args[3]));
-        sj = mongo_json_de_valor(vm, args[3]);
-        if (!sj) MERRO(vm, "MemoryError", "sem memoria");
-    }
-    char *qj = mongo_json_de_valor(vm, n >= 1 ? args[0] : MK_NULL());
-    if (!qj) { free(sj); MERRO(vm, "MemoryError", "sem memoria"); }
-    char *rj = NULL, erro[512];
-    MgFindOff fo = { cn->m, mc->nome, qj, um_so, skip, limit, sj, &rj, erro, sizeof(erro), 0 };
-    fib_offload(vm, mg_find_off, &fo);
-    int rc = fo.rc;
-    free(qj);
-    free(sj);
-    if (rc != 0) { free(rj); snprintf(vm->erro,sizeof(vm->erro),"%.200s",erro); snprintf(vm->erro_tipo,sizeof(vm->erro_tipo),"DatabaseError"); return -1; }
-    Value lista;
-    int prc = mongo_json_para_lista(vm, rj, &lista);
-    free(rj);
-    if (prc != 0) MERRO(vm, "MemoryError", "sem memoria");
-    PSList *l = COMO_LIST(lista);
-    if (um_so) { *out = l->len > 0 ? l->itens[0] : MK_NULL(); return 0; }
-    /* find() devolve Null se vazio, como o wrapper */
-    *out = l->len > 0 ? lista : MK_NULL();
-    return 0;
-}
-static int met_mcol_find(VM *vm, Value alvo, Value *args, int n, Value *out)
-{ return mongo_faz_find(vm, alvo, args, n, 0, out); }
-static int met_mcol_find_one(VM *vm, Value alvo, Value *args, int n, Value *out)
-{ return mongo_faz_find(vm, alvo, args, n, 1, out); }
-
-static int met_mcol_insert(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    ARGS_MET(vm, "insert", 1);
-    PSMongoCol *mc = COMO_MONGOCOL(alvo);
-    PSMongoConn *cn = COMO_MONGOCONN(mc->conexao);
-    char *dj = mongo_json_de_valor(vm, args[0]);
-    if (!dj) MERRO(vm, "MemoryError", "sem memoria");
-    char erro[512];
-    MgInsOff io = { cn->m, mc->nome, dj, 0, erro, sizeof(erro), 0 };
-    fib_offload(vm, mg_ins_off, &io);
-    int rc = io.rc;
-    free(dj);
-    if (rc != 0) { snprintf(vm->erro,sizeof(vm->erro),"%.200s",erro); snprintf(vm->erro_tipo,sizeof(vm->erro_tipo),"DatabaseError"); return -1; }
-    *out = MK_NULL();   /* insert devolve Null no wrapper */
-    return 0;
-}
-static int met_mcol_insert_many(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    ARGS_MET(vm, "insert_many", 1);
-    if (!EH_SEQ(args[0])) MERRO(vm, "TypeError", "'%s' object is not iterable",
-                               ps_vm_nome_do_tipo_valor(args[0]));
-    PSMongoCol *mc = COMO_MONGOCOL(alvo);
-    PSMongoConn *cn = COMO_MONGOCONN(mc->conexao);
-    char *dj = mongo_json_de_valor(vm, args[0]);
-    if (!dj) MERRO(vm, "MemoryError", "sem memoria");
-    char erro[512];
-    MgInsOff io = { cn->m, mc->nome, dj, 1, erro, sizeof(erro), 0 };
-    fib_offload(vm, mg_ins_off, &io);
-    int rc = io.rc;
-    free(dj);
-    if (rc != 0) { snprintf(vm->erro,sizeof(vm->erro),"%.200s",erro); snprintf(vm->erro_tipo,sizeof(vm->erro_tipo),"DatabaseError"); return -1; }
-    *out = MK_NULL();
-    return 0;
-}
-static int met_mcol_update(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    ARGS_MET(vm, "update", 2);
-    PSMongoCol *mc = COMO_MONGOCOL(alvo);
-    PSMongoConn *cn = COMO_MONGOCONN(mc->conexao);
-    char *qj = mongo_json_de_valor(vm, args[0]);
-    char *sj = mongo_json_de_valor(vm, args[1]);
-    if (!qj || !sj) { free(qj); free(sj); MERRO(vm, "MemoryError", "sem memoria"); }
-    char erro[512];
-    MgUpdOff uo = { cn->m, mc->nome, qj, sj, erro, sizeof(erro), 0 };
-    fib_offload(vm, mg_upd_off, &uo);
-    int rc = uo.rc;
-    free(qj); free(sj);
-    if (rc != 0) { snprintf(vm->erro,sizeof(vm->erro),"%.200s",erro); snprintf(vm->erro_tipo,sizeof(vm->erro_tipo),"DatabaseError"); return -1; }
-    *out = MK_NULL();
-    return 0;
-}
-static int met_mcol_remove(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    ARGS_MET(vm, "remove", 1);
-    PSMongoCol *mc = COMO_MONGOCOL(alvo);
-    PSMongoConn *cn = COMO_MONGOCONN(mc->conexao);
-    char *qj = mongo_json_de_valor(vm, args[0]);
-    if (!qj) MERRO(vm, "MemoryError", "sem memoria");
-    char erro[512];
-    MgRmOff ro = { cn->m, mc->nome, qj, erro, sizeof(erro), 0 };
-    fib_offload(vm, mg_rm_off, &ro);
-    int rc = ro.rc;
-    free(qj);
-    if (rc != 0) { snprintf(vm->erro,sizeof(vm->erro),"%.200s",erro); snprintf(vm->erro_tipo,sizeof(vm->erro_tipo),"DatabaseError"); return -1; }
-    *out = MK_NULL();
-    return 0;
-}
-static int met_mcol_count(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    if (n > 1) return ps_vm_erro_aridade(vm, "count", 0, 1, n);
-    PSMongoCol *mc = COMO_MONGOCOL(alvo);
-    PSMongoConn *cn = COMO_MONGOCONN(mc->conexao);
-    char *qj = mongo_json_de_valor(vm, n == 1 ? args[0] : MK_NULL());
-    if (!qj) MERRO(vm, "MemoryError", "sem memoria");
-    char erro[512];
-    MgCntOff no = { cn->m, mc->nome, qj, erro, sizeof(erro), 0 };
-    fib_offload(vm, mg_cnt_off, &no);
-    int64_t r = no.rc;
-    free(qj);
-    if (r < 0) { snprintf(vm->erro,sizeof(vm->erro),"%.200s",erro); snprintf(vm->erro_tipo,sizeof(vm->erro_tipo),"DatabaseError"); return -1; }
-    *out = MK_INT(r);
-    return 0;
-}
-
-static int met_mconn_collection(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    ARGS_MET(vm, "collection", 1);
-    if (!EH_STRING(args[0])) MERRO(vm, "TypeError", "collection() argument 1 must be str, not %s",
-                                  ps_vm_nome_do_tipo_valor(args[0]));
-    PSMongoConn *cn = COMO_MONGOCONN(alvo);
-    if (cn->fechado) MERRO(vm, "TypeError", "conexao fechada");
-    PSMongoCol *mc = calloc(1, sizeof(PSMongoCol));
-    if (!mc) MERRO(vm, "MemoryError", "sem memoria");
-    mc->obj.type = OBJ_MONGOCOL; mc->obj.marked = 0;
-    mc->obj.next = vm->objetos; vm->objetos = (Obj *)mc;
-    mc->conexao = alvo;
-    mc->nome = strdup(COMO_STRING(args[0])->chars);
-    vm->alocado += sizeof(PSMongoCol);
-    *out = MK_OBJ(mc);
-    return 0;
-}
-static int met_mconn_close(VM *vm, Value alvo, Value *args, int n, Value *out)
-{
-    (void)vm; (void)args; (void)n;
-    PSMongoConn *cn = COMO_MONGOCONN(alvo);
-    if (!cn->fechado) { ps_mongo_fecha(cn->m); cn->m = NULL; cn->fechado = 1; }
-    *out = MK_NULL();
-    return 0;
-}
-
-/* connect(driver=mongo,...) — chamado pelo mod_db_connect */
-static int mongo_connect(VM *vm, const char *host, int porta, const char *user,
-                         const char *senha, const char *db, const char *url, Value *out)
-{
-    char uri[1024];
-    if (url && url[0]) snprintf(uri, sizeof(uri), "%s", url);
-    else if (user && user[0] && senha && senha[0])
-        snprintf(uri, sizeof(uri), "mongodb://%s:%s@%s:%d/", user, senha, host && host[0] ? host : "localhost", porta ? porta : 27017);
-    else
-        snprintf(uri, sizeof(uri), "mongodb://%s:%d/", host && host[0] ? host : "localhost", porta ? porta : 27017);
-    char erro[512];
-    MgConnOff mco = { uri, db, erro, sizeof(erro), NULL };
-    fib_offload(vm, mg_conn_off, &mco);   /* handshake mongo na thread: não trava */
-    PSMongo *m = mco.m;
-    if (!m) { snprintf(vm->erro,sizeof(vm->erro),"%.200s",erro); snprintf(vm->erro_tipo,sizeof(vm->erro_tipo),"NetworkError"); return -1; }
-    PSMongoConn *o = novo_mongoconn(vm, m);
-    if (!o) { ps_mongo_fecha(m); BERRO(vm, "MemoryError", "sem memoria"); }
-    *out = MK_OBJ(o);
-    return 0;
-}
-
+/* A ponte do MongoDB (Fase 3c do PLANO-VM-MODULAR) mora inteira em
+ * vm/drv_mongo.c: a coluna, o find/insert/update/remove/count, o offload em
+ * fibra, `mongo_connect`, as tabelas METODOS_MONGO* e os finalizers. Aqui
+ * fica só a chamada do `db.connect` (abaixo) para `ps_mongo_connect`. */
 /* ── jinker — servidor HTTP ─────────────────────────────────────────────── */
 /* O transporte (socket/HTTP/TLS/multipart, e o cliente WebSocket) mora
  * em libjinker.c; aqui ficam os objetos da VM, o roteamento, a ponte com os
@@ -19340,15 +18364,15 @@ static int mongo_connect(VM *vm, const char *host, int porta, const char *user,
 /* helpers de construção de Value */
 static Value jk_str_val(VM *vm, const char *s)
 {
-    PSString *o = nova_string(vm, s ? s : "", s ? (int)strlen(s) : 0);
+    PSString *o = ps_vm_nova_string(vm, s ? s : "", s ? (int)strlen(s) : 0);
     return o ? MK_OBJ(o) : MK_NULL();
 }
 static int jk_dict_set_str(VM *vm, PSDict *d, const char *chave, Value v)
 {
-    PSString *k = nova_string(vm, chave, (int)strlen(chave));
+    PSString *k = ps_vm_nova_string(vm, chave, (int)strlen(chave));
     if (!k) return -1;
     Value kv = MK_OBJ(k);
-    return dict_set(vm, d, &kv, &v);
+    return ps_vm_dict_set(vm, d, &kv, &v);
 }
 
 /* copia uma lista de strings do .pr (pra maiúsculas se `upper`) */
@@ -19554,7 +18578,7 @@ static int met_jcors_options(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     PSJCors *c = COMO_JCORS(alvo);
     if (n > 1) return ps_vm_erro_aridade(vm, "options", 0, 1, n);
-    PSList *l = lista_com_cap(vm, 4, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, 4, OBJ_LIST);
     if (!l) MERRO(vm, "MemoryError", "sem memoria");
     Value lv = MK_OBJ(l);
     if (ps_vm_fixa_raiz(vm, lv) != 0) MERRO(vm, "RuntimeError", "estouro da pilha");
@@ -19581,7 +18605,7 @@ static int met_jcors_options(VM *vm, Value alvo, Value *args, int n, Value *out)
 static int jk_origens_lista(VM *vm, Value alvo, Value *out)
 {
     PSJCors *c = COMO_JCORS(alvo);
-    PSList *l = lista_com_cap(vm, 4, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, 4, OBJ_LIST);
     if (!l) MERRO(vm, "MemoryError", "sem memoria");
     Value lv = MK_OBJ(l);
     if (ps_vm_fixa_raiz(vm, lv) != 0) MERRO(vm, "RuntimeError", "estouro da pilha");
@@ -19674,7 +18698,7 @@ static int met_jresp_json(VM *vm, Value alvo, Value *args, int n, Value *out)
     if (json_escreve_ou_erro(vm, &b, &args[0], 0) != 0) return -1;
     /* SBuf NÃO é NUL-terminado — sempre entregar com o TAMANHO, nunca como
      * C-string (mesma lição do bson do mongo) */
-    PSString *cs = nova_string(vm, b.b ? b.b : "null", b.b ? b.n : 4);
+    PSString *cs = ps_vm_nova_string(vm, b.b ? b.b : "null", b.b ? b.n : 4);
     if (!cs) MERRO(vm, "MemoryError", "sem memoria");
     r->corpo = MK_OBJ(cs);
     r->status = code;
@@ -19702,11 +18726,11 @@ static int met_jresp_header(VM *vm, Value alvo, Value *args, int n, Value *out)
               ps_vm_nome_do_tipo_valor(args[1]));
     PSJResp *r = COMO_JRESP(alvo);
     if (!EH_DICT(r->headers)) {
-        PSDict *d = novo_dict(vm, 4);
+        PSDict *d = ps_vm_novo_dict(vm, 4);
         if (!d) MERRO(vm, "MemoryError", "sem memoria");
         r->headers = MK_OBJ(d);
     }
-    if (dict_set(vm, COMO_DICT(r->headers), &args[0], &args[1]) != 0)
+    if (ps_vm_dict_set(vm, COMO_DICT(r->headers), &args[0], &args[1]) != 0)
         MERRO(vm, "MemoryError", "sem memoria");
     *out = alvo;
     return 0;
@@ -19752,15 +18776,15 @@ static int met_jresp_cookie(VM *vm, Value alvo, Value *args, int n, Value *out)
     if (n > 3 && args[3].t == V_INT) max_age = args[3].as.i;
     /* "não veio" tem que ser distinguido de "veio falso": a chamada por NOME
      * preenche os slots pulados com UNSET (`pos[k] = MK_UNSET()` no OP_CALL_KW),
-     * e `val_truthy(UNSET)` é falso. Sem esta distinção, nomear `secure`,
+     * e `ps_vm_truthy(UNSET)` é falso. Sem esta distinção, nomear `secure`,
      * `samesite` ou `domain` APAGAVA o `httponly=True` que o default promete —
      * medido: `.cookie("s","1", secure=True)` saía sem `HttpOnly`. O default
      * seguro virava permissivo em silêncio, que é o pior jeito de errar.
      * Os outros opcionais já se salvavam por checarem o TIPO (EH_STRING,
      * V_INT), que UNSET não passa; estes dois liam qualquer coisa. */
     #define VEIO(i)  ((n) > (i) && args[i].t != V_UNSET && args[i].t != V_NULL)
-    int httponly = VEIO(4) ? val_truthy(&args[4]) : 1;
-    int secure   = VEIO(5) ? val_truthy(&args[5]) : 0;
+    int httponly = VEIO(4) ? ps_vm_truthy(&args[4]) : 1;
+    int secure   = VEIO(5) ? ps_vm_truthy(&args[5]) : 0;
     #undef VEIO
     const char *samesite = (n > 6 && EH_STRING(args[6])) ? COMO_STRING(args[6])->chars : "Lax";
     const char *domain   = (n > 7 && EH_STRING(args[7])) ? COMO_STRING(args[7])->chars : NULL;
@@ -19787,11 +18811,11 @@ static int met_jresp_cookie(VM *vm, Value alvo, Value *args, int n, Value *out)
 
     PSJResp *r = COMO_JRESP(alvo);
     if (!EH_SEQ(r->cookies)) {
-        PSList *l = lista_com_cap(vm, 2, OBJ_LIST);
+        PSList *l = ps_vm_lista_com_cap(vm, 2, OBJ_LIST);
         if (!l) MERRO(vm, "MemoryError", "sem memoria");
         r->cookies = MK_OBJ(l);
     }
-    PSString *s = nova_string(vm, linha, w);
+    PSString *s = ps_vm_nova_string(vm, linha, w);
     if (!s) MERRO(vm, "MemoryError", "sem memoria");
     if (lista_push(vm, COMO_LIST(r->cookies), MK_OBJ(s)) != 0)
         MERRO(vm, "MemoryError", "sem memoria");
@@ -19810,7 +18834,7 @@ static int mod_jk_jsonify(VM *vm, Value *args, int n, Value *out)
     SBUF_AUTO b = {0};
     if (json_escreve_ou_erro(vm, &b, &args[0], 0) != 0) { vm->sp--; return -1; }
     /* SBuf sem NUL: entrega por tamanho */
-    PSString *cs = nova_string(vm, b.b ? b.b : "null", b.b ? b.n : 4);
+    PSString *cs = ps_vm_nova_string(vm, b.b ? b.b : "null", b.b ? b.n : 4);
     if (!cs) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
     r->corpo = MK_OBJ(cs);
     snprintf(r->ctype, sizeof(r->ctype), "application/json; charset=utf-8");
@@ -19888,7 +18912,7 @@ static int mod_jk_render(VM *vm, Value *args, int n, Value *out)
     fclose(f);
     const char *mime = ph_jk_mime(achado);
     int bin = strncmp(mime, "text", 4) != 0 && !strstr(mime, "javascript") && !strstr(mime, "json");
-    PSString *corpo = bin ? ps_vm_novo_bytes(vm, buf, (int)lidos) : nova_string(vm, buf, (int)lidos);
+    PSString *corpo = bin ? ps_vm_novo_bytes(vm, buf, (int)lidos) : ps_vm_nova_string(vm, buf, (int)lidos);
     free(buf);
     if (!corpo) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
     r->corpo = MK_OBJ(corpo);
@@ -20071,7 +19095,7 @@ static int met_jpx_get_json(VM *vm, Value alvo, Value *args, int n, Value *out)
     /* json.parse aceita bytes? passa como string */
     Value sv = jk_str_val(vm, COMO_BYTES(r->corpo)->chars);
     um[0] = sv;
-    if (mod_json_parse(vm, um, 1, out) != 0) { vm->erro[0]='\0'; vm->erro_tipo[0]='\0'; *out = MK_NULL(); }
+    if (ps_vm_json_parse_texto(vm, um, 1, out) != 0) { vm->erro[0]='\0'; vm->erro_tipo[0]='\0'; *out = MK_NULL(); }
     return 0;
 }
 static int met_jpx_text(VM *vm, Value alvo, Value *args, int n, Value *out)
@@ -20191,7 +19215,7 @@ static int met_jpx_cookie(VM *vm, Value alvo, Value *args, int n, Value *out)
         const char *vf = vi;
         while (*vf && *vf != ';') vf++;
         if (nl == wl && strncmp(p, want, wl) == 0) {
-            PSString *s = nova_string(vm, vi, (int)(vf - vi));
+            PSString *s = ps_vm_nova_string(vm, vi, (int)(vf - vi));
             if (!s) MERRO(vm, "MemoryError", "sem memoria");
             *out = MK_OBJ(s);
             return 0;
@@ -20233,18 +19257,18 @@ static int jk_coleta_uploads(VM *vm, PSJReq *r, const char *campo, Value allowed
                              int so_um, Value *out)
 {
     *out = so_um ? MK_NULL() : MK_NULL();
-    if (!r || !EH_BYTES(r->corpo)) { if (!so_um) { PSList *l = lista_com_cap(vm, 1, OBJ_LIST); *out = l?MK_OBJ(l):MK_NULL(); } return 0; }
+    if (!r || !EH_BYTES(r->corpo)) { if (!so_um) { PSList *l = ps_vm_lista_com_cap(vm, 1, OBJ_LIST); *out = l?MK_OBJ(l):MK_NULL(); } return 0; }
     const char *ct = NULL;
     if (EH_DICT(r->headers)) {
         Value k = jk_str_val(vm, "Content-Type"), v;
         if (dict_get(COMO_DICT(r->headers), &k, &v) == 0 && EH_STRING(v)) ct = COMO_STRING(v)->chars;
     }
     if (!ct || !strstr(ct, "multipart/form-data")) {
-        if (!so_um) { PSList *l = lista_com_cap(vm, 1, OBJ_LIST); *out = l?MK_OBJ(l):MK_NULL(); }
+        if (!so_um) { PSList *l = ps_vm_lista_com_cap(vm, 1, OBJ_LIST); *out = l?MK_OBJ(l):MK_NULL(); }
         return 0;
     }
     const char *bnd = strstr(ct, "boundary=");
-    if (!bnd) { if (!so_um) { PSList *l = lista_com_cap(vm, 1, OBJ_LIST); *out = l?MK_OBJ(l):MK_NULL(); } return 0; }
+    if (!bnd) { if (!so_um) { PSList *l = ps_vm_lista_com_cap(vm, 1, OBJ_LIST); *out = l?MK_OBJ(l):MK_NULL(); } return 0; }
     bnd += 9;
     char boundary[256]; int bi = 0;
     while (*bnd && *bnd != ';' && *bnd != ' ' && bi < (int)sizeof(boundary)-1) boundary[bi++] = *bnd++;
@@ -20252,7 +19276,7 @@ static int jk_coleta_uploads(VM *vm, PSJReq *r, const char *campo, Value allowed
 
     PhJkParte *partes = NULL;
     int np = ph_jk_multipart(COMO_BYTES(r->corpo)->chars, (size_t)COMO_BYTES(r->corpo)->len, boundary, &partes);
-    PSList *lista = so_um ? NULL : lista_com_cap(vm, 2, OBJ_LIST);
+    PSList *lista = so_um ? NULL : ps_vm_lista_com_cap(vm, 2, OBJ_LIST);
     Value lv = lista ? MK_OBJ(lista) : MK_NULL();
     if (lista && ps_vm_fixa_raiz(vm, lv) != 0) { ph_jk_partes_solta(partes, np); MERRO(vm, "RuntimeError", "estouro da pilha"); }
     int achou = 0;
@@ -20377,10 +19401,10 @@ static int mod_jk_Jinker(VM *vm, Value *args, int n, Value *out)
     if (n >= 2 && EH_DICT(args[1])) {
         PSDict *d = COMO_DICT(args[1]);
         Value k, v;
-        k = jk_str_val(vm, "poolip"); if (dict_get(d, &k, &v) == 0 && val_truthy(&v)) j->poolip_on = 1;
+        k = jk_str_val(vm, "poolip"); if (dict_get(d, &k, &v) == 0 && ps_vm_truthy(&v)) j->poolip_on = 1;
         k = jk_str_val(vm, "rate");   if (dict_get(d, &k, &v) == 0 && v.t == V_INT) j->ip_rate = v.as.i;
         k = jk_str_val(vm, "bloq");   if (dict_get(d, &k, &v) == 0 && v.t == V_INT) j->ip_bloq = v.as.i;
-        k = jk_str_val(vm, "tls");    if (dict_get(d, &k, &v) == 0 && val_truthy(&v)) j->usa_tls = 1;
+        k = jk_str_val(vm, "tls");    if (dict_get(d, &k, &v) == 0 && ps_vm_truthy(&v)) j->usa_tls = 1;
         k = jk_str_val(vm, "cert");   if (dict_get(d, &k, &v) == 0 && EH_STRING(v)) j->cert = strdup(COMO_STRING(v)->chars);
         k = jk_str_val(vm, "key");    if (dict_get(d, &k, &v) == 0 && EH_STRING(v)) j->key = strdup(COMO_STRING(v)->chars);
         /* o `Server` das respostas: escolhido pela pré-requisição `servidor=`,
@@ -20542,7 +19566,7 @@ static int jk_captura_param(VM *vm, PSDict *params, const char *nome,
     while (*sp && *sp != '/' && *sp != lim) sp++;
     if (sp == ini) return 0;               /* segmento vazio não é valor */
     if (params) {
-        PSString *o = nova_string(vm, ini, (int)(sp - ini));
+        PSString *o = ps_vm_nova_string(vm, ini, (int)(sp - ini));
         if (!o || jk_dict_set_str(vm, params, nome, MK_OBJ(o)) != 0) return 0;
     }
     *sp_io = sp;
@@ -20614,7 +19638,7 @@ static int jk_casa(VM *vm, const char *pat, const char *path, PSDict *params)
 /* ── parse da query string em dict str -> lista ─────────────────────────── */
 static Value jk_parse_query(VM *vm, const char *query)
 {
-    PSDict *d = novo_dict(vm, 4);
+    PSDict *d = ps_vm_novo_dict(vm, 4);
     if (!d) return MK_NULL();
     Value dv = MK_OBJ(d);
     if (ps_vm_fixa_raiz(vm, dv) != 0) return dv;
@@ -20631,10 +19655,10 @@ static Value jk_parse_query(VM *vm, const char *query)
         PSList *l;
         if (dict_get(d, &ck, &existe) == 0 && EH_SEQ(existe)) l = COMO_LIST(existe);
         else {
-            l = lista_com_cap(vm, 2, OBJ_LIST);
+            l = ps_vm_lista_com_cap(vm, 2, OBJ_LIST);
             if (!l) continue;
             Value lv = MK_OBJ(l);
-            dict_set(vm, d, &ck, &lv);
+            ps_vm_dict_set(vm, d, &ck, &lv);
         }
         lista_push(vm, l, jk_str_val(vm, valor));
     }
@@ -20658,7 +19682,7 @@ static PSJReq *jk_monta_req(VM *vm, const PhJkReq *hr, PSDict *params)
     Value rv = MK_OBJ(r);
     if (ps_vm_fixa_raiz(vm, rv) != 0) return r;
     /* headers */
-    PSDict *hd = novo_dict(vm, 8);
+    PSDict *hd = ps_vm_novo_dict(vm, 8);
     if (hd) {
         r->headers = MK_OBJ(hd);
         for (int i = 0; i < hr->ncabs; i++)
@@ -20728,7 +19752,7 @@ static int jk_converte_retorno(VM *vm, Value res, int *status, const char **ctyp
     if (EH_DICT(res) || EH_SEQ(res)) {
         SBUF_AUTO b = {0};
         if (json_escreve_ou_erro(vm, &b, &res, 0) != 0) return -1;
-        PSString *s = nova_string(vm, b.b ? b.b : "null", b.b ? b.n : 4);
+        PSString *s = ps_vm_nova_string(vm, b.b ? b.b : "null", b.b ? b.n : 4);
         if (!s) MERRO(vm, "MemoryError", "sem memoria");
         *guarda = MK_OBJ(s); *corpo = s->chars; *ncorpo = (size_t)s->len;
         *status = 200;
@@ -20738,7 +19762,7 @@ static int jk_converte_retorno(VM *vm, Value res, int *status, const char **ctyp
     /* str / outro -> texto */
     TXTBUF_AUTO t = {0};
     if (ps_vm_valor_para_texto(&t, &res, 0) != 0) MERRO(vm, "MemoryError", "sem memoria");
-    PSString *s = nova_string(vm, t.b ? t.b : "", t.b ? t.n : 0);
+    PSString *s = ps_vm_nova_string(vm, t.b ? t.b : "", t.b ? t.n : 0);
     if (!s) MERRO(vm, "MemoryError", "sem memoria");
     *guarda = MK_OBJ(s); *corpo = s->chars; *ncorpo = (size_t)s->len;
     *status = 200;
@@ -21096,7 +20120,7 @@ static int jk_serve_uma(VM *vm, PSJinker *j, PhJkConn *c, PhJkReq *hr, const cha
                 continue;
             }
             if (!params) {
-                params = novo_dict(vm, 2);
+                params = ps_vm_novo_dict(vm, 2);
                 pv = params ? MK_OBJ(params) : MK_NULL();
                 if (params && ps_vm_fixa_raiz(vm, pv) != 0) return 0;
             } else dict_limpa(params);
@@ -21122,7 +20146,7 @@ static int jk_serve_uma(VM *vm, PSJinker *j, PhJkConn *c, PhJkReq *hr, const cha
                 if (strcmp(pat, hr->path) != 0) continue;
             } else {
                 if (!params) {
-                    params = novo_dict(vm, 2);
+                    params = ps_vm_novo_dict(vm, 2);
                     pv = params ? MK_OBJ(params) : MK_NULL();
                     if (params && ps_vm_fixa_raiz(vm, pv) != 0) return 0;
                 } else dict_limpa(params);
@@ -21374,7 +20398,7 @@ static int jk_serve_uma(VM *vm, PSJinker *j, PhJkConn *c, PhJkReq *hr, const cha
              * JSON aqui poderia aceitar o que aquele recusa. */
             Value um[1] = { jk_str_val(vm, COMO_BYTES(rq->corpo)->chars) };
             /* JSON inválido não é erro de model: é 400, e quem diz é o parser */
-            if (mod_json_parse(vm, um, 1, &corpo_json) != 0) {
+            if (ps_vm_json_parse_texto(vm, um, 1, &corpo_json) != 0) {
                 vm->erro[0] = '\0'; vm->erro_tipo[0] = '\0';
                 vm->sp--;
                 jk_erro_json(c, 400, "corpo nao e JSON valido", hr->keep_alive, "*");
@@ -22160,6 +21184,13 @@ static void fib_offload(VM *vm, void (*fn)(void *), void *arg)
     ps_aviso_espera(av);
     ps_aviso_fecha(av);
     f->wait_fd = -1;
+}
+
+/* A camada fina da fronteira: o driver do mail (vm/drv_mail.c) chama este nome
+ * de outro TU; dentro do núcleo, todo mundo continua chamando `fib_offload`. */
+void ps_vm_fib_offload(VM *vm, void (*fn)(void *), void *arg)
+{
+    fib_offload(vm, fn, arg);
 }
 
 /* ── escalonador de async actions (top-level) ─────────────────────────────
@@ -23282,7 +22313,7 @@ static __attribute__((noinline, cold)) int fut_espera_resto(VM *vm, Value *vals,
 {
     uint64_t ger = ++g_espera_ger;
     if (ps_vm_fixa_raiz(vm, MK_OBJ(primeiro)) != 0) BERRO(vm, "RuntimeError", "estouro da pilha");
-    PSList *falhas = lista_com_cap(vm, 4, OBJ_LIST);
+    PSList *falhas = ps_vm_lista_com_cap(vm, 4, OBJ_LIST);
     if (!falhas) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
     if (ps_vm_fixa_raiz(vm, MK_OBJ(falhas)) != 0) { vm->sp--; BERRO(vm, "RuntimeError", "estouro da pilha"); }
     primeiro->visto = ger;
@@ -23293,7 +22324,7 @@ static __attribute__((noinline, cold)) int fut_espera_resto(VM *vm, Value *vals,
             if (seq && k >= COMO_LIST(vals[i])->len) break;
             Value a = seq ? COMO_LIST(vals[i])->itens[k] : vals[i];
             if (!EH_FUTURO(a)) continue;
-            if (falhas->len >= falhas->cap && cresce_lista(vm, falhas) != 0) {
+            if (falhas->len >= falhas->cap && ps_vm_cresce_lista(vm, falhas) != 0) {
                 vm->sp -= 2;
                 BERRO(vm, "MemoryError", "sem memoria");
             }
@@ -23352,7 +22383,7 @@ static int nativa_gather(VM *vm, Value *args, int n, Value *out)
     }
     /* PASSO 2: monta a lista de resultados (futures já resolvidos). `l` fica
      * fixado como raiz enquanto aloca sub-listas, pra o GC não recolhê-lo. */
-    PSList *l = lista_com_cap(vm, n > 0 ? n : 1, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, n > 0 ? n : 1, OBJ_LIST);
     if (!l) BERRO(vm, "MemoryError", "sem memoria em gather()");
     *out = MK_OBJ(l);
     if (ps_vm_fixa_raiz(vm, *out) != 0) BERRO(vm, "RuntimeError", "estouro");
@@ -23362,7 +22393,7 @@ static int nativa_gather(VM *vm, Value *args, int n, Value *out)
             l->itens[l->len++] = COMO_FUTURO(a)->valor;
         } else if (EH_LIST(a)) {
             PSList *s = COMO_LIST(a);
-            PSList *sub = lista_com_cap(vm, s->len > 0 ? s->len : 1, OBJ_LIST);
+            PSList *sub = ps_vm_lista_com_cap(vm, s->len > 0 ? s->len : 1, OBJ_LIST);
             if (!sub) { vm->sp--; BERRO(vm, "MemoryError", "sem memoria em gather()"); }
             for (int k = 0; k < s->len; k++)
                 sub->itens[sub->len++] = EH_FUTURO(s->itens[k]) ? COMO_FUTURO(s->itens[k])->valor
@@ -23445,7 +22476,7 @@ static int nativa_map(VM *vm, Value *args, int n, Value *out)
     EXIGE_ARGS(vm, "map", 2);
     if (arg_exige_seq(vm, args[0], "map") != 0) return -1;
     PSList *src = COMO_LIST(args[0]);
-    PSList *l = lista_com_cap(vm, src->len, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, src->len, OBJ_LIST);
     if (!l) BERRO(vm, "MemoryError", "sem memoria em map()");
     if (ps_vm_fixa_raiz(vm, MK_OBJ(l)) != 0) BERRO(vm, "RuntimeError", "estouro da pilha em map()");
     for (int i = 0; i < src->len; i++) {
@@ -23472,14 +22503,14 @@ static int nativa_filter(VM *vm, Value *args, int n, Value *out)
     EXIGE_ARGS(vm, "filter", 2);
     if (arg_exige_seq(vm, args[0], "filter") != 0) return -1;
     PSList *src = COMO_LIST(args[0]);
-    PSList *l = lista_com_cap(vm, src->len, OBJ_LIST);
+    PSList *l = ps_vm_lista_com_cap(vm, src->len, OBJ_LIST);
     if (!l) BERRO(vm, "MemoryError", "sem memoria em filter()");
     if (ps_vm_fixa_raiz(vm, MK_OBJ(l)) != 0) BERRO(vm, "RuntimeError", "estouro da pilha em filter()");
     for (int i = 0; i < src->len; i++) {
         Value item = src->itens[i];
         Value r;
         if (chama_valor(vm, args[1], &item, 1, &r) != 0) { vm->sp--; return -1; }
-        if (val_truthy(&r)) {
+        if (ps_vm_truthy(&r)) {
             if (l->len >= l->cap) { vm->sp--; BERRO(vm, "RuntimeError", "filter() cresceu durante a iteracao"); }
             l->itens[l->len++] = item;
         }
@@ -23549,7 +22580,7 @@ static int nativa_assert(VM *vm, Value *args, int n, Value *out)
               a.b ? a.b : "?", b.b ? b.b : "?");
     }
 
-    if (val_truthy(&args[0])) { *out = MK_BOOL(1); return 0; }
+    if (ps_vm_truthy(&args[0])) { *out = MK_BOOL(1); return 0; }
     if (nota) BERRO(vm, "AssertionError", "%.240s", nota);
     /* Sem nota, mostrar o valor recebido é a única informação que sobra —
      * "AssertionError" seco não diz nem se veio `False`, `Null` ou `0`. */
@@ -25049,7 +24080,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                 for (int c2 = 0; c2 < (int)n64; c2++)
                     if (sb_bytes(&sb, x->chars, x->len) != 0)
                         ERRO_T(vm, "MemoryError", "sem memoria na repeticao");
-                PSString *rs = nova_string(vm, sb.b ? sb.b : "", total);
+                PSString *rs = ps_vm_nova_string(vm, sb.b ? sb.b : "", total);
                 if (!rs) ERRO_T(vm, "MemoryError", "sem memoria na repeticao");
                 stack[sp - 1] = MK_OBJ(rs);
             }
@@ -25499,7 +24530,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
             int f_;
             if (v.t == V_BOOL)      f_ = v.as.b;
             else if (v.t == V_INT)  f_ = v.as.i != 0;
-            else                    f_ = val_truthy(&v);
+            else                    f_ = ps_vm_truthy(&v);
             if (!f_) ip = arg;
             PROXIMA();
         }
@@ -25650,7 +24681,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
             PSDict *dd = COMO_DICT(dv), *xd = COMO_DICT(x);
             for (int32_t e = 0; e < xd->usados; e++) {
                 if (!xd->entradas[e].estado) continue;
-                if (dict_set(vm, dd, &xd->entradas[e].chave, &xd->entradas[e].valor) != 0)
+                if (ps_vm_dict_set(vm, dd, &xd->entradas[e].chave, &xd->entradas[e].valor) != 0)
                     ERRO(vm, "sem memoria ao espalhar **");
             }
             break;
@@ -26341,7 +25372,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
 
         PS_CASE(BUILD_DICT) {
             vm->sp = sp; vm->locals_top = locals_top;
-            PSDict *d = novo_dict(vm, arg > 0 ? arg : 1);
+            PSDict *d = ps_vm_novo_dict(vm, arg > 0 ? arg : 1);
             if (!d) ERRO(vm, "sem memoria ao criar dict");
             /* o dict já está na pilha antes de receber os pares: se
              * dict_set disparar GC, ele precisa ser alcançável */
@@ -26352,7 +25383,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                 Value *cv = &stack[sp - 2 * arg + 2 * k + 1];
                 /* dict_set já explica quando a chave é inválida (mutável);
                  * só chama de "sem memoria" quando não veio mensagem. */
-                if (dict_set(vm, d, ck, cv) != 0) {
+                if (ps_vm_dict_set(vm, d, ck, cv) != 0) {
                     if (vm->erro[0]) goto erro_runtime;
                     ERRO(vm, "sem memoria no dict");
                 }
@@ -26431,7 +25462,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                 int k = utf8_le(s->chars, s->len, b, &ponto);
                 if (!k) k = 1;
                 vm->sp = sp; vm->locals_top = locals_top;
-                PSString *c = nova_string(vm, s->chars + b, k);
+                PSString *c = ps_vm_nova_string(vm, s->chars + b, k);
                 if (!c) ERRO(vm, "sem memoria");
                 stack[sp - 1] = MK_OBJ(c);
             } else {
@@ -26460,7 +25491,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                 l->itens[i] = valor;
             } else if (EH_DICT(alvo)) {
                 vm->sp = sp; vm->locals_top = locals_top;
-                if (dict_set(vm, COMO_DICT(alvo), &idx, &valor) != 0) {
+                if (ps_vm_dict_set(vm, COMO_DICT(alvo), &idx, &valor) != 0) {
                     if (vm->erro[0]) goto erro_runtime;
                     ERRO(vm, "sem memoria no dict");
                 }
@@ -26603,7 +25634,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                 if (!passo) { sp -= 2; ip = arg; break; }
                 stack[sp - 1] = MK_INT(i + passo);
                 vm->sp = sp; vm->locals_top = locals_top;
-                PSString *ch = nova_string(vm, str->chars + i, passo);
+                PSString *ch = ps_vm_nova_string(vm, str->chars + i, passo);
                 if (!ch) ERRO(vm, "sem memoria");
                 stack[sp++] = MK_OBJ(ch);
             }
@@ -26619,7 +25650,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                     ERRO(vm, "sem memoria na interpolacao");
                 }
             }
-            PSString *r = nova_string(vm, t.b ? t.b : "", t.n);
+            PSString *r = ps_vm_nova_string(vm, t.b ? t.b : "", t.n);
             if (!r) ERRO(vm, "sem memoria na interpolacao");
             sp -= arg;
             stack[sp++] = MK_OBJ(r);
@@ -26741,7 +25772,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                         if (txt_put(&t, src->chars + b, k) != 0) { ERRO(vm, "sem memoria"); }
                     }
                 }
-                PSString *r = nova_string(vm, t.b ? t.b : "", t.n);
+                PSString *r = ps_vm_nova_string(vm, t.b ? t.b : "", t.n);
                 if (!r) ERRO(vm, "sem memoria no slice");
                 stack[sp - 1] = MK_OBJ(r);
             } else {
@@ -26935,7 +25966,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
 
         PS_CASE(PUSH_ERR_TYPE) {
             vm->sp = sp; vm->locals_top = locals_top;
-            PSString *ts = nova_string(vm, vm->erro_tipo, (int)strlen(vm->erro_tipo));
+            PSString *ts = ps_vm_nova_string(vm, vm->erro_tipo, (int)strlen(vm->erro_tipo));
             if (!ts) ERRO(vm, "sem memoria");
             stack[sp++] = MK_OBJ(ts);
             break;
@@ -26996,7 +26027,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                                 (long long)codigo, decl_nome);
                     char buf[4];
                     int nb = utf8_escreve(buf, (uint32_t)codigo);
-                    PSString *cs = nova_string(vm, buf, nb);
+                    PSString *cs = ps_vm_nova_string(vm, buf, nb);
                     if (!cs) ERRO(vm, "sem memoria");
                     stack[sp - 1] = MK_OBJ(cs);
                     break;
@@ -27106,12 +26137,12 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
 
         PS_CASE(NOT)
             if (stack[sp - 1].t == V_BOOL) { stack[sp - 1].as.b = !stack[sp - 1].as.b; PROXIMA(); }
-            stack[sp - 1] = MK_BOOL(!val_truthy(&stack[sp - 1]));
+            stack[sp - 1] = MK_BOOL(!ps_vm_truthy(&stack[sp - 1]));
             PROXIMA();
 
         PS_CASE(TO_BOOL)
             if (stack[sp - 1].t == V_BOOL) PROXIMA();
-            stack[sp - 1] = MK_BOOL(val_truthy(&stack[sp - 1]));
+            stack[sp - 1] = MK_BOOL(ps_vm_truthy(&stack[sp - 1]));
             PROXIMA();
 
         PS_CASE(JUMP_IF_TRUE) {
@@ -27120,7 +26151,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
             int f_;
             if (v.t == V_BOOL)      f_ = v.as.b;
             else if (v.t == V_INT)  f_ = v.as.i != 0;
-            else                    f_ = val_truthy(&v);
+            else                    f_ = ps_vm_truthy(&v);
             if (f_) ip = arg;
             PROXIMA();
         }
@@ -27158,7 +26189,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                 if (acha_metodo_valor(dec, "register", &tab, &mi) == 0) tem_reg = 1;
             } else if (EH_INST(dec)) {
                 PSInstance *inst = COMO_INST(dec);
-                PSString *rs = nova_string(vm, "register", 8);
+                PSString *rs = ps_vm_nova_string(vm, "register", 8);
                 if (!rs) ERRO(vm, "sem memoria");
                 Value chave = MK_OBJ(rs);
                 if (inst->campos && dict_get(inst->campos, &chave, &regv) == 0) tem_reg = 2;
@@ -27501,13 +26532,13 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                 PSQRFile *q = COMO_QRFILE(alvo);
                 if (strcmp(nome, "name") == 0) {
                     vm->sp = sp; vm->locals_top = locals_top;
-                    PSString *s2 = nova_string(vm, q->nome, (int)strlen(q->nome));
+                    PSString *s2 = ps_vm_nova_string(vm, q->nome, (int)strlen(q->nome));
                     if (!s2) ERRO(vm, "sem memoria");
                     stack[sp - 1] = MK_OBJ(s2); break;
                 }
                 if (strcmp(nome, "ext") == 0) {
                     vm->sp = sp; vm->locals_top = locals_top;
-                    PSString *s2 = nova_string(vm, q->ext, (int)strlen(q->ext));
+                    PSString *s2 = ps_vm_nova_string(vm, q->ext, (int)strlen(q->ext));
                     if (!s2) ERRO(vm, "sem memoria");
                     stack[sp - 1] = MK_OBJ(s2); break;
                 }
@@ -27545,7 +26576,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                 PSRegexObj *rxo = COMO_REGEX(alvo);
                 if (strcmp(nome, "pattern") == 0) {
                     vm->sp = sp; vm->locals_top = locals_top;
-                    PSString *ps = nova_string(vm, rxo->pat, rxo->npat);
+                    PSString *ps = ps_vm_nova_string(vm, rxo->pat, rxo->npat);
                     if (!ps) ERRO(vm, "sem memoria");
                     stack[sp - 1] = MK_OBJ(ps);
                     break;
@@ -27581,7 +26612,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                     char fn[512];
                     resp_filename(rp, fn, sizeof(fn));
                     vm->sp = sp; vm->locals_top = locals_top;
-                    PSString *s2 = nova_string(vm, fn, (int)strlen(fn));
+                    PSString *s2 = ps_vm_nova_string(vm, fn, (int)strlen(fn));
                     if (!s2) ERRO(vm, "sem memoria");
                     stack[sp - 1] = MK_OBJ(s2); break;
                 }
@@ -27627,7 +26658,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                     }
                     if (!txt) goto pf_sem_campo;
                     vm->sp = sp; vm->locals_top = locals_top;
-                    PSString *sa2 = nova_string(vm, txt, (int)strlen(txt));
+                    PSString *sa2 = ps_vm_nova_string(vm, txt, (int)strlen(txt));
                     if (!sa2) ERRO(vm, "sem memoria");
                     stack[sp - 1] = MK_OBJ(sa2);
                     break;
@@ -27638,7 +26669,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                 else if (strcmp(nome, "size") == 0) { stack[sp - 1] = MK_INT(pf->tamanho); break; }
                 if (txt) {
                     vm->sp = sp; vm->locals_top = locals_top;
-                    PSString *s2 = nova_string(vm, txt, (int)strlen(txt));
+                    PSString *s2 = ps_vm_nova_string(vm, txt, (int)strlen(txt));
                     if (!s2) ERRO(vm, "sem memoria");
                     stack[sp - 1] = MK_OBJ(s2);
                     break;
@@ -27649,7 +26680,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                 PSJinker *jj = COMO_JINKER(alvo);
                 if (strcmp(nome, "name") == 0) {
                     vm->sp = sp; vm->locals_top = locals_top;
-                    PSString *s2 = nova_string(vm, jj->nome, (int)strlen(jj->nome));
+                    PSString *s2 = ps_vm_nova_string(vm, jj->nome, (int)strlen(jj->nome));
                     if (!s2) ERRO(vm, "sem memoria");
                     stack[sp - 1] = MK_OBJ(s2);
                     break;
@@ -27657,14 +26688,14 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                 if (strcmp(nome, "static_folder") == 0) {
                     if (!jj->static_folder) { stack[sp - 1] = MK_NULL(); break; }
                     vm->sp = sp; vm->locals_top = locals_top;
-                    PSString *s2 = nova_string(vm, jj->static_folder, (int)strlen(jj->static_folder));
+                    PSString *s2 = ps_vm_nova_string(vm, jj->static_folder, (int)strlen(jj->static_folder));
                     if (!s2) ERRO(vm, "sem memoria");
                     stack[sp - 1] = MK_OBJ(s2); break;
                 }
                 if (strcmp(nome, "static_url") == 0) {
                     if (!jj->static_url) { stack[sp - 1] = MK_NULL(); break; }
                     vm->sp = sp; vm->locals_top = locals_top;
-                    PSString *s2 = nova_string(vm, jj->static_url, (int)strlen(jj->static_url));
+                    PSString *s2 = ps_vm_nova_string(vm, jj->static_url, (int)strlen(jj->static_url));
                     if (!s2) ERRO(vm, "sem memoria");
                     stack[sp - 1] = MK_OBJ(s2); break;
                 }
@@ -27681,7 +26712,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                 }
                 if (txt) {
                     vm->sp = sp; vm->locals_top = locals_top;
-                    PSString *s2 = nova_string(vm, txt, (int)strlen(txt));
+                    PSString *s2 = ps_vm_nova_string(vm, txt, (int)strlen(txt));
                     if (!s2) ERRO(vm, "sem memoria");
                     stack[sp - 1] = MK_OBJ(s2);
                     break;
@@ -27694,7 +26725,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
             if (EH_QRIMAGE(alvo) && strcmp(nome, "name") == 0) {
                 vm->sp = sp; vm->locals_top = locals_top;
                 PSQRImage *qi = COMO_QRIMAGE(alvo);
-                PSString *s2 = nova_string(vm, qi->nome, (int)strlen(qi->nome));
+                PSString *s2 = ps_vm_nova_string(vm, qi->nome, (int)strlen(qi->nome));
                 if (!s2) ERRO(vm, "sem memoria");
                 stack[sp - 1] = MK_OBJ(s2);
                 break;
@@ -27707,7 +26738,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                 if (strcmp(nome, "method") == 0) {
                     if (!r) { stack[sp - 1] = MK_NULL(); break; }
                     vm->sp = sp; vm->locals_top = locals_top;
-                    PSString *s2 = nova_string(vm, r->metodo, (int)strlen(r->metodo));
+                    PSString *s2 = ps_vm_nova_string(vm, r->metodo, (int)strlen(r->metodo));
                     if (!s2) ERRO(vm, "sem memoria");
                     stack[sp - 1] = MK_OBJ(s2); break;
                 }
@@ -27715,14 +26746,14 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                     if (!r) { stack[sp - 1] = MK_NULL(); break; }
                     vm->sp = sp; vm->locals_top = locals_top;
                     const char *pth = r->path ? r->path : "";
-                    PSString *s2 = nova_string(vm, pth, (int)strlen(pth));
+                    PSString *s2 = ps_vm_nova_string(vm, pth, (int)strlen(pth));
                     if (!s2) ERRO(vm, "sem memoria");
                     stack[sp - 1] = MK_OBJ(s2); break;
                 }
                 if (strcmp(nome, "headers") == 0) {
                     if (r && EH_DICT(r->headers)) { stack[sp - 1] = r->headers; break; }
                     vm->sp = sp; vm->locals_top = locals_top;
-                    PSDict *d = novo_dict(vm, 1);
+                    PSDict *d = ps_vm_novo_dict(vm, 1);
                     if (!d) ERRO(vm, "sem memoria");
                     stack[sp - 1] = MK_OBJ(d); break;
                 }
@@ -27773,7 +26804,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
             }
             if (EH_DICT(alvo)) {   /* d.chave = v  ->  d["chave"] = v */
                 vm->sp = sp; vm->locals_top = locals_top;
-                if (dict_set(vm, COMO_DICT(alvo), &nomev, &valor) != 0) ERRO(vm, "sem memoria");
+                if (ps_vm_dict_set(vm, COMO_DICT(alvo), &nomev, &valor) != 0) ERRO(vm, "sem memoria");
                 break;
             }
             if (EH_ENUM(alvo)) { erro_grava_enum(vm, alvo, &nomev); goto erro_runtime; }
@@ -27815,11 +26846,11 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
             }
             vm->sp = sp; vm->locals_top = locals_top;
             if (!inst->campos) {
-                PSDict *d = novo_dict(vm, 4);
+                PSDict *d = ps_vm_novo_dict(vm, 4);
                 if (!d) ERRO(vm, "sem memoria");
                 inst->campos = d;
             }
-            if (dict_set(vm, inst->campos, &nomev, &valor) != 0) ERRO(vm, "sem memoria");
+            if (ps_vm_dict_set(vm, inst->campos, &nomev, &valor) != 0) ERRO(vm, "sem memoria");
             break;
         }
 
@@ -27910,14 +26941,14 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                 PSString *sv = COMO_STRING(seq);
                 int quant = utf8_conta(sv->chars, sv->len);
                 vm->sp = sp; vm->locals_top = locals_top;
-                PSList *conv = lista_com_cap(vm, quant > 0 ? quant : 1, OBJ_LIST);
+                PSList *conv = ps_vm_lista_com_cap(vm, quant > 0 ? quant : 1, OBJ_LIST);
                 if (!conv) ERRO(vm, "sem memoria no desempacotamento");
                 stack[sp++] = MK_OBJ(conv);      /* raiz enquanto aloca os chars */
                 for (int b2 = 0, q = 0; q < quant; q++) {
                     unsigned int ponto;
                     int u2 = utf8_le(sv->chars, sv->len, b2, &ponto);
                     if (!u2) break;
-                    PSString *ch = nova_string(vm, sv->chars + b2, u2);
+                    PSString *ch = ps_vm_nova_string(vm, sv->chars + b2, u2);
                     if (!ch) ERRO(vm, "sem memoria no desempacotamento");
                     conv->itens[q] = MK_OBJ(ch);
                     conv->len = q + 1;
@@ -27981,7 +27012,7 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
                 if (k == star) {
                     int meio = l->len - fixos;
                     vm->sp = sp; vm->locals_top = locals_top;
-                    PSList *r = lista_com_cap(vm, meio > 0 ? meio : 1, OBJ_LIST);
+                    PSList *r = ps_vm_lista_com_cap(vm, meio > 0 ? meio : 1, OBJ_LIST);
                     if (!r) ERRO(vm, "sem memoria no desempacotamento");
                     for (int q = 0; q < meio; q++) r->itens[q] = l->itens[star + q];
                     r->len = meio;
@@ -28876,7 +27907,7 @@ static int carrega_protos(VM *vm, PSPrograma *prog)
                 case K_INT:  p->consts[k] = MK_INT(kc->i); break;
                 case K_FLO:  p->consts[k] = MK_FLOAT(kc->d); break;
                 case K_STR: {
-                    PSString *str = nova_string(vm, kc->s ? kc->s : "", kc->slen);
+                    PSString *str = ps_vm_nova_string(vm, kc->s ? kc->s : "", kc->slen);
                     if (!str) return -1;
                     p->consts[k] = MK_OBJ(str);
                     break;
@@ -29105,7 +28136,7 @@ static int anexa_programa(VM *vm, PSPrograma *prog,
                 case K_INT:  d->consts[k] = MK_INT(cc->i); break;
                 case K_FLO:  d->consts[k] = MK_FLOAT(cc->d); break;
                 case K_STR: {
-                    PSString *st = nova_string(vm, cc->s ? cc->s : "", cc->slen);
+                    PSString *st = ps_vm_nova_string(vm, cc->s ? cc->s : "", cc->slen);
                     if (!st) return -1;
                     d->consts[k] = MK_OBJ(st);
                     break;
@@ -30107,7 +29138,7 @@ static int carrega_modulo_ps_em(VM *vm, const char *nome, Value *out, CaminhosIm
          * principal e o caminho). Nao existia: `Jinker(__name__)` num modulo
          * estourava com NameError. */
         if (strcmp(prog->globais[i], "__name__") == 0) {
-            PSString *nm = nova_string(vm, nome_vis, (int)strlen(nome_vis));
+            PSString *nm = ps_vm_nova_string(vm, nome_vis, (int)strlen(nome_vis));
             if (nm) vm->globals[bg + i] = MK_OBJ(nm);
             continue;
         }
@@ -31207,7 +30238,7 @@ int ps_roda_fonte(const char *fonte, size_t len, const char *caminho, PSErroExec
          * caminho continua em `sys.argv[0]`. Num módulo importado, `__name__`
          * é o nome do módulo (carrega_modulo_ps). */
         if (!ligou && strcmp(prog->globais[i], "__name__") == 0) {
-            PSString *nm = nova_string(&vm, "main", 4);
+            PSString *nm = ps_vm_nova_string(&vm, "main", 4);
             if (!nm) { libera_vm(&vm); ps_compila_free(prog);
                        e->tipo = PS_ERRO_MEMORIA; return -1; }
             vm.globals[i] = MK_OBJ(nm);
