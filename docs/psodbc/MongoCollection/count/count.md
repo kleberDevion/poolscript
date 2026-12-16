@@ -1,9 +1,9 @@
-# `MongoCollection.count(query=Null)`
+# `MongoCollection.count(filtro=Null)`
 
 Conta quantos documentos batem com o filtro. Devolve um int.
 
 ```assinatura
-col.count(query: dict = Null) -> int
+col.count(filtro: dict = Null) -> int
 ```
 
 Os exemplos desta página pressupõem:

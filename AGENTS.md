@@ -1,0 +1,90 @@
+# poolscript / Jinga — regras para agentes
+
+Leia este arquivo antes de trabalhar no repo. A fonte do plano da modularização
+é `kleberDevion/poolscript-arquitetura` (`PLANO-VM-MODULAR.md`,
+`REGISTRO-DECISOES.md`); o detalhe por fase fica em `notas/MODULARIZACAO-VM.md`.
+O estado corrente do repo é `git log --oneline -5` — não confie em suposição.
+
+## Regras da modularização da VM (`vm/jinga_vm.c`)
+
+- **Movimento, não reescrita (D2).** Cada fase move um bloco para um TU novo
+  (`vm/drv_*.c`) e troca `static` por declaração em `vm/jinga_vm_interno.h`.
+  Zero mudança de lógica. Código que atravessa a fronteira ganha o nome
+  `ps_vm_*`; as tabelas (`METODOS_*`, `MOD_*`) levam o tamanho no declarador
+  do `extern` (`[N]`) e a entrada correspondente fica em `TABELAS[]`/
+  `TAM_TABELA[]`/`GC_INFO[]`/`MODULOS[]` no núcleo — os dois arrays são
+  casados **por índice**; mudar a posição de um sem o outro faz segfault no
+  `--metadata`.
+- **Um TU novo por fase (D5), uma sub-fase por commit.** Falhou o gate, a
+  fase é revertida inteira — não se conserta lógica dentro do commit de
+  movimento (D2).
+- **Gate de toda fase:** `make pool` sem warning, `scripts/verifica_extracao.sh`
+  completo (suíte 10.435/10.435 em `JINGA_JIT=1` e `JINGA_JIT=0`, contagens
+  iguais, `make check-asan` limpo, depurador) = `GATE PASS`.
+- Ordem (D3): 3e http → 4 jinker → 5 exceções → 6 async → 7 JIT-bridge →
+  8 núcleo final.
+
+## Doc e contrato motor × doc (o erro que já custou caro)
+
+- **A doc descreve o MOTOR, não o contrário.** O parâmetro no título da
+  página e no bloco ```assinatura tem que ser o **nome exato** que o motor
+declara (a string `params`da tabela`METODOS*\*`/`MembroMod`no`drv*_.c`,
+que é o que `./bin/pool --metadata`expõe). Exemplo real:`METODOS_MONGOCOL`declara`update(filtro,atualizacao)`, `remove(filtro)`, `count(filtro=Null)`;
+as páginas `docs/psodbc/MongoCollection/{update,remove,count}/_.md`, o
+índice `MongoCollection.md`e`docs/psodbc.md`diziam`query`/`novo`— e o
+portão`scripts/audita_doc.pr` reprovava. O certo é alinhar a doc ao motor
+  (ou mudar a tabela do driver de propósito, no commit próprio, e a doc junto).
+- **Confira os três lugares:** a página do método (título + ```assinatura +
+tabela de parâmetros), o índice do tipo (`docs/psodbc/<Tipo>/<Tipo>.md`) e
+a página do módulo (`docs/psodbc.md`). Um nome velho num deles passa por
+  grep e falha no portão.
+- **Antes de declarar `make check` verde**, rodar os portões de doc:
+  `./bin/pool scripts/audita_doc.pr`, `./bin/pool teste/jingaFILES/confere_cobertura_doc.pr`,
+  `./bin/pool scripts/conserta_barra_doc.pr --portao`. `audita_doc` sai != 0
+  se QUALQUER página diverge do motor (título, parâmetros, tipo de retorno)
+  e é pré-condição do `make check`.
+- A catraca `teste/portoes_conhecidas.txt` foi esvaziada no commit `1d5213b`;
+  não a recrie para "calar" falha nova — corrija a doc.
+- No Jinga atual a sintaxe é `{ }`, não `:` (ex.: `try { ... } catch (E e) { }`);
+  `type(e)` devolve string, não objeto com `__name__`. `catch` pega o erro
+  com `post(e)`. Não use isso em exemplo de doc — os blocos ```ps rodam.
+
+## Ambiente e verificações
+
+- `make pool` gera `bin/pool` (compila pra `bin/.pool.tmp` e move — não
+  escreva direto em `bin/pool`). Em máquina com mongoc 2.x:
+  `MONGO2_INC="$(pkg-config --cflags-only-I mongoc2 2>/dev/null)" make pool`
+  (o `scripts/verifica_extracao.sh` já faz isso).
+- `make check` e o gate passam de 120 s: **rode destacado** com `setsid sh -c
+'... > log 2>&1; echo done > flag'` e depois espere o arquivo de flag;
+  o comando do terminal tem teto de 120 s e mata o processo.
+- `make install PREFIXO=/tmp/pfx DADOS=/tmp/pfx/share` é um teste rápido e
+  seguro do alvo de instalação (não mexe em `/usr`).
+- `--check` recebe um arquivo `.pr`, não markdown.
+- Não rode `git stash` no meio de um build/verificação em background: o
+  stash some com o working tree enquanto o processo lê o `bin/pool`.
+- Commit no padrão das fases: `vm modular FASE 3d: vm/drv_db.c (...)`.
+  Registre a fase em `notas/MODULARIZACAO-VM.md` (tabela + o que leva/deixa +
+  portão) e, no repo `poolscript-arquitetura`, em `EXECUCAO.md`.
+
+## Clareza sobre erros e sobre o que foi dito
+(regras do CLAUDE.md do projeto que valem para o agente — leia `CLAUDE.md`
+também: ele guarda a ordem de trabalho, o critério doc × motor, o binário do
+PATH e o uso do codespace.)
+- **Diga exatamente onde está o erro, e de que lado.** Antes de propor
+  conserto ou de chamar algo de defeito, identifique qual peça diverge:
+  o motor, o driver (`vm/drv_*.c`), a doc (`docs/...`) ou o programa `.pr`.
+  Se não tiver certeza, diga que não verificou e como verificar — não
+  chute nem descreva o erro em termos vagos como "deu erro no mongo".
+- **Não declare pronto o que não rodou.** Mostre a saída do que rodou; diga
+  o que rodou e o que não rodou (ex.: `make check-asan` que não terminou).
+  Um portão que não passou é falha, mesmo que "já fosse assim antes".
+- **Não confunda movimento/extração com correção.** Se um portão falha por
+  um defeito pré-existente, diga isso com o commit/evidência (ex.: "também
+  falha no `d1febbb`"), e não conserte dentro do commit de movimento (D2).
+- **Não invente nomes, caminhos ou sintaxe.** Consulte o próprio motor
+  (`./bin/pool --metadata`, o arquivo) e a doc atual antes de afirmar algo.
+  Se um arquivo/registro não existir, diga; não suponha.
+- **Registre o que foi aprendido na doc certa** (`AGENTS.md` para regras
+  para agentes; `notas/` para o detalhe técnico; `poolscript-arquitetura`
+  para o plano) em vez de deixar só na conversa.

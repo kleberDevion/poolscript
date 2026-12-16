@@ -1,9 +1,9 @@
-# `MongoCollection.remove(query)`
+# `MongoCollection.remove(filtro)`
 
 Remove os documentos que batem com o filtro.
 
 ```assinatura
-col.remove(query: dict) -> Null
+col.remove(filtro: dict) -> Null
 ```
 
 Os exemplos desta página pressupõem:

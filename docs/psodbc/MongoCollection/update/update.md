@@ -1,15 +1,15 @@
-# `MongoCollection.update(query, novo)`
+# `MongoCollection.update(filtro, atualizacao)`
 
 Atualiza os documentos que batem com o filtro, aplicando os novos valores.
 
 ```assinatura
-col.update(query: dict, novo: dict) -> Null
+col.update(filtro: dict, atualizacao: dict) -> Null
 ```
 
 | Parâmetro | O que é |
 |---|---|
-| `query` | filtro — quais documentos atualizar |
-| `novo` | os campos a mudar (e seus novos valores) |
+| `filtro` | filtro — quais documentos atualizar |
+| `atualizacao` | os campos a mudar (e seus novos valores) |
 
 Os exemplos desta página pressupõem:
 
