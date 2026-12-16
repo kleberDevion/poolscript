@@ -1514,6 +1514,21 @@ int  ps_mongo_connect(VM *vm, const char *host, int porta, const char *user,
 void ps_mongo_fin_conn(VM *vm, Obj *o);
 void ps_mongo_fin_col(VM *vm, Obj *o);
 
+/** De vm/drv_db.c (Fase 3d do PLANO-VM-MODULAR.md), chamados pelo núcleo:
+ *  - as tabelas de métodos, que `TABELAS[]`/`TAM_TABELA[]` casam por índice;
+ *  - a tabela de membros do módulo `psodbc`, que o GET_MEMBER consulta;
+ *  - os finalizers que a `GC_INFO[]` aponta. */
+extern const MetodoNat METODOS_DBCONN[3], METODOS_DBCUR[5];
+extern const MembroMod MOD_PSODBC[2];
+void ps_db_fin_conn(VM *vm, Obj *o);
+void ps_db_fin_cur(VM *vm, Obj *o);
+/* Helpers do núcleo que o driver db usa (e que o módulo sqlite3 também):
+ * nomes `ps_vm_*` na fronteira; o corpo continua em jinga_vm.c. */
+void ps_vm_minusculo(const char *s, char *saida, size_t cap);
+void ps_vm_fib_espera_ms(VM *vm, int ms);
+int  ps_vm_db_sql_sem_nul(VM *vm, const char *s, int n);
+void ps_vm_sql_palavra(const char *sql, char *saida, size_t cap);
+int  ps_vm_sql_eh_dml(const char *kw);
 /* De vm_debug.c, chamadas pelo núcleo. */
 void ps_debug_porta(int porta);
 int  ps_dbg_porta_ativa(void);

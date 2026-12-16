@@ -29,9 +29,10 @@ roda o `make check-asan` e, quando existe, o programa do depurador.
 | 0 | O script do gate | `scripts/verifica_extracao.sh` | `86b4eaa` |
 | 3a | O driver do módulo `qrcode` (QRFile, QRImage, o builder QRCode, `MOD_QRCODE`) | `vm/drv_qr.c` | `(ver git log)` |
 | 3b | O driver do módulo `mail`: MailServer, MailMessage (MIME), MailReader (SMTP/IMAP), construtores, `MOD_MAIL` e finalizers | `vm/drv_mail.c` | (ver git log) |
-| 3c | O driver do MongoDB: `MongoConnection`/`MongoCollection`, find/insert/update/remove/count, offload em fibra, `ps_mongo_connect` e finalizers | `vm/drv_mongo.c` | (este commit) |
+| 3c | O driver do MongoDB: `MongoConnection`/`MongoCollection`, find/insert/update/remove/count, offload em fibra, `ps_mongo_connect` e finalizers | `vm/drv_mongo.c` | (ver git log) |
+| 3d | O driver SQL do `psodbc`: `DbConnection`/`DbCursor`, `connect`/`query`, transações, offload em fibra, `MOD_PSODBC` e finalizers | `vm/drv_db.c` | (este commit) |
 
-Próximas, na ordem do plano (D3): 3d db, 3e http, 4 jinker, 5 exceções,
+Próximas, na ordem do plano (D3): 3e http, 4 jinker, 5 exceções,
 6 async, 7 JIT-bridge, 8 núcleo final.
 
 ## O que a Fase 3a leva e o que deixa
@@ -103,6 +104,31 @@ casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
   No lugar dele rodei o caminho sem servidor: `psodbc.connect(driver="mongo",
   port=27099)` falha na conexão, e `c.collection("x").find()` num handle que
   não abriu devolve `DatabaseError` — igual nos dois modos (JIT=1 e JIT=0).
+
+## O que a Fase 3d leva e o que deixa
+- Vai para `drv_db.c`: o bloco `── módulo psodbc (db)` inteiro — `DB_ALIAS`,
+  `db_resolve_driver`, `novo_dbconn`, `db_cel_valor`, `db_linha_dict`,
+  `novo_dbcursor`, `db_params_txt`, os offloads (`DbExecArgs`/`db_exec_offload`,
+  `DbConnArgs`/`db_conn_offload`), `DbCursor` (`execute`, `fetchall`,
+  `fetchone`, `fetchmany`, `close`), `DbConnection` (`cursor`, `commit`,
+  `close`), `connect`/`query`, as tabelas `METODOS_DBCONN`/`METODOS_DBCUR` e
+  `MOD_PSODBC`, e os finalizers `ps_db_fin_conn`/`ps_db_fin_cur`.
+- Continua em `jinga_vm.c`: a entrada `psodbc` na tabela de módulos, as
+  entradas de `TABELAS[]`/`TAM_TABELA[]` e as linhas de `GC_INFO[]` — todos
+  por `extern` para o driver. O `db.connect` com `mongo://` continua chamando
+  `ps_mongo_connect` de `drv_mongo.c` (que agora mora dentro do `mod_db_connect`
+  do driver db).
+- Fronteira nova: `METODOS_DBCONN[3]`, `METODOS_DBCUR[5]`, `MOD_PSODBC[2]`,
+  `ps_db_fin_conn`, `ps_db_fin_cur` e os helpers do núcleo que o driver usa
+  (e que o módulo `sqlite3` também): `ps_vm_minusculo`, `ps_vm_fib_espera_ms`,
+  `ps_vm_db_sql_sem_nul`, `ps_vm_sql_palavra`, `ps_vm_sql_eh_dml`.
+- Portão específico: `psodbc.connect("sqlite", base=":memory:")` com
+  create/insert/commit/select/fetchall e os caminhos de erro (arquivo em
+  diretório inexistente → `DatabaseError`; driver desconhecido → `TypeError`)
+  iguais ao de antes. A suíte passou nos dois modos (10.435/10.435, JIT=1 e
+  JIT=0) e os portões do `make check` rodados aqui (unidade, metadata,
+  aridades, asserções, duplicados, audita_doc, cobertura, barra) estão iguais
+  ao baseline.
 
 ## A ordem dos dois arrays casados
 
