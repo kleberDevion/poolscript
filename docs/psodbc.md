@@ -223,9 +223,9 @@ frente) responde normalmente por `.`.
 | `.find_one(query=Null)` | `dict` ou `Null` |
 | `.insert(documento)` | `Null` |
 | `.insert_many(documentos)` | `Null` |
-| `.update(query, novo)` | `Null` |
-| `.remove(query)` | `Null` |
-| `.count(query=Null)` | `int` |
+| `.update(filtro, atualizacao)` | `Null` |
+| `.remove(filtro)` | `Null` |
+| `.count(filtro=Null)` | `int` |
 
 ---
 

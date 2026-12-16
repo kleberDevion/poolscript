@@ -21,9 +21,9 @@ MongoCollection col = conn.collection("produtos")
 | `.find_one(query)` | busca **um** documento | [find_one/find_one.md](find_one/find_one.md) |
 | `.insert(doc)` | insere **um** documento | [insert/insert.md](insert/insert.md) |
 | `.insert_many(docs)` | insere **vários** | [insert_many/insert_many.md](insert_many/insert_many.md) |
-| `.update(query, novo)` | atualiza os que batem | [update/update.md](update/update.md) |
-| `.remove(query)` | remove os que batem | [remove/remove.md](remove/remove.md) |
-| `.count(query)` | conta quantos batem | [count/count.md](count/count.md) |
+| `.update(filtro, atualizacao)` | atualiza os que batem | [update/update.md](update/update.md) |
+| `.remove(filtro)` | remove os que batem | [remove/remove.md](remove/remove.md) |
+| `.count(filtro)` | conta quantos batem | [count/count.md](count/count.md) |
 
 ---
 
