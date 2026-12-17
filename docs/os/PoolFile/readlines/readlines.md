@@ -8,8 +8,6 @@ vazio.
 f.readlines() -> list
 ```
 
-Os exemplos desta página pressupõem:
-
 ```ps contexto
 import os
 os.mkdir("temp_d")
@@ -23,11 +21,12 @@ PoolFile f = os.loadFile("temp_d/nota.txt")
 
 ```ps
 linhas = f.readlines()
-post(len(linhas))          # 2
-post(linhas[0].strip())    # primeira linha
-post(f.readline())         # "" — o conteúdo já foi consumido
+post(len(linhas))             # 2
+post(linhas[0].strip().decode())   # primeira linha
+post(f.readline())            # b'' — o conteúdo já foi consumido
 ```
 
+Os itens são `byte` no `PoolFile` binário (e `str` no de `open(..., "r")`).
 Arquivo vazio devolve `[]`. Depois do `close()`, ler levanta `OSError`.
 
 ---
@@ -35,4 +34,5 @@ Arquivo vazio devolve `[]`. Depois do `close()`, ler levanta `OSError`.
 ## Relacionados
 
 - [`.readline()`](../readline/readline.md) — uma linha por vez
-- [`.read()`](../read/read.md) — o conteúdo como texto, sem dividir
+- [`.read()`](../read/read.md) — o conteúdo cru, sem dividir
+- [`.decode()`](../decode/decode.md) — o texto dos bytes

@@ -3669,11 +3669,12 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
   "import os\nusing open(\"z.png\", \"w\") as f { f.write(\"nao sou png\") }\n"
   "post(os.loadFile(\"z.png\", mode=\"r\"))\n",
   "nao sou png", NULL, 0 },
-{ "sem mode, quem decide e o CONTEUDO: byte NUL e binario",
+{ "sem mode o arquivo e BINARIO (PoolFile) sempre; mode=r e o texto e decode vira str",
   "import os\nusing open(\"c1.dat\", \"wb\") as f { f.write(\"AB\\x00CD\") }\n"
   "using open(\"c2.dat\", \"w\") as f { f.write(\"texto puro\") }\n"
-  "post(type(os.loadFile(\"c1.dat\")), type(os.loadFile(\"c2.dat\")))\n",
-  "PoolFile str", NULL, 0 },
+  "post(type(os.loadFile(\"c1.dat\")), type(os.loadFile(\"c2.dat\")))\n"
+  "post(os.loadFile(\"c2.dat\").decode(), os.loadFile(\"c2.dat\", mode=\"r\"))\n",
+  "PoolFile PoolFile\ntexto puro texto puro", NULL, 0 },
 { "mode que nao existe diz que o VALOR nao serve, e lista os que servem",
   "import os\nusing open(\"m.txt\", \"w\") as f { f.write(\"x\") }\n"
   "os.loadFile(\"m.txt\", mode=\"xyz\")\n", "",

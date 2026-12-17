@@ -6671,6 +6671,8 @@ static int met_pf_move(VM *vm, Value alvo, Value *args, int n, Value *out);
 static int met_pf_copy(VM *vm, Value alvo, Value *args, int n, Value *out);
 static int met_pf_delete(VM *vm, Value alvo, Value *args, int n, Value *out);
 static int met_pf_bytes(VM *vm, Value alvo, Value *args, int n, Value *out);
+static int met_pf_decode(VM *vm, Value alvo, Value *args, int n, Value *out);
+static int met_b_decode(VM *vm, Value alvo, Value *args, int n, Value *out);
 
 /* Um `PoolFile` aberto por `open()`. Os cinco últimos são os MESMOS métodos
  * do `PoolFile` carregado (`os.loadFile`): o tipo é um só, então o que vale
@@ -6682,7 +6684,7 @@ static const MetodoNat METODOS_ARQ[] = {
     { "save", met_a_save, "caminho=Null" },
     { "path", met_pf_path, NULL }, { "move", met_pf_move, "destino" },
     { "copy", met_pf_copy, "destino" }, { "delete", met_pf_delete, NULL },
-    { "bytes", met_pf_bytes, NULL },
+    { "bytes", met_pf_bytes, NULL }, { "decode", met_pf_decode, "encoding=\"utf-8\",errors=\"strict\"" },
 };
 
 static int nativa_open(VM *vm, Value *args, int n, Value *out)
@@ -8013,16 +8015,6 @@ static const MetodoNat METODOS_BYTES[] = {
  * Não conseguir abrir devolve 0 de propósito: quem falha é o `fopen` do
  * caminho de texto logo abaixo, com o errno de verdade, em vez de virar um
  * PoolFile que não existe. */
-static int conteudo_binario(const char *caminho)
-{
-    FILE *f = fopen(caminho, "rb");
-    if (!f) return 0;
-    char amostra[8192];
-    size_t lidos = fread(amostra, 1, sizeof(amostra), f);
-    fclose(f);
-    return memchr(amostra, '\0', lidos) != NULL;
-}
-
 void ps_vm_minusculo(const char *s, char *saida, size_t cap)
 {
     size_t i = 0;
@@ -8355,6 +8347,26 @@ static int met_pf_bytes(VM *vm, Value alvo, Value *args, int n, Value *out)
     return 0;
 }
 
+/* PoolFile é o binário; o texto sai do `.decode()` — o mesmo método do
+ * `byte`, com o mesmo codec, erro e `encoding`. */
+static int met_pf_decode(VM *vm, Value alvo, Value *args, int n, Value *out)
+{
+    Value bv;
+    if (EH_PFILE(alvo)) {
+        bv = COMO_PFILE(alvo)->conteudo;
+    } else {
+        PSArquivo *a = COMO_ARQ(alvo);
+        if (a->f) fflush(a->f);
+        PSPoolFile *lido = ps_vm_novo_poolfile(vm, a->caminho);
+        if (!lido) return ps_vm_erro_sistema(vm, errno, a->caminho, NULL);
+        bv = lido->conteudo;
+        if (ps_vm_fixa_raiz(vm, bv) != 0) MERRO(vm, "RuntimeError", "estouro da pilha");
+    }
+    int rc = met_b_decode(vm, bv, args, n, out);
+    if (!EH_PFILE(alvo)) vm->sp--;
+    return rc;
+}
+
 static int met_pf_save(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
     /* save() ou save(path): grava o conteúdo em disco. Sem path, salva na
@@ -8428,7 +8440,11 @@ static int met_pf_read(VM *vm, Value alvo, Value *args, int n, Value *out)
     int64_t pega = (quer < 0 || quer > sobra) ? sobra : quer;
     if (pega < 0) pega = 0;
     f->pos += pega;
-    return ps_vm_devolve_texto(vm, out, dados + (total - sobra), (int)pega);
+    /* PoolFile é binário: o `read` traz os BYTES crus, como o `open(rb).read()`. */
+    PSString *by = ps_vm_novo_bytes(vm, dados + (total - sobra), (int)pega);
+    if (!by) MERRO(vm, "MemoryError", "sem memoria");
+    *out = MK_OBJ(by);
+    return 0;
 }
 
 static int met_pf_readline(VM *vm, Value alvo, Value *args, int n, Value *out)
@@ -8439,12 +8455,20 @@ static int met_pf_readline(VM *vm, Value alvo, Value *args, int n, Value *out)
     if (f->fechado) return ps_vm_erro_sistema(vm, EBADF, f->caminho, NULL);
     const char *dados = EH_BYTES(f->conteudo) ? COMO_BYTES(f->conteudo)->chars : "";
     int64_t total = EH_BYTES(f->conteudo) ? COMO_BYTES(f->conteudo)->len : 0;
-    if (f->pos >= total) return ps_vm_devolve_texto(vm, out, "", 0);
+    if (f->pos >= total) {
+        PSString *vazio = ps_vm_novo_bytes(vm, "", 0);
+        if (!vazio) MERRO(vm, "MemoryError", "sem memoria");
+        *out = MK_OBJ(vazio);
+        return 0;
+    }
     int64_t ini = f->pos, k = ini;
     while (k < total && dados[k] != '\n') k++;
     if (k < total) k++;                 /* a quebra entra na linha */
     f->pos = k;
-    return ps_vm_devolve_texto(vm, out, dados + ini, (int)(k - ini));
+    PSString *by = ps_vm_novo_bytes(vm, dados + ini, (int)(k - ini));
+    if (!by) MERRO(vm, "MemoryError", "sem memoria");
+    *out = MK_OBJ(by);
+    return 0;
 }
 
 static int met_pf_readlines(VM *vm, Value alvo, Value *args, int n, Value *out)
@@ -8462,8 +8486,9 @@ static int met_pf_readlines(VM *vm, Value alvo, Value *args, int n, Value *out)
         while (k < total && dados[k] != '\n') k++;
         if (k < total) k++;
         f->pos = k;
-        Value s;
-        if (ps_vm_devolve_texto(vm, &s, dados + ini, (int)(k - ini)) != 0) return -1;
+        PSString *it = ps_vm_novo_bytes(vm, dados + ini, (int)(k - ini));
+        if (!it) MERRO(vm, "MemoryError", "sem memoria");
+        Value s = MK_OBJ(it);
         if (ps_vm_cresce_lista(vm, l) != 0) return -1;
         l->itens[l->len++] = s;
     }
@@ -8518,7 +8543,8 @@ static int met_pf_close(VM *vm, Value alvo, Value *args, int n, Value *out)
 
 static const MetodoNat METODOS_PFILE[] = {
     { "move", met_pf_move, "destino" }, { "copy", met_pf_copy, "destino" }, { "delete", met_pf_delete, NULL },
-    { "bytes", met_pf_bytes, NULL }, { "save", met_pf_save, "caminho=Null" }, { "path", met_pf_path, NULL },
+    { "bytes", met_pf_bytes, NULL }, { "decode", met_pf_decode, "encoding=\"utf-8\",errors=\"strict\"" },
+    { "save", met_pf_save, "caminho=Null" }, { "path", met_pf_path, NULL },
     /* motor-43: os métodos do arquivo aberto, no mesmo tipo */
     { "read", met_pf_read, "n=-1" }, { "readline", met_pf_readline, NULL },
     { "readlines", met_pf_readlines, NULL }, { "write", met_pf_write, "conteudo" },
@@ -13625,7 +13651,11 @@ static int mod_os_loadfile(VM *vm, Value *args, int n, Value *out)
     char ext[64] = "";
     if (ponto) ps_vm_minusculo(ponto, ext, sizeof(ext));
 
-    int bin = mode ? (strcmp(mode, "rb") == 0) : conteudo_binario(caminho);
+    /* Sem `mode` o conteúdo é o BINÁRIO puro (PoolFile): quem quer texto
+     * pede `mode="r"` ou chama o `.decode()`. JSON/CSV são a exceção porque
+     * o nome do arquivo já diz o formato. */
+    int jsoncsv = !mode && (!strcmp(ext, ".json") || !strcmp(ext, ".csv"));
+    int bin = mode ? (strcmp(mode, "rb") == 0) : !jsoncsv;
 
     if (bin) {
         PSPoolFile *pf = ps_vm_novo_poolfile(vm, caminho);
