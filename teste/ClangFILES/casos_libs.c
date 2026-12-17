@@ -1750,7 +1750,7 @@ const Caso CASOS_LIBS[] = {
  * (2026-11-11): "um tipo so, com todos os metodos". */
 { "motor-43: o PoolFile do loadFile tambem le, como o do open",
   "import os\nos.writeFile(\"x.txt\", \"linha1\\nlinha2\\n\")\nPoolFile f = os.loadFile(\"x.txt\", mode=\"rb\")\npost(f.readline().strip())\npost(len(f.readlines()))\nPoolFile g = os.loadFile(\"x.txt\", mode=\"rb\")\npost(len(g.read()))\n",
-  "linha1\n1\n14", NULL, 0 },
+  "b'linha1'\n1\n14", NULL, 0 },
 { "motor-43: o PoolFile do loadFile escreve e o save grava o que foi escrito",
   "import os\nos.writeFile(\"y.txt\", \"abc\")\nPoolFile f = os.loadFile(\"y.txt\", mode=\"rb\")\nf.write(\"def\")\npost(f.bytes())\nf.save(\"z.txt\")\npost(os.readFile(\"z.txt\"))\n",
   "b'abcdef'\nabcdef", NULL, 0 },
@@ -1865,9 +1865,9 @@ const Caso CASOS_LIBS[] = {
 { "lote 8: json.parse conta caractere na posicao e acusa a virgula sobrando como o Python 3.13+",
   "import json\nfor each s in [\"{\\\"ação\\\": \\\"não\\\" \\\"x\\\": 1}\", \"[1, ]\", \"{\\\"a\\\": 1 , }\", \"[1,,2]\", \"[\\\"ç\\\", x]\"] {\n    try {\n        json.parse(s)\n    } catch (ValueError e) {\n        post(e)\n    }\n}\n",
   "Expecting ',' delimiter: line 1 column 16 (char 15) (linha 4)\nIllegal trailing comma before end of array: line 1 column 3 (char 2) (linha 4)\nIllegal trailing comma before end of object: line 1 column 9 (char 8) (linha 4)\nExpecting value: line 1 column 4 (char 3) (linha 4)\nExpecting value: line 1 column 7 (char 6) (linha 4)", NULL, 0 },
-{ "lote 8: os.loadFile tipa pelo arquivo, mode r devolve o texto, linha vazia do CSV nao e registro",
-  "import os\nos.writeFile(\"nota.txt\", \"nota\")\nos.writeFile(\"v.csv\", \"a,b\\n1,2\\n\\n3,4\\n\\n\")\nos.writeFile(\"config.json\", \"{\\\"versao\\\": 3}\")\nstr t = os.loadFile(\"nota.txt\")\nlist l = os.loadFile(\"v.csv\")\nstr a = os.loadFile(\"config.json\", mode=\"r\")\ndict c = os.loadFile(\"config.json\")\npost(t, len(l), l)\npost(a, c)\ntry {\n    PoolFile p = os.loadFile(\"nota.txt\")\n} catch (Exception e) {\n    post(e)\n}\n",
-  "nota 2 [{'a': '1', 'b': '2'}, {'a': '3', 'b': '4'}]\n{\"versao\": 3} {'versao': 3}\nvariável p esperava PoolFile, recebeu str (linha 12)", NULL, 0 },
+{ "lote 8: os.loadFile devolve PoolFile por padrao; mode r e o texto e json/csv parseiam",
+  "import os\nos.writeFile(\"nota.txt\", \"nota\")\nos.writeFile(\"v.csv\", \"a,b\\n1,2\\n\\n3,4\\n\\n\")\nos.writeFile(\"config.json\", \"{\\\"versao\\\": 3}\")\nPoolFile t = os.loadFile(\"nota.txt\")\nstr tx = t.decode()\nlist l = os.loadFile(\"v.csv\")\nstr a = os.loadFile(\"config.json\", mode=\"r\")\ndict c = os.loadFile(\"config.json\")\npost(tx, len(l), l)\npost(a, c)\ntry {\n    str p = os.loadFile(\"nota.txt\")\n} catch (Exception e) {\n    post(e)\n}\n",
+  "nota 2 [{'a': '1', 'b': '2'}, {'a': '3', 'b': '4'}]\n{\"versao\": 3} {'versao': 3}\nvariável p esperava str, recebeu PoolFile (linha 13)", NULL, 0 },
 /* motor-8: o `mode` e conferido ANTES de tocar no disco, como o `open` do
  * Python. O `os_procura` resolvia o caminho primeiro e falhava com ENOENT, e
  * `os.loadFile("nao_existe.txt", mode="xyz")` dava FileNotFoundError — a

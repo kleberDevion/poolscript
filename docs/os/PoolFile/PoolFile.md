@@ -1,8 +1,8 @@
 # `PoolFile` — arquivo binário carregado
 
-`PoolFile` é o tipo que [`os.loadFile()`](../loadFile/loadFile.md) devolve
-quando o arquivo é **binário** (imagem, PDF, docx, etc.). Ele carrega os bytes
-e oferece operações de mover, copiar, apagar e pegar os bytes crus.
+`PoolFile` é o **binário**: o tipo que [`os.loadFile()`](../loadFile/loadFile.md)
+devolve para qualquer arquivo (sem `mode`). Ele carrega os bytes crus — o
+texto sai do `.decode()` — e oferece mover, copiar, apagar e `bytes()`.
 
 Você normalmente **não cria** um `PoolFile` na mão — recebe um de `loadFile`.
 Mas o nome é exportado como builtin global pra você poder checar o tipo
@@ -35,8 +35,8 @@ img = os.loadFile("logo.png")     # PoolFile (conteúdo binário)
 pdf = os.loadFile("nota.pdf")     # PoolFile (conteúdo binário)
 ```
 
-A extensão não decide o tipo: vale o conteúdo — byte NUL nos primeiros 8 KB
-vira `PoolFile`; um `.png` só com texto volta `str`.
+O tipo é sempre `PoolFile` (o binário): para texto use
+`os.loadFile("nota.txt", mode="r")` ou `os.loadFile("nota.txt").decode()`.
 
 ---
 
@@ -49,6 +49,7 @@ vira `PoolFile`; um `.png` só com texto volta `str`.
 | `.size` | tamanho em bytes |
 | [`.path()`](path/path.md) | caminho absoluto atual do arquivo |
 | [`.bytes()`](bytes/bytes.md) | os bytes crus do conteúdo |
+| [`.decode(encoding="utf-8", errors="strict")`](decode/decode.md) | o texto dos bytes (como o `.decode()` do `byte`) |
 | [`.save(path=Null)`](save/save.md) | grava o conteúdo em disco — devolve um novo `PoolFile`. Sem `path`, salva **na pasta do script em execução** com o próprio `.name`; com `path`, salva lá (criando as pastas que faltarem) |
 | [`.move(destino)`](move/move.md) | move o arquivo pro destino — devolve um novo `PoolFile` |
 | [`.copy(destino)`](copy/copy.md) | copia pro destino — devolve um novo `PoolFile` |
@@ -79,7 +80,7 @@ com os mesmos métodos, venha ele do `open()` ou do `loadFile()`.
 
 | Acesso | O que faz |
 |---|---|
-| [`.read(n=-1)`](read/read.md) | lê tudo (ou `n` caracteres) |
+| [`.read(n=-1)`](read/read.md) | lê tudo (ou `n` bytes) — devolve `byte` |
 | [`.readline()`](readline/readline.md) | a próxima linha; `""` no fim |
 | [`.readlines()`](readlines/readlines.md) | todas as linhas, numa `list` |
 | [`.write(conteudo)`](write/write.md) | escreve `str` ou `bytes` |

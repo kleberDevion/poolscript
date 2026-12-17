@@ -1,14 +1,12 @@
 # `PoolFile.readline()`
 
 A próxima linha do conteúdo, **com a quebra** (`\n`) no fim. Avança o
-cursor. No fim do conteúdo devolve `""` — é assim que se itera linha a
-linha.
+cursor. No fim do conteúdo devolve `b""` (ou `""` em modo texto) — é assim
+que se itera linha a linha.
 
 ```assinatura
-f.readline() -> str
+f.readline() -> byte|str
 ```
-
-Os exemplos desta página pressupõem:
 
 ```ps contexto
 import os
@@ -23,19 +21,21 @@ PoolFile f = os.loadFile("temp_d/nota.txt")
 
 ```ps
 linha = f.readline()
-while linha != "" {
-    post(linha.strip())
+while linha != b"" {
+    post(linha.strip().decode())
     linha = f.readline()
 }
 # primeira linha
 # segunda linha
 ```
 
-Depois do `close()`, ler levanta `OSError` (arquivo fechado).
+O `PoolFile` binário devolve `byte`; o de `open(path, "r")` devolve `str`
+(mesmo tipo, modo texto). Depois do `close()`, ler levanta `OSError`.
 
 ---
 
 ## Relacionados
 
-- [`.read()`](../read/read.md) — `n` caracteres, sem respeitar linha
+- [`.read()`](../read/read.md) — `n` bytes, sem respeitar linha
 - [`.readlines()`](../readlines/readlines.md) — todas as linhas, numa `list`
+- [`.decode()`](../decode/decode.md) — a linha como texto

@@ -1,8 +1,8 @@
 # `os.loadFile(path, mode=Null)`
 
-Lê um arquivo e devolve o conteúdo já no formato certo: texto vira `str`, JSON
-vira dict/lista, CSV vira lista de dicts, e arquivo binário vira um
-[`PoolFile`](../PoolFile/PoolFile.md).
+Lê um arquivo e devolve o conteúdo: **sem `mode` é o binário cru**, um
+[`PoolFile`](../PoolFile/PoolFile.md) — o `.decode()` dele vira `str`. JSON
+vira dict/lista, CSV vira lista de dicts, e `mode="r"` devolve o texto.
 
 ```assinatura
 os.loadFile(path: str, mode: str = Null) -> str | dict | list | PoolFile
@@ -11,7 +11,7 @@ os.loadFile(path: str, mode: str = Null) -> str | dict | list | PoolFile
 | Parâmetro | O que é |
 |---|---|
 | `path` | nome/caminho do arquivo (buscado a partir da pasta do `.pr` e do cwd) |
-| `mode` | `"r"` ou `"rb"`. Omitido = decidido pelo conteúdo do arquivo |
+| `mode` | `"r"` (texto) ou `"rb"` (`PoolFile`). Omitido = `PoolFile`, exceto `.json`/`.csv` |
 
 Os exemplos desta página pressupõem estes arquivos (os binários com o começo
 de um arquivo de verdade: o zip do `.xlsm`, o PNG e o PDF):
@@ -54,39 +54,28 @@ c = os.loadFile("logo.png", mode="r")         # UnicodeDecodeError: o PNG não �
 
 ---
 
-## Sem `mode`, quem decide é o CONTEÚDO
+## Sem `mode`, o conteúdo é binário (`PoolFile`)
 
-Omitindo o `mode`, o motor lê os primeiros 8 KB: **byte NUL presente = binário**.
-É o mesmo critério das ferramentas de linha de comando, e vale pra arquivo que
-ninguém previu — não há lista consultada.
+Omitindo o `mode`, o arquivo vem **cru**, em bytes: um
+[`PoolFile`](../PoolFile/PoolFile.md). Para texto, use `mode="r"` ou
+`.decode()` no `PoolFile` (o mesmo `decode` do `byte`, com `encoding=`). O
+único atalho é o nome do arquivo: `.json` e `.csv` são parseados direto.
 
-| Conteúdo | Devolve |
+| Arquivo | Devolve |
 |---|---|
-| tem byte NUL nos primeiros 8 KB | [`PoolFile`](../PoolFile/PoolFile.md) |
-| não tem, e o nome termina em `.json` | dict ou lista (JSON parseado) |
-| não tem, e o nome termina em `.csv` | lista de dicts (cabeçalho = chaves), como o `csv.DictReader` do Python: linha vazia não é registro |
-| não tem | `str` (o texto) |
-
-O texto é UTF-8: o que não é sai como o `UnicodeDecodeError` do
-[`readFile`](../readFile/readFile.md) (pra outro charset, `os.readFile(path,
-encoding=...)`).
-
-Como o tipo depende do arquivo, o `--check` aceita a variável de qualquer um
-dos quatro (`str t = os.loadFile("nota.txt")`, `dict cfg =
-os.loadFile("config.json")`), e confere rodando: um `PoolFile p =
-os.loadFile("nota.txt")` é o erro de tipo da declaração, na linha dela.
+| termina em `.json` | dict ou lista (JSON parseado) |
+| termina em `.csv` | lista de dicts (cabeçalho = chaves), como o `csv.DictReader` do Python: linha vazia não é registro |
+| qualquer outro, com `mode="r"` | `str` (o texto, em UTF-8; o que não é sai como `UnicodeDecodeError`) |
+| qualquer outro, sem `mode` | [`PoolFile`](../PoolFile/PoolFile.md) (os bytes crus) |
 
 ```ps
 import os
 config = os.loadFile("config.json")     # dict → config["versao"]
 tabela = os.loadFile("dados.csv")       # lista de dicts
-texto  = os.loadFile("leiame.txt")      # str
-imagem = os.loadFile("logo.png")        # PoolFile
+img    = os.loadFile("logo.png")        # PoolFile (binário, como sempre)
+texto  = os.loadFile("leiame.txt").decode()   # str (via decode)
+texto2 = os.loadFile("leiame.txt", mode="r")  # str (via mode)
 ```
-
-A extensão só entra na **última** decisão, entre as três formas de texto. Um
-arquivo chamado `.png` que contém `"nao sou png"` volta como `str`, porque não
-é binário — e um `.dat` com bytes crus volta como `PoolFile`.
 
 ---
 
