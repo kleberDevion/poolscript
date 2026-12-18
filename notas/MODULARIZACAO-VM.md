@@ -30,9 +30,10 @@ roda o `make check-asan` e, quando existe, o programa do depurador.
 | 3a | O driver do módulo `qrcode` (QRFile, QRImage, o builder QRCode, `MOD_QRCODE`) | `vm/drv_qr.c` | `(ver git log)` |
 | 3b | O driver do módulo `mail`: MailServer, MailMessage (MIME), MailReader (SMTP/IMAP), construtores, `MOD_MAIL` e finalizers | `vm/drv_mail.c` | (ver git log) |
 | 3c | O driver do MongoDB: `MongoConnection`/`MongoCollection`, find/insert/update/remove/count, offload em fibra, `ps_mongo_connect` e finalizers | `vm/drv_mongo.c` | (ver git log) |
-| 3d | O driver SQL do `psodbc`: `DbConnection`/`DbCursor`, `connect`/`query`, transações, offload em fibra, `MOD_PSODBC` e finalizers | `vm/drv_db.c` | (este commit) |
+| 3d | O driver SQL do `psodbc`: `DbConnection`/`DbCursor`, `connect`/`query`, transações, offload em fibra, `MOD_PSODBC` e finalizers | `vm/drv_db.c` | `a35eba4` |
+| 3e | O driver do módulo `request`: HTTP/HTTPS (libhttp.c), o Response e seus métodos, `request_comum`/multipart, WebSocket cliente (`ws_connect`), `METODOS_RESP`/`METODOS_WSCONN`/`MOD_REQUEST` e finalizers | `vm/drv_http.c` | (este commit) |
 
-Próximas, na ordem do plano (D3): 3e http, 4 jinker, 5 exceções,
+Próximas, na ordem do plano (D3): 4 jinker, 5 exceções,
 6 async, 7 JIT-bridge, 8 núcleo final.
 
 ## O que a Fase 3a leva e o que deixa
@@ -130,6 +131,32 @@ casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
   aridades, asserções, duplicados, audita_doc, cobertura, barra) estão iguais
   ao baseline.
 
+## O que a Fase 3e leva e o que deixa
+- Vai para `drv_http.c`: o bloco `── módulo request` inteiro — `req_ua`/
+  `req_accept`, `resp_filename`, `resp_corpo`, `met_resp_*` (`text`, `decode`,
+  `content_type`, `get`, `get_json`, `json`, `save`), `monta_response`,
+  `ReqOffload`/`req_http_offload`, `request_comum` (headers, corpo JSON/str/bytes,
+  multipart `fields=`/`file=`, spool `save=`/`tmpfile()` — o contrato da PR #12),
+  `mod_req_get/post/put/patch/delete/head/ws_connect`, o WebSocket cliente
+  (`ws_recv_off`, `ws_drena`, `ws_send_off`, `met_ws_send/on_message/close`,
+  `ws_conn_offload`), as tabelas `METODOS_RESP`/`METODOS_WSCONN`/`MOD_REQUEST`
+  e os finalizers `ps_http_fin_response`/`ps_http_fin_wsconn`.
+- Continua em `jinga_vm.c`: a entrada `request` em `MODULOS[]`, as entradas de
+  `TABELAS[]`/`TAM_TABELA[]` (por `extern`), o GET_MEMBER dos campos do
+  Response (`status`, `status_code`, `headers`, `url`, `content`, `text`,
+  `size`, `ok`, `filename`), o `sai_agora` (que fecha os corpos do motor) e o
+  `sleep` que drena os WS vivos.
+- Fronteira nova: `METODOS_RESP[6]`, `METODOS_WSCONN[3]`, `MOD_REQUEST[7]`,
+  `ps_http_fin_response`, `ps_http_fin_wsconn`, `ps_http_ws_drena`,
+  `ps_http_resp_corpo`, `ps_http_resp_text`, `ps_http_resp_filename` e os
+  helpers do núcleo que o driver usa (nomes `ps_vm_*`, corpo ainda em
+  `jinga_vm.c`): `ps_vm_dict_get`, `ps_vm_chama_valor_modo`, `ps_vm_jk_str_val`,
+  `ps_vm_caminho_abs`, `ps_vm_cria_pais`, `ps_vm_copia_ou_erro`,
+  `ps_vm_copia_arquivo`.
+- Portão específico: os caminhos de erro do request sem servidor
+  (`http://127.0.0.1:1/x` → `NetworkError`; `request.get(7)` → `TypeError`) e
+  o `--metadata` com `request` iguais ao de antes; a suíte passou nos dois modos
+  (10.435/10.435, JIT=1 e JIT=0) e o gate padrão (ASan + depurador) deu PASS.
 ## A ordem dos dois arrays casados
 
 `TABELAS[]` e `TAM_TABELA[]` em `jinga_vm.c` são casados **por índice**. A
