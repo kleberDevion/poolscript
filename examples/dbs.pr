@@ -1,0 +1,10 @@
+#!cmd
+import os
+import sys
+list args = sys.argv;
+
+int8_t funct main(){
+  str cmd = args[1][:len(args[1])];
+  if cmd == "rn"{os.run(["python3", "/home/kleber/Projetos/megalink/apimk/tools/termos_aceites_gui.py"]); return 1;}
+  return 0;
+};main()
