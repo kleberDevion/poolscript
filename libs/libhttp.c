@@ -76,6 +76,40 @@ static int parse_url(const char *url, int *https, char *host, size_t hcap,
     return 0;
 }
 
+#if !defined(_WIN32)
+static int espera_conecta(int fd, int timeout)
+{
+    struct pollfd p = { fd, POLLOUT, 0 };
+    int pr;
+    do { pr = poll(&p, 1, timeout > 0 ? timeout * 1000 : -1); }
+    while (pr < 0 && errno == EINTR);
+    if (pr == 0) { errno = ETIMEDOUT; return -1; }
+    if (pr < 0) return -1;
+    int soerr = 0;
+    socklen_t sl = sizeof(soerr);
+    if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &sl) < 0) return -1;
+    if (soerr != 0) { errno = soerr; return -1; }
+    return 0;
+}
+#endif
+
+/* connect() bloqueante interrompido por sinal (EINTR): no Linux, a conexao
+ * continua assincrona; espera com poll + SO_ERROR em vez de derrubar o request.
+ * Codigo POSIX, usado tanto no Linux quanto no Android. */
+static int conecta_com_eintr(int fd, const struct sockaddr *sa,
+                             int salen, int timeout)
+{
+    int rc;
+    do { rc = connect(fd, sa, (socklen_t)salen); }
+    while (rc < 0 && errno == EINTR);
+    if (rc == 0 || errno == EISCONN) return 0;
+#if !defined(_WIN32)
+    if (errno == EINPROGRESS || errno == EALREADY)
+        return espera_conecta(fd, timeout);
+#endif
+    return -1;
+}
+
 static int tcp_conecta(const char *host, int porta, int timeout, PSHttpResp *r)
 {
     char pstr[16];
@@ -91,7 +125,7 @@ static int tcp_conecta(const char *host, int porta, int timeout, PSHttpResp *r)
         fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
         if (fd < 0) continue;
         if (timeout > 0) ps_sock_timeout(fd, timeout * 1000, timeout * 1000);
-        if (connect(fd, a->ai_addr, (int)a->ai_addrlen) == 0) break;
+        if (conecta_com_eintr(fd, a->ai_addr, (int)a->ai_addrlen, timeout) == 0) break;
         ps_sock_errno();
         ps_sock_fecha(fd);
         fd = -1;
@@ -116,7 +150,18 @@ static int liga_tls(Conn *c, const char *host, PSHttpResp *r)
     /* casa o hostname contra o CN/SAN do certificado */
     SSL_set1_host(c->ssl, host);
     SSL_set_fd(c->ssl, c->fd);
-    if (SSL_connect(c->ssl) != 1) {
+    int tls_ok = 0;
+    for (;;) {
+        ERR_clear_error();
+        errno = 0;
+        int tr = SSL_connect(c->ssl);
+        if (tr == 1) { tls_ok = 1; break; }
+        int tse = SSL_get_error(c->ssl, tr);
+        if (errno == EINTR || (tse == SSL_ERROR_SYSCALL && errno == EINTR))
+            continue;
+        break;
+    }
+    if (!tls_ok) {
         /* a frase dizia "certificado inválido" pra TODA falha do handshake —
          * porta de texto puro, versão de TLS, conexão caída. O motivo real
          * vem da pilha de erros do TLS; certificado ruim continua dizendo
@@ -133,8 +178,21 @@ static int liga_tls(Conn *c, const char *host, PSHttpResp *r)
 
 static int cru_le(Conn *c, char *out, int cap)
 {
-    errno = 0;
-    int k = c->ssl ? SSL_read(c->ssl, out, cap) : (int)ps_sock_le(c->fd, out, (size_t)cap);
+    int k;
+    if (c->ssl) {
+        for (;;) {
+            errno = 0;
+            k = SSL_read(c->ssl, out, cap);
+            if (k > 0) break;
+            int se = SSL_get_error(c->ssl, k);
+            if (errno == EINTR || (se == SSL_ERROR_SYSCALL && errno == EINTR))
+                continue;
+            break;
+        }
+    } else {
+        do { k = (int)ps_sock_le(c->fd, out, (size_t)cap); }
+        while (k < 0 && errno == EINTR);
+    }
     /* SO_RCVTIMEO estourado sai como EAGAIN — marca pra virar TimeoutError,
      * como no interp (no TLS o SSL_read propaga o errno do fd por baixo).
      *
@@ -153,8 +211,21 @@ static int cru_escreve(Conn *c, const char *d, int n)
 {
     int feito = 0;
     while (feito < n) {
-        int k = c->ssl ? SSL_write(c->ssl, d + feito, n - feito)
-                       : (int)ps_sock_escreve(c->fd, d + feito, (size_t)(n - feito), 0);
+        int k;
+        if (c->ssl) {
+            for (;;) {
+                errno = 0;
+                k = SSL_write(c->ssl, d + feito, n - feito);
+                if (k > 0) break;
+                int se = SSL_get_error(c->ssl, k);
+                if (errno == EINTR || (se == SSL_ERROR_SYSCALL && errno == EINTR))
+                    continue;
+                break;
+            }
+        } else {
+            do { k = (int)ps_sock_escreve(c->fd, d + feito, (size_t)(n - feito), 0); }
+            while (k < 0 && errno == EINTR);
+        }
         if (k <= 0) return -1;
         feito += k;
     }

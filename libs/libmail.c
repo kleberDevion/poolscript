@@ -44,6 +44,35 @@ struct PSMailConn {
 
 /* ── transporte ─────────────────────────────────────────────────────────── */
 
+#if !defined(_WIN32)
+static int mail_espera_conecta(int fd, int timeout)
+{
+    struct pollfd p = { fd, POLLOUT, 0 };
+    int pr;
+    do { pr = poll(&p, 1, timeout > 0 ? timeout * 1000 : -1); }
+    while (pr < 0 && errno == EINTR);
+    if (pr == 0) { errno = ETIMEDOUT; return -1; }
+    if (pr < 0) return -1;
+    int soerr = 0;
+    socklen_t sl = sizeof(soerr);
+    if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &sl) < 0) return -1;
+    if (soerr != 0) { errno = soerr; return -1; }
+    return 0;
+}
+#endif
+static int mail_conecta_eintr(int fd, const struct sockaddr *sa, int salen)
+{
+    int rc;
+    do { rc = connect(fd, sa, (socklen_t)salen); }
+    while (rc < 0 && errno == EINTR);
+    if (rc == 0 || errno == EISCONN) return 0;
+#if !defined(_WIN32)
+    if (errno == EINPROGRESS || errno == EALREADY)
+        return mail_espera_conecta(fd, 30);
+#endif
+    return -1;
+}
+
 static int tcp_conecta(const char *host, int porta, char *erro, size_t cap)
 {
     char pstr[16];
@@ -63,7 +92,7 @@ static int tcp_conecta(const char *host, int porta, char *erro, size_t cap)
     for (struct addrinfo *a = res; a; a = a->ai_next) {
         fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
         if (fd < 0) continue;
-        if (connect(fd, a->ai_addr, (int)a->ai_addrlen) == 0) break;
+        if (mail_conecta_eintr(fd, a->ai_addr, (int)a->ai_addrlen) == 0) break;
         ps_sock_errno();
         ps_sock_fecha(fd);
         fd = -1;
@@ -78,16 +107,42 @@ static int tcp_conecta(const char *host, int porta, char *erro, size_t cap)
 
 static int cru_le(PSMailConn *c, char *out, int cap)
 {
-    if (c->ssl) return SSL_read(c->ssl, out, cap);
-    return (int)ps_sock_le(c->fd, out, (size_t)cap);
+    if (c->ssl) {
+        for (;;) {
+            errno = 0;
+            int k = SSL_read(c->ssl, out, cap);
+            if (k > 0) return k;
+            int se = SSL_get_error(c->ssl, k);
+            if (errno == EINTR || (se == SSL_ERROR_SYSCALL && errno == EINTR))
+                continue;
+            return k;
+        }
+    }
+    int k;
+    do { k = (int)ps_sock_le(c->fd, out, (size_t)cap); }
+    while (k < 0 && errno == EINTR);
+    return k;
 }
 
 static int cru_escreve(PSMailConn *c, const char *dados, int n)
 {
     int feito = 0;
     while (feito < n) {
-        int k = c->ssl ? SSL_write(c->ssl, dados + feito, n - feito)
-                       : (int)ps_sock_escreve(c->fd, dados + feito, (size_t)(n - feito), 0);
+        int k;
+        if (c->ssl) {
+            for (;;) {
+                errno = 0;
+                k = SSL_write(c->ssl, dados + feito, n - feito);
+                if (k > 0) break;
+                int se = SSL_get_error(c->ssl, k);
+                if (errno == EINTR || (se == SSL_ERROR_SYSCALL && errno == EINTR))
+                    continue;
+                break;
+            }
+        } else {
+            do { k = (int)ps_sock_escreve(c->fd, dados + feito, (size_t)(n - feito), 0); }
+            while (k < 0 && errno == EINTR);
+        }
         if (k <= 0) return -1;
         feito += k;
     }
@@ -176,7 +231,18 @@ static int liga_tls(PSMailConn *c, const char *host, char *erro, size_t cap)
      * domínio passa, que é metade do ataque */
     if (!mail_tls_inseguro()) SSL_set1_host(c->ssl, host);
     SSL_set_fd(c->ssl, c->fd);
-    if (SSL_connect(c->ssl) != 1) {
+    int tls_ok = 0;
+    for (;;) {
+        ERR_clear_error();
+        errno = 0;
+        int tr = SSL_connect(c->ssl);
+        if (tr == 1) { tls_ok = 1; break; }
+        int tse = SSL_get_error(c->ssl, tr);
+        if (errno == EINTR || (tse == SSL_ERROR_SYSCALL && errno == EINTR))
+            continue;
+        break;
+    }
+    if (!tls_ok) {
         /* Só é "certificado invalido" quando a VERIFICAÇÃO reprovou; porta de
          * texto puro, versão de TLS ou conexão caída diziam a mesma frase e
          * mandavam o usuário pular a verificação de um certificado que nem
