@@ -1416,6 +1416,22 @@ int  ps_vm_fixa_raiz(VM *vm, Value v);
 const char *ps_vm_nome_do_tipo_valor(Value v);
 int  ps_vm_valor_para_texto(TxtBuf *t, const Value *v, int dentro);
 
+/* ── Fase 3e: o que o driver http (vm/drv_http.c) usa do núcleo ────────────
+ *
+ * Mesma regra das fases 2/3b: entra o que o driver CHAMA, e nada além.
+ * Helpers que o driver http usa e que o núcleo também chama (dict_get,
+ * chama_valor_modo) ganharam nome de fronteira (`ps_vm_*`); o corpo continua
+ * em jinga_vm.c — é MOVIMENTO. */
+int       ps_vm_dict_get(PSDict *d, const Value *chave, Value *out);
+int       ps_vm_chama_valor_modo(VM *vm, Value fn, Value *args, int n,
+                                 const Value *kw_nomes, const Value *kw_vals, int nkw,
+                                 int async_no_lugar, Value *out);
+Value     ps_vm_jk_str_val(VM *vm, const char *s);
+int       ps_vm_caminho_abs(const char *rel, char *saida, size_t cap);
+int       ps_vm_cria_pais(const char *caminho);
+int       ps_vm_copia_ou_erro(VM *vm, const char *de, const char *para);
+int       ps_vm_copia_arquivo(const char *de, const char *para, const char **culpa);
+
 /* ── Fase 3b: o que os drivers (vm/drv_mail.c) usam do núcleo ─────────────
  *
  * Mesma regra da Fase 2: entra o que o driver CHAMA, e nada além. Estes
@@ -1529,6 +1545,23 @@ void ps_vm_fib_espera_ms(VM *vm, int ms);
 int  ps_vm_db_sql_sem_nul(VM *vm, const char *s, int n);
 void ps_vm_sql_palavra(const char *sql, char *saida, size_t cap);
 int  ps_vm_sql_eh_dml(const char *kw);
+/* ── Fase 3e: o driver http (vm/drv_http.c), chamado pelo núcleo ──────────
+ *
+ * Vai para vm/drv_http.c o bloco `── módulo request` inteiro: o HTTP/HTTPS
+ * (libhttp.c), o Response e seus métodos, o `request_comum`, o WebSocket
+ * cliente (`ws_connect`), as tabelas `METODOS_RESP`/`METODOS_WSCONN` e a
+ * `MOD_REQUEST`. Continuam em jinga_vm.c: a entrada `request` em MODULOS[],
+ * as entradas de TABELAS[]/TAM_TABELA[] (por `extern`), o GET_MEMBER dos
+ * campos do Response, o `sai_agora` e o `sleep` que drena os WS vivos. */
+extern const MetodoNat METODOS_RESP[6], METODOS_WSCONN[3];
+extern const MembroMod MOD_REQUEST[7];
+void ps_http_fin_response(VM *vm, Obj *o);
+void ps_http_fin_wsconn(VM *vm, Obj *o);
+int  ps_http_ws_drena(VM *vm, PSWsConn *w, int timeout_ms); /* -1 = erro já posto */
+int  ps_http_resp_corpo(VM *vm, PSResponse *rp, PSString **out);
+int  ps_http_resp_text(VM *vm, Value alvo, Value *out);
+void ps_http_resp_filename(PSResponse *rp, char *saida, size_t cap);
+
 /* De vm_debug.c, chamadas pelo núcleo. */
 void ps_debug_porta(int porta);
 int  ps_dbg_porta_ativa(void);
