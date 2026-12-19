@@ -32,8 +32,9 @@ roda o `make check-asan` e, quando existe, o programa do depurador.
 | 3c | O driver do MongoDB: `MongoConnection`/`MongoCollection`, find/insert/update/remove/count, offload em fibra, `ps_mongo_connect` e finalizers | `vm/drv_mongo.c` | (ver git log) |
 | 3d | O driver SQL do `psodbc`: `DbConnection`/`DbCursor`, `connect`/`query`, transações, offload em fibra, `MOD_PSODBC` e finalizers | `vm/drv_db.c` | `a35eba4` |
 | 3e | O driver do módulo `request`: HTTP/HTTPS (libhttp.c), o Response e seus métodos, `request_comum`/multipart, WebSocket cliente (`ws_connect`), `METODOS_RESP`/`METODOS_WSCONN`/`MOD_REQUEST` e finalizers | `vm/drv_http.c` | (este commit) |
+| 4 | O servidor `jinker`: objetos, CORS, rotas, responses, proxy/uploads, estáticos, loop HTTP/epoll, `MOD_JINKER`, objetos chamáveis, tabelas e finalizers | `vm/jinker.c` | (este commit) |
 
-Próximas, na ordem do plano (D3): 4 jinker, 5 exceções,
+Próximas, na ordem do plano (D3): 5 exceções,
 6 async, 7 JIT-bridge, 8 núcleo final.
 
 ## O que a Fase 3a leva e o que deixa
@@ -157,6 +158,42 @@ casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
   (`http://127.0.0.1:1/x` → `NetworkError`; `request.get(7)` → `TypeError`) e
   o `--metadata` com `request` iguais ao de antes; a suíte passou nos dois modos
   (10.435/10.435, JIT=1 e JIT=0) e o gate padrão (ASan + depurador) deu PASS.
+
+## O que a Fase 4 leva e o que deixa
+- Vai para `jinker.c`: os objetos do módulo, CORS e singletons, rotas e
+  registradores, `JinkerResponse`, proxy da requisição, uploads, construtor,
+  arquivos estáticos, `jk_serve_uma`, o loop HTTP/epoll, `MOD_JINKER`, os objetos
+  chamáveis (`app`/`cors`), as tabelas `METODOS_JINKER`/`JCORS`/`JREG`/`JRESP`/
+  `JPROXY`/`JUPLOAD` e os sete finalizers `ps_jk_fin_*`.
+- Continua em `jinga_vm.c`: `ps_vm_jk_str_val` (já era fronteira de
+  `drv_http.c`), o pool de fibras, futures, thread pool e o escalonador async
+  (Fase 6), os tracers do GC, `TABELAS[]`/`TAM_TABELA[]`, `GC_INFO[]`,
+  `MODULOS[]`, o despacho de campos e o metadata.
+- Fronteira nova: `PSFuturo`, `Fiber` e `JkChamavel` compartilhados no header;
+  `ps_vm_fibs`/`ps_vm_nfibs`/`ps_vm_jk_epfd` com definição única no núcleo;
+  `ps_vm_fib_pega_jinker`, `ps_vm_fib_resume`, `ps_vm_fib_libera` e o reset fino
+  `ps_vm_fib_pool_reset_apos_fork`; `ps_jk_serve_uma`, `ps_jk_req_corrente`,
+  `ps_jk_met_jresp_status` e `ps_jk_chamavel_*`; os helpers `ps_vm_*` que o
+  driver usa. `TABELAS[]` e `TAM_TABELA[]` mantêm exatamente os mesmos índices.
+- `vm/jinga_vm.c`: 28.863 → 25.864 linhas; `vm/jinker.c`: 3.030 linhas.
+- Gate padrão no codespace `poolscript-fase4-benchmark-g4jj5rgpp7x5hq46`
+  (Linux x86-64, 4 vCPUs/16 GB): **GATE PASS** — `make pool` sem warnings,
+  10.435/10.435 com JIT=1 e JIT=0, `make check-asan` e depurador. Unidade local:
+  249/249. O `--metadata` ficou byte a byte igual ao baseline; `audita_doc`,
+  cobertura e barra passaram; `make check-e2e E2E=jinker` deu `e2e: ok`.
+- Portão específico `jinker_roda.pr`: 215 checagens passaram e três falhas de
+  estáticos (`/static/` fixo, index de pasta e redirect 301). O baseline
+  `6f6cd0cc` reproduziu EXATAMENTE as mesmas 215/3, local e no codespace, com o
+  fixture histórico `teste/jinker_tipos.txt` recuperado de `e558dab6` apenas
+  para a execução. É defeito pré-existente fora da extração; não foi corrigido
+  dentro do movimento (D2) e o portão específico NÃO está verde.
+- Benchmark no mesmo codespace, cliente C keep-alive honrando Content-Length,
+  8 threads, 3×10 s e zero erros HTTP: baseline 44.776/44.820/44.963 rps
+  (mediana **44.820**); Fase 4 45.098/45.242/44.892 rps (mediana **45.098**).
+  Variação local antes/depois: **+0,62%**, dentro de ±2%. A referência
+  histórica mínima de 58.500 rps NÃO foi atingida por nenhum dos dois neste
+  ambiente; portanto o gate histórico absoluto também NÃO está verde e fica
+  explícito para nova medição em máquina comparável à do baseline da PR #13.
 ## A ordem dos dois arrays casados
 
 `TABELAS[]` e `TAM_TABELA[]` em `jinga_vm.c` são casados **por índice**. A
