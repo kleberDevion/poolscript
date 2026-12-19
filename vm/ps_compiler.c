@@ -597,6 +597,11 @@ typedef struct {
      * `request` existe. Fora dele o nome é NameError, como rodando. */
     int      em_handler;
     int32_t  ntopo, cap_topo;
+    /* Donos dos nomes de `topo` (e das chaves de `ix_topo`): a árvore do
+     * arquivo pode ser a leitura passageira da passada de tipos, então o
+     * topo fica com uma cópia própria em vez de apontar pra ela. */
+    char   **topo_nomes_donos;
+    int32_t  ntopo_nomes, cap_topo_nomes;
     IdxNomes ix_topo;          /* nome -> posição em `topo` */
     /* Toda Entity, model e enum do arquivo, em qualquer profundidade, por
      * nome — é o que diz se um nome de tipo existe e quem herda de quem. */
@@ -9517,8 +9522,22 @@ static SimInfo *tp_topo_poe(C *c, const char *nome)
         c->topo = nv;
         c->cap_topo = novo;
     }
-    if (ix_poe(&c->ix_topo, nome, c->ntopo) != 0) { cerro(c, "sem memoria", NULL); return NULL; }
-    c->topo[c->ntopo].nome = nome;
+    if (c->ntopo_nomes + 1 > c->cap_topo_nomes) {
+        int32_t novo = c->cap_topo_nomes < 16 ? 16 : c->cap_topo_nomes * 2;
+        void *nv = realloc(c->topo_nomes_donos, sizeof(char *) * (size_t)novo);
+        if (!nv) { cerro(c, "sem memoria", NULL); return NULL; }
+        c->topo_nomes_donos = nv;
+        c->cap_topo_nomes = novo;
+    }
+    char *dono = strdup(nome);
+    if (!dono) { cerro(c, "sem memoria", NULL); return NULL; }
+    if (ix_poe(&c->ix_topo, dono, c->ntopo) != 0) {
+        free(dono);
+        cerro(c, "sem memoria", NULL);
+        return NULL;
+    }
+    c->topo_nomes_donos[c->ntopo_nomes++] = dono;
+    c->topo[c->ntopo].nome = dono;
     memset(&c->topo[c->ntopo].s, 0, sizeof(SimInfo));
     return &c->topo[c->ntopo++].s;
 }
@@ -9550,29 +9569,33 @@ static void tp_pre_stmt(C *c, Unidade *mod, PSNode *s, int decorado)
             grava_valor(c, mod, s->a);
             tp_escreve(c, tp_topo_poe(c, s->texto), s->texto);
             break;
-        case N_FUNCT_DECL:
+        case N_FUNCT_DECL: {
             if (!s->texto) return;
             memset(&c->grava, 0, sizeof(c->grava));
             c->grava.tem_valor = 1; c->grava.tipo = "funct"; c->grava.no = s;
-            c->grava.decl = s; c->grava.decorado = (unsigned char)decorado;
+            c->grava.decl = gemeo_de(c, s); c->grava.decorado = (unsigned char)decorado;
             c->grava.declaracao = 1;
             tp_escreve(c, tp_topo_poe(c, s->texto), s->texto);
             break;
-        case N_ENTITY_DECL:
+        }
+        case N_ENTITY_DECL: {
             if (!s->texto) return;
             memset(&c->grava, 0, sizeof(c->grava));
-            c->grava.tem_valor = 1; c->grava.tipo = "Entity"; c->grava.no = s; c->grava.decl = s;
+            c->grava.tem_valor = 1; c->grava.tipo = "Entity"; c->grava.no = s;
+            c->grava.decl = gemeo_de(c, s);
             c->grava.declaracao = 1;
             tp_escreve(c, tp_topo_poe(c, s->texto), s->texto);
             break;
+        }
         case N_MODEL_DECL:
-        case N_ENUM_DECL:
+        case N_ENUM_DECL: {
             if (!s->texto) return;
             memset(&c->grava, 0, sizeof(c->grava));
-            c->grava.decl = s; c->grava.no = s;
+            c->grava.decl = gemeo_de(c, s); c->grava.no = s;
             c->grava.declaracao = 1;
             tp_escreve(c, tp_topo_poe(c, s->texto), s->texto);
             break;
+        }
         case N_IMPORT_STMT: {
             if (!s->texto || s->texto3 || (s->i2 > 0 && s->lista.n == 0)) return;
             char enc[512], base[256];
@@ -9582,7 +9605,7 @@ static void tp_pre_stmt(C *c, Unidade *mod, PSNode *s, int decorado)
             if (!eh_from) {
                 const char *nome = s->texto2 ? s->texto2 : (s->i2 == -1 || base[0] ? base : enc);
                 tp_grava_import(c, s, enc, NULL);
-                tp_escreve(c, tp_topo_poe(c, tp_guarda(c, nome)), nome);
+                tp_escreve(c, tp_topo_poe(c, nome), nome);
             } else {
                 for (int32_t i = 0; i < s->lista2.n; i++) {
                     const char *membro = s->lista2.itens[i]->texto;
@@ -9890,6 +9913,131 @@ static PSNode *poda(C *c, PSNode *n)
     return k;
 }
 
+/* ── a poda do TOPO: só a interface do módulo fica no `keep` ────────────
+ *
+ * A primeira versão da poda copiava pra arena `keep` o statement inteiro de
+ * topo (expressões, blocos, `x = x + 1`...) só porque a passada de tipos lia
+ * o RHS depois de todas as declarações. Num arquivo de 1 milhão de
+ * atribuições isso segurava ~800 MB de AST que ninguém mais consultava.
+ *
+ * O que outro arquivo/declaração consulta de um statement de topo é:
+ *   - funct/Entity/model/enum: o nó podado (cabeçalho + fatos do corpo);
+ *   - import: o nó para `resolve_estrela` e `estrelas[].no`;
+ *   - decorador de topo: o bloco com as declarações/privados que ele envolve;
+ *   - declaração `private`: o nó mínimo para `modulo_privado_em`;
+ *   - declarações aninhadas num statement executável (funct/lambda/Entity/
+ *     model/enum dentro de um `if`/expressão): o nó podado num bloco
+ *     sintético, para `gemeo_de`/`tipos_arq`.
+ * O resto — inclusive toda atribuição comum — não entra no `keep`.
+ * A passada de tipos relê o fonte numa terceira leitura passageira (ver
+ * `passada1_pre_fonte`), em vez de guardar o statement inteiro.
+ */
+static PSNode *poda_topo(C *c, PSNode *n);
+
+static void colhe_decls(C *c, PSNode *n, PSNode *tmp)
+{
+    if (!n || CFALHOU(c) || fundo_demais(c, n, 1)) return;
+    while (n->kind == N_BINARY_OP) {
+        colhe_decls(c, n->b, tmp);
+        n = n->a;
+        if (!n) return;
+    }
+    if (n->kind == N_FUNCT_DECL || n->kind == N_LAMBDA_EXPR) {
+        poda_poe(c, tmp, poda_funct(c, n));
+        return;
+    }
+    if (n->kind == N_ENTITY_DECL || n->kind == N_MODEL_DECL || n->kind == N_ENUM_DECL) {
+        poda_poe(c, tmp, poda(c, n));
+        return;
+    }
+    colhe_decls(c, n->a, tmp);
+    colhe_decls(c, n->b, tmp);
+    colhe_decls(c, n->c, tmp);
+    colhe_decls(c, n->e, tmp);
+    for (int32_t i = 0; i < n->lista.n; i++)        colhe_decls(c, n->lista.itens[i], tmp);
+    for (int32_t i = 0; i < n->lista2.n; i++)       colhe_decls(c, n->lista2.itens[i], tmp);
+    for (int32_t i = 0; i < n->lista2_alias.n; i++) colhe_decls(c, n->lista2_alias.itens[i], tmp);
+}
+
+/* O bloco sintético que guarda só as declarações achadas num statement
+ * executável. `N_BLOCK` não é declaração de topo: `modulo_decl`/`modulo_privado`
+ * continuam sem enxergar o que nasceu dentro de um `if`, e `tp_coleta_tipos_arq`
+ * desce nele e registra os tipos/gêmeos. */
+static PSNode *bloco_de_decls(C *c, PSNode *origem, PSNode *tmp)
+{
+    if (tmp->lista.n == 0) return NULL;
+    PSNode *k = ps_node_novo(c->keep, N_BLOCK, origem ? origem->line : 0, origem ? origem->col : 0);
+    if (!k) { cerro(c, "sem memoria", NULL); return NULL; }
+    k->lista = tmp->lista;
+    return k;
+}
+
+/* Alvo de desempacotamento `private a, (b, c) = ...`: só a árvore de nomes
+ * que `modulo_privado_em` percorre; o RHS não fica. */
+static PSNode *poda_alvo_nomes(C *c, PSNode *n)
+{
+    if (!n) return NULL;
+    PSNode *k = copia_raso(c, n);
+    if (!k) return NULL;
+    k->a = poda_alvo_nomes(c, n->a);
+    k->b = poda_alvo_nomes(c, n->b);
+    k->c = poda_alvo_nomes(c, n->c);
+    k->e = poda_alvo_nomes(c, n->e);
+    for (int32_t i = 0; i < n->lista.n; i++)
+        poda_poe(c, k, poda_alvo_nomes(c, n->lista.itens[i]));
+    return k;
+}
+
+static PSNode *poda_topo(C *c, PSNode *n)
+{
+    if (!n || CFALHOU(c) || fundo_demais(c, n, 1)) return NULL;
+    switch (n->kind) {
+        case N_FUNCT_DECL: case N_LAMBDA_EXPR:
+            return poda_funct(c, n);
+        case N_ENTITY_DECL: case N_MODEL_DECL: case N_ENUM_DECL:
+            return poda(c, n);
+        case N_IMPORT_STMT:
+            return poda(c, n);
+        case N_DECORATOR_STMT: {
+            PSNode *k = copia_raso(c, n);
+            if (!k) return NULL;
+            k->a = poda(c, n->a);
+            if (n->b && n->b->kind == N_BLOCK) {
+                k->b = copia_raso(c, n->b);
+                if (!k->b) return NULL;
+                for (int32_t i = 0; i < n->b->lista.n; i++) {
+                    PSNode *d = poda_topo(c, n->b->lista.itens[i]);
+                    if (d) poda_poe(c, k->b, d);
+                }
+            } else if (n->b) {
+                k->b = poda(c, n->b);
+            }
+            return k;
+        }
+        default:
+            break;
+    }
+    if (n->is_private) {
+        PSNode *k = NULL;
+        if (n->kind == N_VAR_DECL || n->kind == N_FIELD_DECL || n->kind == N_ASSIGNMENT) {
+            k = copia_raso(c, n);
+        } else if (n->kind == N_UNPACK_ASSIGNMENT) {
+            k = copia_raso(c, n);
+            if (k) k->a = poda_alvo_nomes(c, n->a);
+        }
+        if (!k) return NULL;
+        PSNode tmp;
+        memset(&tmp, 0, sizeof(tmp));
+        colhe_decls(c, n, &tmp);
+        if (tmp.lista.n > 0) k->b = bloco_de_decls(c, n, &tmp);
+        return k;
+    }
+    PSNode tmp;
+    memset(&tmp, 0, sizeof(tmp));
+    colhe_decls(c, n, &tmp);
+    return bloco_de_decls(c, n, &tmp);
+}
+
 /* ── as duas passadas ───────────────────────────────────────────────────── */
 static void compila_prepara(C *c, PSPrograma *out, const PSResolvedor *resolve)
 {
@@ -9987,18 +10135,51 @@ static void passada1_stmt(C *c, PSNode *cheia, PSNode *podada)
     if (!c->range_ligado && liga_o_nome(c, cheia, "range")) c->range_ligado = 1;
 }
 
-/* Fim da primeira passada: o que precisa de TODAS as declarações colhidas. */
+/* Método sem `self`: acusa e sintetiza ANTES de qualquer chamada ser
+ * conferida. Roda sobre os tipos do `keep`, onde os nós vivem até o fim. */
+static void passada1_fim_tipos(C *c)
+{
+    if (CFALHOU(c)) return;
+    for (int32_t i = 0; i < c->ntipos_arq && !CFALHOU(c); i++)
+        tp_self_dos_metodos(c, c->tipos_arq[i]);
+}
+
+/* Fim da primeira passada com a AST inteira na memória (`ps_compila_com`). */
 static void passada1_fim(C *c, PSNode *programa)
 {
     if (!programa || CFALHOU(c)) return;
-    /* método sem `self`: acusa e sintetiza ANTES de qualquer chamada ser conferida */
-    for (int32_t i = 0; i < c->ntipos_arq && !CFALHOU(c); i++)
-        tp_self_dos_metodos(c, c->tipos_arq[i]);
+    passada1_fim_tipos(c);
     Unidade mod;
     memset(&mod, 0, sizeof(mod));
     mod.eh_modulo = 1;
     for (int32_t i = 0; i < programa->lista.n && !CFALHOU(c); i++)
         tp_pre_stmt(c, &mod, programa->lista.itens[i], 0);
+}
+
+/* Fim da primeira passada no compilador incremental (`ps_compila_fonte`): o
+ * `keep` só guarda a interface, então a passada de tipos relê o fonte numa
+ * terceira leitura passageira — a árvore de cada declaração é podada logo
+ * depois de `tp_pre_stmt`, sem entrar no `keep`. Nomes e declarações que o
+ * estado do compilador guarda são estabilizados (`tp_topo_poe`,
+ * `gemeo_de`, `tp_guarda`). */
+static void passada1_pre_fonte(C *c, const char *fonte, size_t len)
+{
+    if (CFALHOU(c)) return;
+    PSParserInc *pi = ps_parse_inc_abre(fonte, len, 0);
+    if (!pi) { cerro(c, "sem memoria", NULL); return; }
+    Unidade mod;
+    memset(&mod, 0, sizeof(mod));
+    mod.eh_modulo = 1;
+    while (!CFALHOU(c)) {
+        PSNode *s = ps_parse_inc_proxima(pi);
+        if (!s) {
+            if (!ps_parse_inc_resultado(pi)->ok) cerro(c, "erro de sintaxe na releitura do fonte", NULL);
+            break;
+        }
+        topo_campo_vira_var(s);
+        tp_pre_stmt(c, &mod, s, 0);
+    }
+    ps_parse_inc_fecha(pi, NULL);
 }
 
 /* Segunda passada, uma declaração de topo: o código dela. O `self`
@@ -10098,8 +10279,8 @@ PSPrograma *ps_compila_fonte(const char *fonte, size_t len, int recupera,
         if (!s) break;
         PSParseResult *rp = ps_parse_inc_resultado(pi);
         if (!out->ok || !rp->ok || rp->nerros > 0 || !ps_parse_inc_lexer(pi)->ok) continue;
-        PSNode *k = poda(&c, s);
-        if (!k || ps_vec_push(c.keep, &programa->lista, k) != 0) { cerro(&c, "sem memoria", NULL); continue; }
+        PSNode *k = poda_topo(&c, s);
+        if (k && ps_vec_push(c.keep, &programa->lista, k) != 0) { cerro(&c, "sem memoria", NULL); continue; }
         passada1_stmt(&c, s, k);
     }
     {
@@ -10120,7 +10301,8 @@ PSPrograma *ps_compila_fonte(const char *fonte, size_t len, int recupera,
         ps_compila_free(out);
         return NULL;
     }
-    passada1_fim(&c, programa);
+    passada1_fim_tipos(&c);
+    passada1_pre_fonte(&c, fonte, len);
 
     /* SEGUNDA PASSADA: lê de novo, gera o código de cada declaração e a
      * solta. A sintaxe já foi aprovada: o mesmo fonte, o mesmo parser. */
@@ -10294,6 +10476,8 @@ static void compila_termina(C *c, Unidade *u)
     free(c->self_sint);
     for (int32_t i = 0; i < c->ntpool; i++) free(c->tpool[i]);
     free(c->tpool);
+    for (int32_t i = 0; i < c->ntopo_nomes; i++) free(c->topo_nomes_donos[i]);
+    free(c->topo_nomes_donos);
     free(c->topo);
     free(c->fin_pend);
     free(c->try_corpos);

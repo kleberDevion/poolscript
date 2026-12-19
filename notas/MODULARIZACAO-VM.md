@@ -214,6 +214,42 @@ casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
   com <5 GiB de RAM como a da PR #13; o `--gate` roda em qualquer lugar,
   mas só declara PASS/FAIL nesse ambiente — fora dele o veredito é NAO
   AVALIADO, com o número medido impresso.
+## Memória do compilador incremental (correção separada da Fase 4)
+
+- A causa do pico não foi o cliente do benchmark nem a máquina: `poda()` copiava
+  para a arena `keep` o statement de topo inteiro (inclusive RHS e blocos) só
+  porque `tp_pre_stmt` lia esses nós depois da coleta. Assim, um arquivo com 1
+  milhão de `x = x + 1` mantinha a AST executável inteira até o fim da
+  compilação.
+- A correção em `vm/ps_compiler.c` criou `poda_topo()`: no `keep` ficam apenas
+  funct/Entity/model/enum, imports, decoradores e declarações `private` (mais
+  as declarações aninhadas necessárias aos gêmeos e a `tipos_arq`). A passada
+  de tipos relê o fonte em uma terceira leitura incremental e passageira;
+  nomes e declarações que sobrevivem à arena do parser são estabilizados.
+  `ps_compila_com`, que já tem a AST inteira, continua no caminho antigo.
+- Medição com `/tmp/opencode/mede_rss` (pico de RSS, `wait4`), no ARM64 local;
+  o antes é o compilador sem esta correção:
+
+  | fonte | antes (rodar) | depois (rodar) | depois (`--check`) |
+  |---|---:|---:|---:|
+  | 100 mil linhas `x = x + 1` | 89.908 KB | 14.596 KB | 14.560 KB |
+  | 1.000.001 linhas `x = x + 1` | 861.572 KB | 110.948 KB | 111.020 KB |
+
+  Em um segundo stress, com **1 milhão de nomes de variáveis diferentes**, o
+  pico ficou em 653.284 KB ao rodar e 653.112 KB no `--check`. Os dois casos
+  ficaram abaixo de 1 GB; não se deve confundir isso com uma prova para toda
+  forma possível de programa.
+- O stress artificial de **1 milhão de functs de uma linha** mediu 1.280.796 KB
+  ao rodar e 1.247.060 KB no `--check`. Esse gargalo é outro (protos, tabelas
+  de nomes e metadados por função), não a retenção dos statements executáveis;
+  portanto o teto universal de 1 GB para qualquer arquivo de 1 milhão de linhas
+  **não está fechado** por esta correção.
+- Verificação funcional local: unidade 249/249; `import`, `private`, `classe` e
+  `tipo` 56/51/56/133; depurador OK; metadata e portões de documentação verdes.
+  A suíte completa deu 10.421/10.435 em JIT=1 e JIT=0, com exatamente as mesmas
+  14 falhas do baseline (`/dev/full` inacessível neste sandbox e testes de
+  permissão/link simbólico). Não houve falha nova atribuível à mudança.
+
 ## A ordem dos dois arrays casados
 
 `TABELAS[]` e `TAM_TABELA[]` em `jinga_vm.c` são casados **por índice**. A
