@@ -187,13 +187,15 @@ casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
   fixture histórico `teste/jinker_tipos.txt` recuperado de `e558dab6` apenas
   para a execução. É defeito pré-existente fora da extração; não foi corrigido
   dentro do movimento (D2) e o portão específico NÃO está verde.
-- Benchmark no mesmo codespace, cliente C keep-alive honrando Content-Length,
-  8 threads, 3×10 s e zero erros HTTP: baseline 44.776/44.820/44.963 rps
-  (mediana **44.820**); Fase 4 45.098/45.242/44.892 rps (mediana **45.098**).
-  Variação local antes/depois: **+0,62%**, dentro de ±2%. A referência
-  histórica mínima de 58.500 rps NÃO foi atingida por nenhum dos dois neste
-  ambiente; portanto o gate histórico absoluto também NÃO está verde e fica
-  explícito para nova medição em máquina comparável à do baseline da PR #13.
+- Benchmark: a rodada no codespace de 16 GB foi **INVALIDADA** — a medição
+  de referência da PR #13 rodou em sandbox x86-64 com **menos de 5 GB RAM**.
+  Os números (baseline 44.820 rps; Fase 4 45.098 rps; +0,62%) ficam só como
+  transparência da execução, NÃO como gate nem como validação de performance.
+  A comparação local (ARM64, 7,5 GiB) também não substitui o gate: serve só
+  para detectar regressão grosseira na mesma máquina. O codespace foi parado.
+  O gate D4 (mediana dentro de ±2% de 59.682 rps) **continua aberto** e
+  precisa ser refeito em máquina comparável à da PR #13, com o mesmo cliente
+  C, 8 threads e 3×10 s.
 ## A ordem dos dois arrays casados
 
 `TABELAS[]` e `TAM_TABELA[]` em `jinga_vm.c` são casados **por índice**. A
