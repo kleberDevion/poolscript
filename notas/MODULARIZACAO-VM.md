@@ -199,8 +199,10 @@ casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
   quente (buffer e histograma alocados uma vez por thread; cabeçalho lido no
   próprio buffer, sem `malloc`/`sscanf`/`strstr` por resposta; barreira em vez
   de spin). A saída traz P50/P99/P99.9, CPU e RSS do cliente. O script
-  `/tmp/opencode/mede_jk.sh --gate` recusa rodar fora de x86-64 com
-  `<5 GiB` de RAM (o critério da referência); `--relativo` usa
+  `/tmp/opencode/mede_jk.sh --gate` **roda em qualquer máquina** e mostra o
+  número e o ambiente; só declara PASS/FAIL quando arch=x86-64 e RAM<5 GiB
+  (o critério da referência). Fora disso imprime `GATE PERFORMANCE: NAO
+  AVALIADO` com a mediana à vista, sem recusar a medição. `--relativo` usa
   `min(8, ncpu-1)` threads e fixa servidor/cliente em CPUs separadas.
   Medido localmente: cliente ~1,5 MB de RSS e ~0,3 core; servidor ~5,9 MB.
 - A/B local (ARM64, 8 CPUs, 7 threads, relativo) **não vale como gate** e foi
@@ -209,8 +211,9 @@ casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
   3,6 ms para 9,9 ms. A máquina é lenta e instável. O codespace de 16 GB foi
   parado. O gate D4 (mediana dentro de ±2% de 59.682 rps, 3×10 s, 8 threads,
   cliente C keep-alive) **continua aberto** e precisa de uma máquina x86-64
-  com <5 GiB de RAM como a da PR #13; o `--gate` se recusa a dar PASS em
-  outra máquina.
+  com <5 GiB de RAM como a da PR #13; o `--gate` roda em qualquer lugar,
+  mas só declara PASS/FAIL nesse ambiente — fora dele o veredito é NAO
+  AVALIADO, com o número medido impresso.
 ## A ordem dos dois arrays casados
 
 `TABELAS[]` e `TAM_TABELA[]` em `jinga_vm.c` são casados **por índice**. A
