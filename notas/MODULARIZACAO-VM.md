@@ -249,6 +249,11 @@ casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
   A suíte completa deu 10.421/10.435 em JIT=1 e JIT=0, com exatamente as mesmas
   14 falhas do baseline (`/dev/full` inacessível neste sandbox e testes de
   permissão/link simbólico). Não houve falha nova atribuível à mudança.
+  `make check-e2e E2E=jinker`: `e2e: ok`. O `make check-asan` não produziu
+  veredito: o próprio runtime ASan aborta antes de executar qualquer programa,
+  inclusive `examples/hello.pr`, em `sanitizer_allocator_primary64.h:131`
+  (espaço de endereços deste sandbox); a suíte foi interrompida, não contada
+  como PASS nem como falha do compilador.
 
 ## A ordem dos dois arrays casados
 
