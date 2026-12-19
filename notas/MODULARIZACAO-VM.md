@@ -176,7 +176,7 @@ casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
   `ps_jk_met_jresp_status` e `ps_jk_chamavel_*`; os helpers `ps_vm_*` que o
   driver usa. `TABELAS[]` e `TAM_TABELA[]` mantêm exatamente os mesmos índices.
 - `vm/jinga_vm.c`: 28.863 → 25.864 linhas; `vm/jinker.c`: 3.030 linhas.
-- Gate padrão no codespace `poolscript-fase4-benchmark-g4jj5rgpp7x5hq46`
+- Gate funcional no codespace `poolscript-fase4-benchmark-g4jj5rgpp7x5hq46`
   (Linux x86-64, 4 vCPUs/16 GB): **GATE PASS** — `make pool` sem warnings,
   10.435/10.435 com JIT=1 e JIT=0, `make check-asan` e depurador. Unidade local:
   249/249. O `--metadata` ficou byte a byte igual ao baseline; `audita_doc`,
@@ -187,15 +187,30 @@ casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
   fixture histórico `teste/jinker_tipos.txt` recuperado de `e558dab6` apenas
   para a execução. É defeito pré-existente fora da extração; não foi corrigido
   dentro do movimento (D2) e o portão específico NÃO está verde.
-- Benchmark: a rodada no codespace de 16 GB foi **INVALIDADA** — a medição
-  de referência da PR #13 rodou em sandbox x86-64 com **menos de 5 GB RAM**.
-  Os números (baseline 44.820 rps; Fase 4 45.098 rps; +0,62%) ficam só como
-  transparência da execução, NÃO como gate nem como validação de performance.
-  A comparação local (ARM64, 7,5 GiB) também não substitui o gate: serve só
-  para detectar regressão grosseira na mesma máquina. O codespace foi parado.
-  O gate D4 (mediana dentro de ±2% de 59.682 rps) **continua aberto** e
-  precisa ser refeito em máquina comparável à da PR #13, com o mesmo cliente
-  C, 8 threads e 3×10 s.
+- Benchmark: a rodada no codespace de 16 GB foi **INVALIDADA** por três
+  motivos: (1) a medição de referência da PR #13 rodou em sandbox x86-64 com
+  **menos de 5 GB RAM**; (2) o codespace tinha **4 vCPUs** para 8 threads de
+  cliente + 1 servidor, ou seja, sobrecarga de CPU; (3) o cliente C usado
+  alocava e liberava por resposta (`malloc`/`free`, `sscanf`, `strstr`) e
+  fazia espera ativa na largada, competindo com o servidor. Os números
+  (baseline 44.820 rps; Fase 4 45.098 rps; +0,62%) ficam só como registro da
+  execução inválida, NÃO como gate nem como validação de performance.
+- Cliente refeito (`/tmp/opencode/jk_bench.c`): sem alocação no caminho
+  quente (buffer e histograma alocados uma vez por thread; cabeçalho lido no
+  próprio buffer, sem `malloc`/`sscanf`/`strstr` por resposta; barreira em vez
+  de spin). A saída traz P50/P99/P99.9, CPU e RSS do cliente. O script
+  `/tmp/opencode/mede_jk.sh --gate` recusa rodar fora de x86-64 com
+  `<5 GiB` de RAM (o critério da referência); `--relativo` usa
+  `min(8, ncpu-1)` threads e fixa servidor/cliente em CPUs separadas.
+  Medido localmente: cliente ~1,5 MB de RSS e ~0,3 core; servidor ~5,9 MB.
+- A/B local (ARM64, 8 CPUs, 7 threads, relativo) **não vale como gate** e foi
+  descartado: o baseline variou 1480/742/610 rps (mediana 742) e a Fase 4
+  978/677/803 rps (mediana 803), com o P50 do mesmo processo subindo de
+  3,6 ms para 9,9 ms. A máquina é lenta e instável. O codespace de 16 GB foi
+  parado. O gate D4 (mediana dentro de ±2% de 59.682 rps, 3×10 s, 8 threads,
+  cliente C keep-alive) **continua aberto** e precisa de uma máquina x86-64
+  com <5 GiB de RAM como a da PR #13; o `--gate` se recusa a dar PASS em
+  outra máquina.
 ## A ordem dos dois arrays casados
 
 `TABELAS[]` e `TAM_TABELA[]` em `jinga_vm.c` são casados **por índice**. A
