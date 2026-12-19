@@ -17,6 +17,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <stdlib.h>
 #include <sqlite3.h>
 
@@ -564,51 +565,9 @@ enum { EPW_HTTP = 1, EPW_LHTTP, EPW_FIBWAIT,
        /* a I/O que o PROGRAMA PRINCIPAL mandou pro pool terminou (ver
         * `sched_roda`): ele esperava por ela dirigindo as tarefas */
        EPW_PRINCIPAL };
-#if defined(PS_VM_CORPO)
-static int g_jk_epfd = -1;
-#endif
+extern int ps_vm_jk_epfd;
 typedef struct { int tipo; struct Fiber *f; } EpFibW;   /* fibra esperando um fd (offload) */
 
-/* ENTERRO ADIADO do que o epoll aponta.
- *
- * `epoll_wait` devolve um LOTE de eventos. Tirar um fd do epoll (EPOLL_CTL_DEL)
- * não apaga os eventos desse lote que já estão na mão: se o objeto apontado por
- * `data.ptr` for liberado enquanto o laço ainda percorre o lote, o próximo
- * evento da MESMA volta lê memória liberada. Medido com ASan: uma conexão
- * fechada dentro do atendimento de um evento derrubava o servidor inteiro no
- * evento seguinte, com `heap-use-after-free` na leitura do `tipo`
- * (`jk_app_run`) — falha intermitente, porque só acontece quando duas coisas
- * caem no mesmo lote.
- *
- * Então quem morre é MARCADO (`tipo = EPW_MORTO`, e o laço pula) e só é
- * liberado no fim da volta, quando nenhum evento daquele lote pode mais
- * alcançá-lo. Vale pro `HttpConn`, que é `data.ptr` e era liberado na hora. */
-#if defined(PS_VM_CORPO)
-static void **g_ep_mortos = NULL;
-static int    g_n_ep_mortos = 0, g_cap_ep_mortos = 0;
-
-static void ep_morre(void *p)
-{
-    if (!p) return;
-    if (g_n_ep_mortos == g_cap_ep_mortos) {
-        int nc = g_cap_ep_mortos ? g_cap_ep_mortos * 2 : 16;
-        void **nv = realloc(g_ep_mortos, sizeof(void *) * (size_t)nc);
-        /* sem memória pra anotar: VAZA em vez de liberar. Um bloco perdido é
-         * caro; liberar aqui é o defeito que este mecanismo existe pra evitar. */
-        if (!nv) return;
-        g_ep_mortos = nv; g_cap_ep_mortos = nc;
-    }
-    g_ep_mortos[g_n_ep_mortos++] = p;
-}
-
-/* Fim da volta do laço: agora o lote de eventos acabou e ninguém mais aponta
- * pros mortos. */
-static void ep_enterra(void)
-{
-    for (int i = 0; i < g_n_ep_mortos; i++) free(g_ep_mortos[i]);
-    g_n_ep_mortos = 0;
-}
-#endif /* PS_VM_CORPO */
 
 /* PoolIp — rate limit por IP (janela 60 s) e ban em dias */
 typedef struct { char ip[64]; double *ts; int n, cap; } JkIpHit;
@@ -1182,6 +1141,107 @@ typedef struct {
     int      nh, cap_h;
 } GerTransp;
 
+/* ── Fase 4: futures e fibras compartilhados com vm/jinker.c ─────────
+ * O pool e o escalonador ficam no nucleo ate a Fase 6; os tipos atravessam
+ * porque o loop HTTP do driver percorre as fibras e espera seus futures. */
+/* Caixa de uma variável capturada. Quem declara e quem captura apontam pra
+ * MESMA célula, então uma escrita de dentro da funct aninhada é vista de fora
+ * (e vice-versa) — é o que separa closure de cópia. */
+typedef struct { Obj obj; Value v; } PSCelula;
+
+/* Uma funct que captura: o proto mais o vetor de células. Continua sendo
+ * "uma função" pra todo o resto da VM — os pontos de chamada aceitam os dois. */
+struct PSClosure_ {
+    Obj        obj;
+    int32_t    proto;
+    int32_t    nups;
+    PSCelula **ups;
+};
+
+/* `async funct` — resultado pendente. A fibra que o produz vive no pool de
+ * fibras (marcada por fib_marca_gc enquanto `usada`); aqui marcamos só o valor
+ * final. */
+typedef struct PSFuturo {
+    Obj    obj;
+    struct Fiber *fib;      /* fibra que roda a funct(NULL após concluir) */
+    int    done;
+    int    erro;           /* 1 = a funct levantou */
+    /* 1 = alguém já LEU esse erro (`await`, `gather`, `post`). Erro que ninguém
+     * leu é anunciado no stderr no fim do programa: erro é erro, e sumir com
+     * ele calado escondia falha de tarefa. */
+    int    erro_lido;
+    /* o mesmo tamanho do `erro` da VM: a mensagem da fibra vai inteira
+     * (motor-10) */
+    char   erro_msg[PS_CAMINHO_MAX + 512];
+    char   erro_tipo[64];
+    /* O traceback de DENTRO da tarefa. Sem ele o erro era atribuído à linha do
+     * `await` (ou da chamada), e não à do `raise` — a pessoa lia a linha
+     * errada. Guarda os quadros mais internos, que são os que importam. */
+    struct { int proto; int linha; int col; } tb[16];
+    int    ntb;
+    /* a geração da última espera de várias (`gather`, `await` de lista) que
+     * contou o erro deste future: a mesma tarefa repetida conta uma vez só */
+    uint64_t visto;
+    Value  valor;          /* resultado quando done */
+} PSFuturo;
+
+#define FIB_HARD    8192          /* teto de segurança de fibras concorrentes */
+typedef enum { FIB_LIVRE = 0, FIB_SUSPENSA, FIB_PRONTA } FibStatus;
+/* O que a fibra roda: o handler de uma requisição HTTP, ou uma `async funct`. */
+enum { FIB_HTTP = 0, FIB_ASYNC = 1 };
+
+typedef struct Fiber {
+    PS_CTX ctx;                   /* contexto do C desta fibra */
+    void      *cstack;            /* pilha do C (mmap + guarda, reusada no pool) */
+    /* Base da pilha DESTA fibra, pra medição de folga (`ps_pilha_apertada`).
+     * Fica aqui e não numa variável de thread porque o trampolim só roda na
+     * PRIMEIRA entrada: nas retomadas seguintes a execução volta pro meio da
+     * fibra, e sem guardar a base aqui ninguém a remarca — a medição passava a
+     * comparar um endereço da pilha da fibra com a base do processo e dava
+     * lixo, respondendo "pilha no fim" no primeiro nível. */
+    const char *pilha_base;
+    size_t      pilha_tam;
+    Value     *stack;  Value *locals;  Frame *frames;   /* arrays próprios */
+    /* estado da VM salvo enquanto a fibra NÃO está corrente */
+    int        sp, locals_top, frame_topo;
+    Value      jk_req;
+    FibStatus  status;
+    int        usada;             /* slot do pool ocupado */
+    int        kind;              /* FIB_HTTP (handler) | FIB_ASYNC (async funct) */
+    /* async: o alvo e os argumentos a rodar, e o future a resolver. Os
+     * argumentos vão crus (a fibra liga quando roda; a chamada já validou), em
+     * tups próprias: a fibra guardava só um proto e 32 posicionais, e por isso
+     * a closure perdia as células, o método perdia o receptor e a chamada por
+     * nome nem cabia. */
+    Alvo       a_alvo;
+    Value      a_pos;       /* tup dos posicionais */
+    Value      a_kwn;       /* tup dos nomes, ou Null sem nomeados */
+    Value      a_kwv;       /* tup dos valores nomeados, alinhada com a_kwn */
+    PSFuturo  *fut;
+    PSFuturo  *wait_fut;         /* != NULL: fibra cedeu esperando este future */
+    /* trabalho: servir uma requisição HTTP nesta conexão */
+    PSJinker  *j;
+    PhJkConn *conn;
+    char       ip[64];
+    PhJkReq    hr;                /* a requisição é DONA da fibra (vive além do yield) */
+    int        leu;              /* 1 = a requisição foi lida com sucesso */
+    int        rc;              /* retorno do jk_serve_uma (servir de novo?) */
+    int        keep_alive;
+    void      *dono;           /* HttpConn* que esta fibra serve (o escalonador usa) */
+    /* espera por timer (sleep) */
+    int        tem_timer;
+    struct timespec wake_at;
+    /* espera por fd (offload de I/O bloqueante numa thread — ex: DB) */
+    int        wait_fd;
+    EpFibW     fibw;
+    /* o transporte de gerador DESTA fibra, salvo enquanto ela não roda */
+    GerTransp  ger;
+    /* Quem a retomou: a fibra que criou a tarefa (a tarefa começa na
+     * chamada, também dentro de outra tarefa) ou NULL, o escalonador do
+     * principal. Toda cedência e o fim voltam pra ele (`fib_volta_ctx`). */
+    struct Fiber *volta;
+} Fiber;
+
 struct VM_ {
     Proto  *protos;
     int     nprotos;
@@ -1387,6 +1447,18 @@ struct VM_ {
      * `msg_do_pego`) */
     int     pego_fp, pego_sp;
 };
+/* Fase 4: os objetos jinker chamaveis; o metadata le `params` da linha. */
+typedef int (*FnMetodoChamavel)(VM *, Value, Value *, int, Value *);
+typedef struct JkChamavel JkChamavel;
+struct JkChamavel {
+    int tipo;                 /* OBJ_* */
+    const char *rotulo;       /* o nome do tipo, o do `type()` */
+    const char *nome;         /* o nome da chamada, nas frases */
+    const char *params;       /* "nome=padrão,...", o formato do MetodoNat */
+    const char *tipos;        /* o tipo de cada parâmetro, separados por vírgula */
+    FnMetodoChamavel fn;
+};
+
 /* ── Fase 2: o que o depurador (vm/vm_debug.c) usa do núcleo ──────────────
  *
  * O depurador é OUTRO TU. `static` não atravessa TU, então só os nomes que
@@ -1561,6 +1633,47 @@ int  ps_http_ws_drena(VM *vm, PSWsConn *w, int timeout_ms); /* -1 = erro já pos
 int  ps_http_resp_corpo(VM *vm, PSResponse *rp, PSString **out);
 int  ps_http_resp_text(VM *vm, Value alvo, Value *out);
 void ps_http_resp_filename(PSResponse *rp, char *saida, size_t cap);
+
+/* ── Fase 4: helpers do núcleo usados por vm/jinker.c ───────────────── */
+PSList   *ps_vm_nova_seq(VM *vm, int cap, ObjType tipo);
+void      ps_vm_dict_limpa(PSDict *d);
+void      ps_vm_gc_coleta(VM *vm);
+size_t    ps_vm_par_nome_tam(const char *seg, size_t tam);
+int       ps_vm_lista_push(VM *vm, PSList *l, Value v);
+long      ps_vm_dentro_da_raiz(const char *raiz, const char *cam);
+int       ps_vm_json_escreve_ou_erro(VM *vm, SBuf *b, const Value *v, int compacto);
+int       ps_vm_model_valida_detalhe(const PSModel *m, const Value *v,
+                                     char *campo, size_t ccap, char *motivo, size_t mcap);
+int       ps_vm_acha_em(const char *raiz, const char *nome, int quer_dir,
+                        char *saida, size_t cap, int prof);
+int       ps_vm_os_procura(VM *vm, Value *args, int n, Value *out,
+                           int quer_dir, const char *quem);
+
+/* ── Fase 4: o driver jinker e a ponte com as fibras do núcleo ───────────── */
+extern const MetodoNat METODOS_JINKER[7], METODOS_JCORS[4], METODOS_JREG[1];
+extern const MetodoNat METODOS_JRESP[5], METODOS_JPROXY[9], METODOS_JUPLOAD[3];
+extern const MembroMod MOD_JINKER[7];
+void ps_jk_fin_jinker(VM *vm, Obj *o);
+void ps_jk_fin_jcors(VM *vm, Obj *o);
+void ps_jk_fin_jreg(VM *vm, Obj *o);
+void ps_jk_fin_jresp(VM *vm, Obj *o);
+void ps_jk_fin_jreq(VM *vm, Obj *o);
+void ps_jk_fin_jproxy(VM *vm, Obj *o);
+void ps_jk_fin_jupload(VM *vm, Obj *o);
+int ps_jk_serve_uma(VM *vm, PSJinker *j, PhJkConn *c, PhJkReq *hr, const char *ip);
+PSJReq *ps_jk_req_corrente(VM *vm);
+int ps_jk_met_jresp_status(VM *vm, Value alvo, Value *args, int n, Value *out);
+const JkChamavel *ps_jk_chamavel_de(Value alvo);
+const JkChamavel *ps_jk_chamavel_do_tipo(const char *rotulo);
+int ps_jk_chama_obj(VM *vm, const JkChamavel *jc, Value alvo,
+                    const Value *posv, int npos, const Value *nomes,
+                    const Value *vals, int nkw, Value *out);
+extern Fiber **ps_vm_fibs;
+extern int ps_vm_nfibs;
+Fiber *ps_vm_fib_pega_jinker(VM *vm, PSJinker *j, PhJkConn *c, const char *ip);
+void ps_vm_fib_resume(VM *vm, Fiber *f);
+void ps_vm_fib_libera(Fiber *f);
+void ps_vm_fib_pool_reset_apos_fork(void);
 
 /* De vm_debug.c, chamadas pelo núcleo. */
 void ps_debug_porta(int porta);
