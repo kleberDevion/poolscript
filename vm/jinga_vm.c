@@ -23031,12 +23031,17 @@ static void libera_vm(VM *vm)
     estrela_cache_solta(); /* o que cada arquivo exporta, lembrado pro `import *` */
     free(vm->ger_abertos);   /* só o vetor: os geradores são do coletor */
     vm->ger_abertos = NULL; vm->n_ger_abertos = vm->cap_ger_abertos = 0;
-    if (vm->nomes_globais) {
-        for (int i = 0; i < vm->n_nomes_globais; i++) free(vm->nomes_globais[i]);
-        free(vm->nomes_globais);
-    }
+    free(vm->nomes_globais);
+    ps_arena_free(&vm->globais_arena);
     if (vm->protos) {
         for (int i = 0; i < vm->nprotos; i++) {
+            free(vm->protos[i].param_cod);
+            free(vm->protos[i].nativo_ip);
+            if (vm->protos[i].bloco) {
+                free(vm->protos[i].consts);
+                free(vm->protos[i].bloco);
+                continue;
+            }
             free(vm->protos[i].code);
             free(vm->protos[i].linhas);
             free(vm->protos[i].colunas);
@@ -23053,12 +23058,10 @@ static void libera_vm(VM *vm)
                     free(vm->protos[i].param_tipos[k]);
                 free(vm->protos[i].param_tipos);
             }
-            free(vm->protos[i].param_cod);
             for (int k = 0; k < vm->protos[i].nvars; k++)
                 free(vm->protos[i].vars[k].nome);
             free(vm->protos[i].vars);
             free(vm->protos[i].faixas_classe);
-            free(vm->protos[i].nativo_ip);
             /* A tabela de capturas de toda funct aninhada (closure): copiada
              * na carga do programa e de cada módulo, e nunca solta — o
              * LeakSanitizer acusava em todo programa com closure, e o
@@ -23193,11 +23196,21 @@ static const char *vm_arquivo(VM *vm, const char *s)
  * compilado fica sem eles (o `ps_compila_free` solta só o que sobrou). Os
  * tipos são os mesmos dos dois lados; o que a VM precisa que exista mesmo
  * vazio (`code` de um proto sem instrução) é criado aqui. */
-static int proto_assume(Proto *p, PSProto *o)
+static int proto_assume(Proto *p, PSProto *o, PSConst **consts, int32_t *nconsts)
 {
     /* vetor primeiro, contador depois: nunca há um instante em que o
      * contador diz "tem N" e o vetor ainda é NULL (o `libera_vm` percorre
      * pelo contador) */
+    *consts = o->consts;
+    *nconsts = o->nconsts;
+    int em_bloco = o->bloco != NULL;
+    p->bloco = o->bloco;               o->bloco = NULL;
+    if (em_bloco) {
+        /* o vetor PSConst está dentro do bloco que a VM assumiu: o
+         * compilador não pode soltá-lo depois (o bloco é da VM) */
+        o->consts = NULL;
+        o->nconsts = 0;
+    }
     p->code = o->code;                 o->code = NULL;
     if (!p->code) p->code = malloc(sizeof(int32_t));
     p->linhas = o->linhas;             o->linhas = NULL;
@@ -23373,30 +23386,32 @@ static int carrega_protos(VM *vm, PSPrograma *prog)
          * vezes na memória era o pico de um arquivo grande. O `ps_compila_free`
          * só solta o que ficou (os campos assumidos vão a NULL). As constantes
          * continuam convertidas (PSConst -> Value). */
-        int faltou = proto_assume(p, o);
-        p->nconsts = o->nconsts;
-        p->consts = malloc(sizeof(Value) * (size_t)(o->nconsts > 0 ? o->nconsts : 1));
+        PSConst *ks = NULL;
+        int32_t nks = 0;
+        int faltou = proto_assume(p, o, &ks, &nks);
+        p->nconsts = nks;
+        p->consts = malloc(sizeof(Value) * (size_t)(nks > 0 ? nks : 1));
         if (!p->nome) { p->nome = strdup("?"); if (!p->nome) return -1; }
         if (faltou || !p->code || !p->consts) return -1;
 
         /* zera antes: se criar string disparar GC, o pool precisa estar
          * num estado marcável */
-        for (int32_t k = 0; k < o->nconsts; k++) p->consts[k] = MK_NULL();
-        for (int32_t k = 0; k < o->nconsts; k++) {
-            PSConst *kc = &o->consts[k];
+        for (int32_t k = 0; k < nks; k++) p->consts[k] = MK_NULL();
+        for (int32_t k = 0; k < nks; k++) {
+            PSConst *kc = &ks[k];
             switch (kc->kind) {
                 case K_NULL: p->consts[k] = MK_NULL(); break;
                 case K_BOOL: p->consts[k] = MK_BOOL((int)kc->i); break;
                 case K_INT:  p->consts[k] = MK_INT(kc->i); break;
                 case K_FLO:  p->consts[k] = MK_FLOAT(kc->d); break;
                 case K_STR: {
-                    PSString *str = ps_vm_nova_string(vm, kc->s ? kc->s : "", kc->slen);
+                    PSString *str = ps_vm_nova_string(vm, kc->s ? kc->s : "", ps_const_slen(kc));
                     if (!str) return -1;
                     p->consts[k] = MK_OBJ(str);
                     break;
                 }
                 case K_BYTES: {            /* `b"..."`: bytes crus, com comprimento */
-                    PSString *bt = ps_vm_novo_bytes(vm, kc->s ? kc->s : "", kc->slen);
+                    PSString *bt = ps_vm_novo_bytes(vm, kc->s ? kc->s : "", ps_const_slen(kc));
                     if (!bt) return -1;
                     p->consts[k] = MK_OBJ(bt);
                     break;
@@ -23592,7 +23607,9 @@ static int anexa_programa(VM *vm, PSPrograma *prog,
         /* a VM assume os vetores do compilado (ver `proto_assume`); o código
          * é relocado no lugar — linhas e tabela do debugger são do fonte e
          * não sofrem relocação */
-        int faltou = proto_assume(d, o);
+        PSConst *ks = NULL;
+        int32_t nks = 0;
+        int faltou = proto_assume(d, o, &ks, &nks);
         /* o contador acompanha o que já foi assumido: uma falha no meio do
          * laço (constante sem memória) deixa esses vetores com a VM, e o
          * `libera_vm` os solta — antes vazavam, nem o programa compilado os
@@ -23608,24 +23625,24 @@ static int anexa_programa(VM *vm, PSPrograma *prog,
         for (int32_t k = 0; k < d->nfaixas_classe; k++)
             d->faixas_classe[k].classe += *base_classe;
 
-        d->consts = calloc((size_t)(o->nconsts > 0 ? o->nconsts : 1), sizeof(Value));
+        d->consts = calloc((size_t)(nks > 0 ? nks : 1), sizeof(Value));
         if (!d->consts) return -1;
-        d->nconsts = o->nconsts;   /* contador só depois do vetor */
-        for (int32_t k = 0; k < o->nconsts; k++) {
-            PSConst *cc = &o->consts[k];
+        d->nconsts = nks;   /* contador só depois do vetor */
+        for (int32_t k = 0; k < nks; k++) {
+            PSConst *cc = &ks[k];
             switch (cc->kind) {
                 case K_NULL: d->consts[k] = MK_NULL(); break;
                 case K_BOOL: d->consts[k] = MK_BOOL(cc->i != 0); break;
                 case K_INT:  d->consts[k] = MK_INT(cc->i); break;
                 case K_FLO:  d->consts[k] = MK_FLOAT(cc->d); break;
                 case K_STR: {
-                    PSString *st = ps_vm_nova_string(vm, cc->s ? cc->s : "", cc->slen);
+                    PSString *st = ps_vm_nova_string(vm, cc->s ? cc->s : "", ps_const_slen(cc));
                     if (!st) return -1;
                     d->consts[k] = MK_OBJ(st);
                     break;
                 }
                 case K_BYTES: {
-                    PSString *bt = ps_vm_novo_bytes(vm, cc->s ? cc->s : "", cc->slen);
+                    PSString *bt = ps_vm_novo_bytes(vm, cc->s ? cc->s : "", ps_const_slen(cc));
                     if (!bt) return -1;
                     d->consts[k] = MK_OBJ(bt);
                     break;
@@ -24300,6 +24317,7 @@ static void ast_cache_solta(void)
         AstLembrada *a = g_ast_cache[i];
         for (int32_t k = 0; k < a->info.nexportados; k++) free(a->info.exportados[k]);
         free(a->info.exportados);
+        free(a->info.func_sigs);
         if (a->parse) ps_parse_free(a->parse);
         free(a->caminho);
         free(a);
@@ -24421,6 +24439,11 @@ static int estrela_modulo_de_em(EstrelaCtx *ctx, const char *mod, const PSModulo
     a->info.exportados = prog->exportados;
     a->info.nexportados = prog->nexportados;
     a->info.incompleto = cortou_aqui || prog->estrela_incompleta;
+    /* as assinaturas compactas vivem na arena de `a->parse`; só o vetor
+     * passa do programa para o cache (o resto `ps_compila_free` libera) */
+    a->info.func_sigs = prog->func_sigs;
+    a->info.nfunc_sigs = prog->nfunc_sigs;
+    prog->func_sigs = NULL; prog->nfunc_sigs = 0;
     prog->exportados = NULL; prog->nexportados = 0;
     ps_compila_free(prog);
     if (cortou_aqui && ctx->cortou) *ctx->cortou = 1;
@@ -25746,12 +25769,17 @@ int ps_roda_fonte(const char *fonte, size_t len, const char *caminho, PSErroExec
     }
     /* Nomes das globais sobrevivem ao prog: o jinker usa pra achar o slot do
      * `request` e pré-ligar o proxy na construção do app — o análogo do
-     * interpretador injetar esse nome no escopo do handler. */
+     * interpretador injetar esse nome no escopo do handler. O vetor aponta
+     * para os textos que já vêm na arena do compilador; a arena passa inteira
+     * para a VM (sem strdup por nome: 1 milhão de globais era 24 MB), e
+     * `ps_compila_free(prog)` solta só o vetor. */
     vm.nomes_globais = calloc((size_t)vm.nglobals, sizeof(char *));
     if (vm.nomes_globais) {
         vm.n_nomes_globais = prog->nglobais;
         for (int32_t i = 0; i < prog->nglobais; i++)
-            vm.nomes_globais[i] = strdup(prog->globais[i]);
+            vm.nomes_globais[i] = prog->globais[i];
+        vm.globais_arena = prog->globais_arena;
+        ps_arena_init(&prog->globais_arena);
     }
 
     ps_compila_free(prog);
