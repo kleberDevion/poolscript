@@ -216,44 +216,105 @@ casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
   AVALIADO, com o número medido impresso.
 ## Memória do compilador incremental (correção separada da Fase 4)
 
-- A causa do pico não foi o cliente do benchmark nem a máquina: `poda()` copiava
-  para a arena `keep` o statement de topo inteiro (inclusive RHS e blocos) só
-  porque `tp_pre_stmt` lia esses nós depois da coleta. Assim, um arquivo com 1
-  milhão de `x = x + 1` mantinha a AST executável inteira até o fim da
-  compilação.
-- A correção em `vm/ps_compiler.c` criou `poda_topo()`: no `keep` ficam apenas
-  funct/Entity/model/enum, imports, decoradores e declarações `private` (mais
-  as declarações aninhadas necessárias aos gêmeos e a `tipos_arq`). A passada
-  de tipos relê o fonte em uma terceira leitura incremental e passageira;
-  nomes e declarações que sobrevivem à arena do parser são estabilizados.
-  `ps_compila_com`, que já tem a AST inteira, continua no caminho antigo.
-- Medição com `/tmp/opencode/mede_rss` (pico de RSS, `wait4`), no ARM64 local;
-  o antes é o compilador sem esta correção:
+- A causa do primeiro pico não foi o cliente do benchmark nem a máquina:
+  `poda()` copiava para a arena `keep` o statement de topo inteiro (inclusive
+  RHS e blocos) só porque `tp_pre_stmt` lia esses nós depois da coleta. O
+  commit `0728bdf0` criou `poda_topo()`: statements executáveis comuns não
+  ficam retidos; a passada de tipos relê o fonte em uma terceira leitura
+  incremental e passageira (`ps_compila_com` continua no caminho da AST
+  inteira).
+- Medição local ARM64 com `/tmp/opencode/mede_rss` (pico de RSS, `wait4`), no
+  `0728bdf0`: 100 mil linhas `x = x + 1` 89.908 → 14.596 KB; 1.000.001 linhas
+  `x = x + 1` 861.572 → 110.948 KB (`--check`: 111.020 KB); 1 milhão de
+  variáveis de nomes distintos 653.284 KB ao rodar e 653.112 KB no `--check`.
+  O stress artificial de 1 milhão de functs de uma linha continuava em
+  1.280.796 KB ao rodar / 1.247.060 KB no `--check` — pendência registrada.
+- Em 2026-12-20 a pendência foi fechada na branch
+  `obra/vm-memoria-assinaturas` sem tocar sintaxe nem semântica da linguagem:
+  o bytecode/erros saem iguais ao baseline (conferido por diff de `--check` e
+  `--bytecode` em 114 arquivos `.pr`, 228 comparações, `EQ PASS 228`).
+- O que mudou no compilador (cada item com a alocação que sai):
+  - **assinatura compacta de funct de topo** (`PSFuncSig` 40 B + `PSParamSig`
+    16 B + 2 flags por parâmetro + textos, num único pedido à arena `keep`):
+    no lugar do `PSNode` de 160 B, do nome em outro pedido, do vetor de
+    parâmetros, do gêmeo da poda (`gemeos`, 16 B por capacidade) e do ponteiro
+    em `programa->lista` (8 B); vale para pública, private e decorada, com
+    `is_private`/`decorado` na própria assinatura. `poda_assina_funct` e
+    `poda_topo` fazem a compactação; `poda_tem_yield` reproduz a travessia de
+    `colhe_fatos` e `tp_ret_sig` reproduz `tp_ret_decl`; tipos canônicos
+    apontam para o literal da tabela (não copiam); tipos aninhados no corpo
+    continuam colhidos por `colhe_tipos_aninhados`. As duas passadas, o
+    cache de módulos (`PSModuloAst.func_sigs`) e o checador tipam pela
+    assinatura (`func_sig_de`, `modulo_sig`, `tp_ret_sig`, `tp_confere_args_core`,
+    `tp_confere_args_sig`, `tp_grava_import`, `tp_confere_membro`,
+    `tp_confere_chamada`, `modulo_privado` com linha/coluna da assinatura).
+  - **`PSConst` 40 → 16 B**: `kind` + união `{int64, double, char*}`; o texto
+    de string/bigint/bytes leva o tamanho num prefixo de 4 bytes
+    (`ps_const_str_novo/slen/free`), sem diminuir a precisão nem mudar o
+    bytecode. São 2–3 constantes pequenas por funct no stress.
+  - **`SimInfo` 88 → 48 B**: ponteiros agrupados primeiro; `decl_rotulo`
+    virou código `unsigned char`; os pares de import nativo e `.pr` dividem
+    uma união marcada por `mod_tipo`; a entrada de `topo` deixou de ter um
+    ponteiro `nome` separado. Eram dois vetores de ~1 milhão de entradas
+    (`topo` e `mod_sim`).
+  - **`PSProto` 168 → 152 B e `Proto` da VM 216 → 184 B**: campos agrupados
+    por tamanho, flags `int` → `uint8`, `nparams`/`ndefaults` → `uint16`;
+    o `Proto` da VM é alocado inteiro (1 milhão de entradas) na execução.
+  - **um bloco por proto** (`proto_coalesce`/`proto_encolhe`): protos até
+    64 KiB (todas as functs; o `<module>` gigante fica no caminho antigo)
+    juntam num só `malloc` código, linhas, colunas, constantes com prefixo,
+    nome, nomes/tipos de parâmetros (tipos canônicos apontam para a tabela),
+    tabela do debugger e upvalues — antes eram 5–9 `malloc` por funct
+    (cabeçalho/arredondamento do alocador). `PSProto.bloco` e `Proto.bloco`
+    registram o dono; `ps_compila_free`/`libera_vm` soltam o bloco uma vez
+    (o vetor `Value` de constantes da VM continua separado).
+  - **textos e índices sem cópia repetida**: `ligados_mod_raso` (lista +
+    cópia de cada nome + hash) virou uma flag por posição de `ligados_mod`;
+    `topo` reusa os nomes de `ligados_mod` com um vetor paralelo de índice
+    (remove `ix_topo` e o `strdup` de todo nome); textos de `ligados_mod` e
+    `globais` moram em `PSArena` própria; a VM assume a arena de `globais`
+    e `nomes_globais` aponta para ela (sem `strdup` por global);
+    `calcula_exportados` transfere a posse de `mod_criados`/`globais_gravados`
+    em vez de copiar; `tp_topo_poe` reusa o nome dono; `ps_pilha_max_do_codigo`
+    usa fila dinâmica começando em `n+1` inteiros em vez de `9*n+1`.
+    `ast_cache_solta`/`estrela_modulo_de_em` movem e soltam o vetor
+    `func_sigs` do cache de módulos.
+- **Matriz de pico de RSS** (`/tmp/opencode/mede_rss`, `wait4`, KiB; codespace
+  x86-64 `poolscript-fase4-benchmark-g4jj5rgpp7x5hq46`, 4 vCPUs/16 GB). "Antes"
+  é `d485a271` (`/tmp/pool_base4/bin/pool`); "depois" é a branch final
+  (`/workspaces/poolscript/bin/pool`), mesma máquina e mesmo medidor:
 
-  | fonte | antes (rodar) | depois (rodar) | depois (`--check`) |
-  |---|---:|---:|---:|
-  | 100 mil linhas `x = x + 1` | 89.908 KB | 14.596 KB | 14.560 KB |
-  | 1.000.001 linhas `x = x + 1` | 861.572 KB | 110.948 KB | 111.020 KB |
+  | fonte | linhas | antes `--check` | depois `--check` | antes rodar | depois rodar |
+  |---|---:|---:|---:|---:|---:|
+  | 100 mil functs `funct f_i(){ return i }` | 100.000 | 135.300 | 76.840 | 141.932 | 76.752 |
+  | 1 milhão de functs `funct f_i(){ return i }` | 1.000.000 | 1.260.068 | 696.552 | 1.282.768 | 700.812 |
+  | 1 milhão de functs `private funct f_i(){ return i }` | 1.000.000 | 1.307.396 | 763.164 | 1.307.612 | 767.908 |
+  | 1 milhão de functs com `int a, str b = "x"` | 1.000.000 | 2.243.036 | 943.476 | 2.249.640 | 963.840 |
+  | 1 milhão de variáveis `v_i = i` | 1.000.000 | 654.280 | 391.784 | 654.164 | 391.784 |
+  | 1 milhão de strings `v_i = "s_i"` | 1.000.000 | 688.276 | 425.600 | 688.252 | 426.052 |
+  | 1.000.001 linhas `x = x + 1` | 1.000.001 | 112.220 | 112.348 | 502.608 | 502.724 |
 
-  Em um segundo stress, com **1 milhão de nomes de variáveis diferentes**, o
-  pico ficou em 653.284 KB ao rodar e 653.112 KB no `--check`. Os dois casos
-  ficaram abaixo de 1 GB; não se deve confundir isso com uma prova para toda
-  forma possível de programa.
-- O stress artificial de **1 milhão de functs de uma linha** mediu 1.280.796 KB
-  ao rodar e 1.247.060 KB no `--check`. Esse gargalo é outro (protos, tabelas
-  de nomes e metadados por função), não a retenção dos statements executáveis;
-  portanto o teto universal de 1 GB para qualquer arquivo de 1 milhão de linhas
-  **não está fechado** por esta correção.
-- Verificação funcional local: unidade 249/249; `import`, `private`, `classe` e
-  `tipo` 56/51/56/133; depurador OK; metadata e portões de documentação verdes.
-  A suíte completa deu 10.421/10.435 em JIT=1 e JIT=0, com exatamente as mesmas
-  14 falhas do baseline (`/dev/full` inacessível neste sandbox e testes de
-  permissão/link simbólico). Não houve falha nova atribuível à mudança.
-  `make check-e2e E2E=jinker`: `e2e: ok`. O `make check-asan` não produziu
-  veredito: o próprio runtime ASan aborta antes de executar qualquer programa,
-  inclusive `examples/hello.pr`, em `sanitizer_allocator_primary64.h:131`
-  (espaço de endereços deste sandbox); a suíte foi interrompida, não contada
-  como PASS nem como falha do compilador.
+  Todos os seis casos com 1.000.000 de linhas ficaram abaixo de 1.000.000 KiB
+  (o maior, 963.840 KiB, é o de functs com parâmetros ao rodar — queda de
+  57,2% contra o baseline; 1 milhão de functs simples caiu 45,4%). A matriz é
+  de formas lineares reais; não é teorema para fonte com payloads gigantes
+  (ex.: strings de tamanho arbitrário).
+- **Verificação funcional** (codespace x86-64): `scripts/verifica_extracao.sh`
+  completo = **GATE PASS** — `make pool` sem warnings, 10.435/10.435 em
+  JIT=1 e JIT=0 com contagens iguais, `make check-asan` (ASan/UBSan/LSan) e
+  depurador (`pool --debug`). `make check` também rodou os dois modos
+  10.435/10.435, unidade 249/249, metadata/aridades (548 medidos)/
+  asserções/duplicados, `audita_doc` (271/271 páginas), cobertura (517/517),
+  barra; parou depois em `confere_saida_doc.pr` na página `readline.md`
+  (exemplo `.decode()` em `str`): falha **idêntica no baseline** `d485a271`
+  (mesma mensagem e mesma catraca), defeito pré-existente de doc, não
+  corrigido aqui. `scripts/audita_doc.pr`, `confere_cobertura_doc.pr` e
+  `conserta_barra_doc.pr --portao` rodados separados: verdes. Diff de
+  compilador baseline × final: `EQ PASS 228 comparações` (`--check` e
+  `--bytecode` em 114 `.pr` de `teste/jingaFILES`, `examples` e `scripts`).
+- O gate D4 de performance (mediana 59.682 rps ±2%, 3×10 s, 8 threads,
+  cliente C keep-alive) **continua aberto**: precisa de x86-64 com <5 GiB de
+  RAM e ≥9 CPUs; o codespace tem 4 vCPUs/16 GB e não vale como gate.
 
 ## A ordem dos dois arrays casados
 

@@ -878,29 +878,14 @@ static int model_campo_aceita(int32_t tipo, const Value *v);
 #define COMO_DICT(v)   ((PSDict*)(v).as.obj)
 
 typedef struct {
+    /* Agrupado por tamanho (8, 4, 2, 1): os campos estavam misturados e o
+     * struct tinha 216 bytes com 32 de buraco; são 184. Num arquivo com 1
+     * milhão de functs a VM aloca este vetor inteiro pra executar. */
     int32_t  *code;
     int32_t  *linhas;      /* linha do fonte de cada INSTRUÇÃO (ncode/2 entradas;
                             * a da palavra `ip` é `linhas[ip / 2]`), ou NULL */
     int32_t  *colunas;     /* coluna do fonte de cada instrução (idem), ou NULL */
-    int       ncode;
-    /* Profundidade máxima da pilha de valores que o código alcança, medida do
-     * início do frame (`ps_pilha_max_do_codigo`, na compilação). É a cota
-     * EXATA de toda entrada de frame: `sp + pilha_max + 8 < stack_teto`. A
-     * cota antiga (`ncode/2`, "cada instrução empilha no máximo um valor")
-     * valia só pra chamada de funct, recusava funct grande sem motivo e não
-     * existia no frame de base — um literal de 65537 itens no programa
-     * principal escrevia fora do vetor da pilha. */
-    int       pilha_max;
-    int       pilha_max_ip;  /* a instrução que chega a `pilha_max`: onde o erro de cota aponta */
     Value    *consts;
-    int       nconsts;
-    int       nlocals;
-    int       nparams;     /* só os parâmetros FIXOS (sem `*args`/`**kwarg`) */
-    int       ndefaults;   /* quantos parâmetros finais têm valor padrão */
-    /* `funct f(a, *args, **kwarg)`: slot da tup dos posicionais excedentes e
-     * slot do dict dos nomeados sem parâmetro; -1 = a funct não tem. */
-    int       slot_vararg;
-    int       slot_kwarg;
     char    **param_nomes; /* nome de cada parâmetro fixo — só pra argumento nomeado */
     /* Tipo declarado de cada parâmetro (`funct f(str nome)`). NULL no vetor =
      * nenhum parâmetro tem tipo; NULL numa posição = aquele não tem. A VM só
@@ -914,32 +899,58 @@ typedef struct {
     char     *nome;        /* nome da funct— usado na mensagem de erro */
     const char *arquivo;   /* arquivo-fonte deste proto — pro traceback (ou NULL);
                             * é da tabela `VM.arquivos`, compartilhado */
-    int       eh_gerador;  /* chamar cria gerador em vez de empilhar frame */
-    int       eh_async;    /* `async funct` — chamar cria fibra+future */
-    int       eh_static;   /* `static funct` — chamável na Entity sem instância */
-    int       eh_nonnull;  /* `nonnull funct` (o buraco de alinhamento antes de `upvals`) */
     /* Variáveis de fora capturadas (closure). NULL na quase totalidade dos
      * protos: só funct DECLARADA DENTRO de outra tem. */
     PSUpval  *upvals;
-    int       nupvals;
     char    **upval_nomes;  /* nome de cada upvalue — só pra mensagem de erro */
     /* Variáveis locais com a faixa de bytecode em que valem. Só o debugger lê:
      * é o que permite dizer QUAL nome mora no slot com o frame parado num `ip`,
      * já que os slots são reaproveitados entre blocos. */
     PSVarDbg *vars;
-    int       nvars;
     /* Código de máquina deste proto (ver ps_jit_x64.h): a entrada, o offset
      * nativo de cada instrução (retomar em qualquer `ip`) e o estado da
      * compilação preguiçosa — 0 nunca tentou, 1 compilado, 2 não compila. */
     void     *nativo;
     int32_t  *nativo_ip;
-    int       jit_estado;
     /* A classe (descritor) em cujo corpo o código foi escrito, -1 fora de
      * classe; e os trechos deste proto que são corpo de classe rodando aqui
      * (ver PSProto.classe e .faixas_classe). É o "de dentro" do private. */
-    int32_t        classe;
     PSFaixaClasse *faixas_classe;
+    /* Bloco único de `proto_coalesce` (compilador); NULL = vetores soltos.
+     * Quando não NULL, os ponteiros dos vetores acima apontam para dentro
+     * dele e só o bloco é liberado. */
+    void          *bloco;
+
+    int       ncode;
+    /* Profundidade máxima da pilha de valores que o código alcança, medida do
+     * início do frame (`ps_pilha_max_do_codigo`, na compilação). É a cota
+     * EXATA de toda entrada de frame: `sp + pilha_max + 8 < stack_teto`. A
+     * cota antiga (`ncode/2`, "cada instrução empilha no máximo um valor")
+     * valia só pra chamada de funct, recusava funct grande sem motivo e não
+     * existia no frame de base — um literal de 65537 itens no programa
+     * principal escrevia fora do vetor da pilha. */
+    int       pilha_max;
+    int       pilha_max_ip;  /* a instrução que chega a `pilha_max`: onde o erro de cota aponta */
+    int       nconsts;
+    int       nlocals;
+    /* `funct f(a, *args, **kwarg)`: slot da tup dos posicionais excedentes e
+     * slot do dict dos nomeados sem parâmetro; -1 = a funct não tem. */
+    int       slot_vararg;
+    int       slot_kwarg;
+    int       nupvals;
+    int       nvars;
+    /* Código de máquina deste proto: estado da compilação preguiçosa — 0
+     * nunca tentou, 1 compilado, 2 não compila. */
+    int       jit_estado;
+    int32_t        classe;
     int32_t        nfaixas_classe;
+
+    uint16_t  nparams;     /* só os parâmetros FIXOS (sem `*args`/`**kwarg`) */
+    uint16_t  ndefaults;   /* quantos parâmetros finais têm valor padrão */
+    uint8_t   eh_gerador;  /* chamar cria gerador em vez de empilhar frame */
+    uint8_t   eh_async;    /* `async funct` — chamar cria fibra+future */
+    uint8_t   eh_static;   /* `static funct` — chamável na Entity sem instância */
+    uint8_t   eh_nonnull;  /* `nonnull funct` (o buraco de alinhamento antes de `upvals`) */
 } Proto;
 
 typedef struct {
@@ -1384,6 +1395,8 @@ struct VM_ {
     char   **nomes_globais;
     int      n_nomes_globais;   /* só as do script principal — nglobals cresce
                                  * com import de .pr, esta tabela não */
+    PSArena  globais_arena;     /* dono dos textos de `nomes_globais`: vem do
+                                 * compilador junto com a tabela */
 
     Debug   dbg;             /* só com `pool --debug`; zerado no resto */
 
