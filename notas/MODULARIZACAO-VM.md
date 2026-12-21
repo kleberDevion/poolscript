@@ -32,10 +32,10 @@ roda o `make check-asan` e, quando existe, o programa do depurador.
 | 3c | O driver do MongoDB: `MongoConnection`/`MongoCollection`, find/insert/update/remove/count, offload em fibra, `ps_mongo_connect` e finalizers | `vm/drv_mongo.c` | (ver git log) |
 | 3d | O driver SQL do `psodbc`: `DbConnection`/`DbCursor`, `connect`/`query`, transações, offload em fibra, `MOD_PSODBC` e finalizers | `vm/drv_db.c` | `a35eba4` |
 | 3e | O driver do módulo `request`: HTTP/HTTPS (libhttp.c), o Response e seus métodos, `request_comum`/multipart, WebSocket cliente (`ws_connect`), `METODOS_RESP`/`METODOS_WSCONN`/`MOD_REQUEST` e finalizers | `vm/drv_http.c` | (este commit) |
-| 4 | O servidor `jinker`: objetos, CORS, rotas, responses, proxy/uploads, estáticos, loop HTTP/epoll, `MOD_JINKER`, objetos chamáveis, tabelas e finalizers | `vm/jinker.c` | (este commit) |
+| 4 | O servidor `jinker`: objetos, CORS, rotas, responses, proxy/uploads, estáticos, loop HTTP/epoll, `MOD_JINKER`, objetos chamáveis, tabelas e finalizers | `vm/jinker.c` | (ver git log) |
+| 5 | Tabela/hierarquia de exceções, casamento de `catch`, mensagens de erro de sistema e guarda de quadros do traceback | `vm/vm_excecoes.c` | (este commit) |
 
-Próximas, na ordem do plano (D3): 5 exceções,
-6 async, 7 JIT-bridge, 8 núcleo final.
+Próximas, na ordem do plano (D3): 6 async, 7 JIT-bridge, 8 núcleo final.
 
 ## O que a Fase 3a leva e o que deixa
 
@@ -210,6 +210,42 @@ casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
     mesmo processo subindo de 3,6 ms para 9,9 ms. É o número físico dessa
     máquina, com alta variância; o gate D4 é o A/B na mesma máquina, não a
     comparação de rps absoluto entre máquinas diferentes.
+## O que a Fase 5 leva e o que deixa
+- Vai para `vm/vm_excecoes.c`: a hierarquia/família de exceções (`ExcLinha`,
+  `EXCECOES[33]`, `N_EXCECOES` no header), `tipo_eh_excecao`,
+  `excecao_indice`, `excecao_pai`, `excecao_eh`, `ps_excecao_eh`,
+  `tipo_do_errno`, `ps_vm_frase_caminho_texto`, `ps_vm_sem_byte_nulo`,
+  `ps_vm_erro_sistema`, `ps_vm_erro_salvar`; o guarda de quadros do traceback
+  (`tb_dentro_marca`, `tb_dentro_poe`, `tb_guarda_pego`, `tb_marca_relancado`,
+  `relanca_marca`, `tb_dentro_consume`); `exc_sem_msg` e `engole_avisa`.
+- Continua em `jinga_vm.c` (D1): o dispatch (`SETUP_TRY`/`POP_TRY`/`RAISE`/
+  `RERAISE`/`ENGOLE`), `erro_runtime`, `tipo_nome` (genérico, lê `EXCECOES[]`),
+  `msg_do_pego`, `BERRO`, `#define CAMINHO_SEM_NUL` e o suporte de
+  geradores/finally (`ger_*`, `ger_aberto_*`, `fecha_donos_*`,
+  `fecha_geradores_no_fim`) até a Fase 6. `ps_gancho_quadro` fica definido no
+  núcleo e é declarado em `vm/ps_vm.h` para o TU novo.
+- Fronteira: `typedef ExcLinha`, `extern const ExcLinha EXCECOES[33]`,
+  `N_EXCECOES` e os protótipos `ps_vm_tipo_eh_excecao`, `ps_vm_excecao_indice`,
+  `ps_vm_excecao_eh`, `ps_vm_exc_sem_msg`, `ps_vm_tb_dentro_marca`,
+  `ps_vm_tb_dentro_poe`, `ps_vm_tb_guarda_pego`, `ps_vm_relanca_marca`,
+  `ps_vm_tb_dentro_consome`, `ps_vm_engole_avisa` no `jinga_vm_interno.h`;
+  `ps_excecao_eh` mantém o nome público de `ps_retornos.h`. `tipo_nome` ganhou
+  `__attribute__((noinline))` para o GCC não emitir falso `-Warray-bounds` ao
+  inlinar o teste de exceção agora externo.
+- `vm/jinga_vm.c`: 25.892 → 25.527 linhas (medido com `wc -l`; a extração
+  tirou 378 e os aliases da fronteira somaram 13);
+  `vm/vm_excecoes.c`: 390 linhas. O baseline do `make check` na branch tinha 3
+  exemplos de doc quebrados (pré-existentes, commit `9c148fe` separado):
+  `QRPoolFile/save`, `PoolFile/decode` e `PoolFile/writelines`.
+- Portão específico: bloco de exceções do diferencial (1813/1813 em JIT=1 e
+  JIT=0), casos nomeados de exceção em linguagem (13/13 nos dois modos), os 6
+  casos mínimos de `notas/DIAGNOSTICO-EXCECOES-2026-12-08.md` iguais em JIT=1
+  e JIT=0 (inclusive `raise IndexError` com mensagem não vazia, `IOError`
+  dentro de função com traceback completo sem truncar, `TypeError` de exceção
+  como valor, `catch` tipado/família) e traceback completo atravessando
+  `finally`/`using`. Gate padrão (`scripts/verifica_extracao.sh`) e `make check`
+  verdes; `jinker_roda.pr` 218/218.
+
 ## Memória do compilador incremental (correção separada da Fase 4)
 
 - A causa do primeiro pico não foi o cliente do benchmark nem a máquina:
