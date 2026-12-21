@@ -32,8 +32,9 @@ roda o `make check-asan` e, quando existe, o programa do depurador.
 | 3c | O driver do MongoDB: `MongoConnection`/`MongoCollection`, find/insert/update/remove/count, offload em fibra, `ps_mongo_connect` e finalizers | `vm/drv_mongo.c` | (ver git log) |
 | 3d | O driver SQL do `psodbc`: `DbConnection`/`DbCursor`, `connect`/`query`, transações, offload em fibra, `MOD_PSODBC` e finalizers | `vm/drv_db.c` | `a35eba4` |
 | 3e | O driver do módulo `request`: HTTP/HTTPS (libhttp.c), o Response e seus métodos, `request_comum`/multipart, WebSocket cliente (`ws_connect`), `METODOS_RESP`/`METODOS_WSCONN`/`MOD_REQUEST` e finalizers | `vm/drv_http.c` | (este commit) |
+| 4 | O servidor `jinker`: objetos, CORS, rotas, responses, proxy/uploads, estáticos, loop HTTP/epoll, `MOD_JINKER`, objetos chamáveis, tabelas e finalizers | `vm/jinker.c` | (este commit) |
 
-Próximas, na ordem do plano (D3): 4 jinker, 5 exceções,
+Próximas, na ordem do plano (D3): 5 exceções,
 6 async, 7 JIT-bridge, 8 núcleo final.
 
 ## O que a Fase 3a leva e o que deixa
@@ -157,6 +158,164 @@ casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
   (`http://127.0.0.1:1/x` → `NetworkError`; `request.get(7)` → `TypeError`) e
   o `--metadata` com `request` iguais ao de antes; a suíte passou nos dois modos
   (10.435/10.435, JIT=1 e JIT=0) e o gate padrão (ASan + depurador) deu PASS.
+
+## O que a Fase 4 leva e o que deixa
+- Vai para `jinker.c`: os objetos do módulo, CORS e singletons, rotas e
+  registradores, `JinkerResponse`, proxy da requisição, uploads, construtor,
+  arquivos estáticos, `jk_serve_uma`, o loop HTTP/epoll, `MOD_JINKER`, os objetos
+  chamáveis (`app`/`cors`), as tabelas `METODOS_JINKER`/`JCORS`/`JREG`/`JRESP`/
+  `JPROXY`/`JUPLOAD` e os sete finalizers `ps_jk_fin_*`.
+- Continua em `jinga_vm.c`: `ps_vm_jk_str_val` (já era fronteira de
+  `drv_http.c`), o pool de fibras, futures, thread pool e o escalonador async
+  (Fase 6), os tracers do GC, `TABELAS[]`/`TAM_TABELA[]`, `GC_INFO[]`,
+  `MODULOS[]`, o despacho de campos e o metadata.
+- Fronteira nova: `PSFuturo`, `Fiber` e `JkChamavel` compartilhados no header;
+  `ps_vm_fibs`/`ps_vm_nfibs`/`ps_vm_jk_epfd` com definição única no núcleo;
+  `ps_vm_fib_pega_jinker`, `ps_vm_fib_resume`, `ps_vm_fib_libera` e o reset fino
+  `ps_vm_fib_pool_reset_apos_fork`; `ps_jk_serve_uma`, `ps_jk_req_corrente`,
+  `ps_jk_met_jresp_status` e `ps_jk_chamavel_*`; os helpers `ps_vm_*` que o
+  driver usa. `TABELAS[]` e `TAM_TABELA[]` mantêm exatamente os mesmos índices.
+- `vm/jinga_vm.c`: 28.863 → 25.864 linhas; `vm/jinker.c`: 3.030 linhas.
+- Gate funcional no codespace `poolscript-fase4-benchmark-g4jj5rgpp7x5hq46`
+  (Linux x86-64, 4 vCPUs/16 GB): **GATE PASS** — `make pool` sem warnings,
+  10.435/10.435 com JIT=1 e JIT=0, `make check-asan` e depurador. Unidade local:
+  249/249. O `--metadata` ficou byte a byte igual ao baseline; `audita_doc`,
+  cobertura e barra passaram; `make check-e2e E2E=jinker` deu `e2e: ok`.
+- Portão específico `jinker_roda.pr`: 215 checagens passaram e três falhas de
+  estáticos (`/static/` fixo, index de pasta e redirect 301). O baseline
+  `6f6cd0cc` reproduziu EXATAMENTE as mesmas 215/3, local e no codespace, com o
+  fixture histórico `teste/jinker_tipos.txt` recuperado de `e558dab6` apenas
+  para a execução. É defeito pré-existente fora da extração; não foi corrigido
+  dentro do movimento (D2) e o portão específico NÃO está verde.
+- Benchmark: a rodada no codespace de 16 GB foi **INVALIDADA** por três
+  motivos: (1) a medição de referência da PR #13 rodou em sandbox x86-64 com
+  **menos de 5 GB RAM**; (2) o codespace tinha **4 vCPUs** para 8 threads de
+  cliente + 1 servidor, ou seja, sobrecarga de CPU; (3) o cliente C usado
+  alocava e liberava por resposta (`malloc`/`free`, `sscanf`, `strstr`) e
+  fazia espera ativa na largada, competindo com o servidor. Os números
+  (baseline 44.820 rps; Fase 4 45.098 rps; +0,62%) ficam só como registro da
+  execução inválida, NÃO como gate nem como validação de performance.
+- Cliente refeito (`/tmp/opencode/jk_bench.c`): sem alocação no caminho
+  quente (buffer e histograma alocados uma vez por thread; cabeçalho lido no
+  próprio buffer, sem `malloc`/`sscanf`/`strstr` por resposta; barreira em vez
+  de spin). A saída traz P50/P99/P99.9, CPU e RSS do cliente. O script
+  `/tmp/opencode/mede_jk.sh --gate` **roda em qualquer máquina** e mostra o
+  número e o ambiente; só declara PASS/FAIL quando arch=x86-64 e RAM<5 GiB
+  (o critério da referência). Fora disso imprime `GATE PERFORMANCE: NAO
+  AVALIADO` com a mediana à vista, sem recusar a medição. `--relativo` usa
+  `min(8, ncpu-1)` threads e fixa servidor/cliente em CPUs separadas.
+  Medido localmente: cliente ~1,5 MB de RSS e ~0,3 core; servidor ~5,9 MB.
+- A/B local (ARM64, 8 CPUs, 7 threads, relativo) **não vale como gate** e foi
+  descartado: o baseline variou 1480/742/610 rps (mediana 742) e a Fase 4
+  978/677/803 rps (mediana 803), com o P50 do mesmo processo subindo de
+  3,6 ms para 9,9 ms. A máquina é lenta e instável. O codespace de 16 GB foi
+  parado. O gate D4 (mediana dentro de ±2% de 59.682 rps, 3×10 s, 8 threads,
+  cliente C keep-alive) **continua aberto** e precisa de uma máquina x86-64
+  com <5 GiB de RAM como a da PR #13; o `--gate` roda em qualquer lugar,
+  mas só declara PASS/FAIL nesse ambiente — fora dele o veredito é NAO
+  AVALIADO, com o número medido impresso.
+## Memória do compilador incremental (correção separada da Fase 4)
+
+- A causa do primeiro pico não foi o cliente do benchmark nem a máquina:
+  `poda()` copiava para a arena `keep` o statement de topo inteiro (inclusive
+  RHS e blocos) só porque `tp_pre_stmt` lia esses nós depois da coleta. O
+  commit `0728bdf0` criou `poda_topo()`: statements executáveis comuns não
+  ficam retidos; a passada de tipos relê o fonte em uma terceira leitura
+  incremental e passageira (`ps_compila_com` continua no caminho da AST
+  inteira).
+- Medição local ARM64 com `/tmp/opencode/mede_rss` (pico de RSS, `wait4`), no
+  `0728bdf0`: 100 mil linhas `x = x + 1` 89.908 → 14.596 KB; 1.000.001 linhas
+  `x = x + 1` 861.572 → 110.948 KB (`--check`: 111.020 KB); 1 milhão de
+  variáveis de nomes distintos 653.284 KB ao rodar e 653.112 KB no `--check`.
+  O stress artificial de 1 milhão de functs de uma linha continuava em
+  1.280.796 KB ao rodar / 1.247.060 KB no `--check` — pendência registrada.
+- Em 2026-12-20 a pendência foi fechada na branch
+  `obra/vm-memoria-assinaturas` sem tocar sintaxe nem semântica da linguagem:
+  o bytecode/erros saem iguais ao baseline (conferido por diff de `--check` e
+  `--bytecode` em 114 arquivos `.pr`, 228 comparações, `EQ PASS 228`).
+- O que mudou no compilador (cada item com a alocação que sai):
+  - **assinatura compacta de funct de topo** (`PSFuncSig` 40 B + `PSParamSig`
+    16 B + 2 flags por parâmetro + textos, num único pedido à arena `keep`):
+    no lugar do `PSNode` de 160 B, do nome em outro pedido, do vetor de
+    parâmetros, do gêmeo da poda (`gemeos`, 16 B por capacidade) e do ponteiro
+    em `programa->lista` (8 B); vale para pública, private e decorada, com
+    `is_private`/`decorado` na própria assinatura. `poda_assina_funct` e
+    `poda_topo` fazem a compactação; `poda_tem_yield` reproduz a travessia de
+    `colhe_fatos` e `tp_ret_sig` reproduz `tp_ret_decl`; tipos canônicos
+    apontam para o literal da tabela (não copiam); tipos aninhados no corpo
+    continuam colhidos por `colhe_tipos_aninhados`. As duas passadas, o
+    cache de módulos (`PSModuloAst.func_sigs`) e o checador tipam pela
+    assinatura (`func_sig_de`, `modulo_sig`, `tp_ret_sig`, `tp_confere_args_core`,
+    `tp_confere_args_sig`, `tp_grava_import`, `tp_confere_membro`,
+    `tp_confere_chamada`, `modulo_privado` com linha/coluna da assinatura).
+  - **`PSConst` 40 → 16 B**: `kind` + união `{int64, double, char*}`; o texto
+    de string/bigint/bytes leva o tamanho num prefixo de 4 bytes
+    (`ps_const_str_novo/slen/free`), sem diminuir a precisão nem mudar o
+    bytecode. São 2–3 constantes pequenas por funct no stress.
+  - **`SimInfo` 88 → 48 B**: ponteiros agrupados primeiro; `decl_rotulo`
+    virou código `unsigned char`; os pares de import nativo e `.pr` dividem
+    uma união marcada por `mod_tipo`; a entrada de `topo` deixou de ter um
+    ponteiro `nome` separado. Eram dois vetores de ~1 milhão de entradas
+    (`topo` e `mod_sim`).
+  - **`PSProto` 168 → 152 B e `Proto` da VM 216 → 184 B**: campos agrupados
+    por tamanho, flags `int` → `uint8`, `nparams`/`ndefaults` → `uint16`;
+    o `Proto` da VM é alocado inteiro (1 milhão de entradas) na execução.
+  - **um bloco por proto** (`proto_coalesce`/`proto_encolhe`): protos até
+    64 KiB (todas as functs; o `<module>` gigante fica no caminho antigo)
+    juntam num só `malloc` código, linhas, colunas, constantes com prefixo,
+    nome, nomes/tipos de parâmetros (tipos canônicos apontam para a tabela),
+    tabela do debugger e upvalues — antes eram 5–9 `malloc` por funct
+    (cabeçalho/arredondamento do alocador). `PSProto.bloco` e `Proto.bloco`
+    registram o dono; `ps_compila_free`/`libera_vm` soltam o bloco uma vez
+    (o vetor `Value` de constantes da VM continua separado).
+  - **textos e índices sem cópia repetida**: `ligados_mod_raso` (lista +
+    cópia de cada nome + hash) virou uma flag por posição de `ligados_mod`;
+    `topo` reusa os nomes de `ligados_mod` com um vetor paralelo de índice
+    (remove `ix_topo` e o `strdup` de todo nome); textos de `ligados_mod` e
+    `globais` moram em `PSArena` própria; a VM assume a arena de `globais`
+    e `nomes_globais` aponta para ela (sem `strdup` por global);
+    `calcula_exportados` transfere a posse de `mod_criados`/`globais_gravados`
+    em vez de copiar; `tp_topo_poe` reusa o nome dono; `ps_pilha_max_do_codigo`
+    usa fila dinâmica começando em `n+1` inteiros em vez de `9*n+1`.
+    `ast_cache_solta`/`estrela_modulo_de_em` movem e soltam o vetor
+    `func_sigs` do cache de módulos.
+- **Matriz de pico de RSS** (`/tmp/opencode/mede_rss`, `wait4`, KiB; codespace
+  x86-64 `poolscript-fase4-benchmark-g4jj5rgpp7x5hq46`, 4 vCPUs/16 GB). "Antes"
+  é `d485a271` (`/tmp/pool_base4/bin/pool`); "depois" é a branch final
+  (`/workspaces/poolscript/bin/pool`), mesma máquina e mesmo medidor:
+
+  | fonte | linhas | antes `--check` | depois `--check` | antes rodar | depois rodar |
+  |---|---:|---:|---:|---:|---:|
+  | 100 mil functs `funct f_i(){ return i }` | 100.000 | 135.300 | 76.840 | 141.932 | 76.752 |
+  | 1 milhão de functs `funct f_i(){ return i }` | 1.000.000 | 1.260.068 | 696.552 | 1.282.768 | 700.812 |
+  | 1 milhão de functs `private funct f_i(){ return i }` | 1.000.000 | 1.307.396 | 763.164 | 1.307.612 | 767.908 |
+  | 1 milhão de functs com `int a, str b = "x"` | 1.000.000 | 2.243.036 | 943.476 | 2.249.640 | 963.840 |
+  | 1 milhão de variáveis `v_i = i` | 1.000.000 | 654.280 | 391.784 | 654.164 | 391.784 |
+  | 1 milhão de strings `v_i = "s_i"` | 1.000.000 | 688.276 | 425.600 | 688.252 | 426.052 |
+  | 1.000.001 linhas `x = x + 1` | 1.000.001 | 112.220 | 112.348 | 502.608 | 502.724 |
+
+  Todos os seis casos com 1.000.000 de linhas ficaram abaixo de 1.000.000 KiB
+  (o maior, 963.840 KiB, é o de functs com parâmetros ao rodar — queda de
+  57,2% contra o baseline; 1 milhão de functs simples caiu 45,4%). A matriz é
+  de formas lineares reais; não é teorema para fonte com payloads gigantes
+  (ex.: strings de tamanho arbitrário).
+- **Verificação funcional** (codespace x86-64): `scripts/verifica_extracao.sh`
+  completo = **GATE PASS** — `make pool` sem warnings, 10.435/10.435 em
+  JIT=1 e JIT=0 com contagens iguais, `make check-asan` (ASan/UBSan/LSan) e
+  depurador (`pool --debug`). `make check` também rodou os dois modos
+  10.435/10.435, unidade 249/249, metadata/aridades (548 medidos)/
+  asserções/duplicados, `audita_doc` (271/271 páginas), cobertura (517/517),
+  barra; parou depois em `confere_saida_doc.pr` na página `readline.md`
+  (exemplo `.decode()` em `str`): falha **idêntica no baseline** `d485a271`
+  (mesma mensagem e mesma catraca), defeito pré-existente de doc, não
+  corrigido aqui. `scripts/audita_doc.pr`, `confere_cobertura_doc.pr` e
+  `conserta_barra_doc.pr --portao` rodados separados: verdes. Diff de
+  compilador baseline × final: `EQ PASS 228 comparações` (`--check` e
+  `--bytecode` em 114 `.pr` de `teste/jingaFILES`, `examples` e `scripts`).
+- O gate D4 de performance (mediana 59.682 rps ±2%, 3×10 s, 8 threads,
+  cliente C keep-alive) **continua aberto**: precisa de x86-64 com <5 GiB de
+  RAM e ≥9 CPUs; o codespace tem 4 vCPUs/16 GB e não vale como gate.
+
 ## A ordem dos dois arrays casados
 
 `TABELAS[]` e `TAM_TABELA[]` em `jinga_vm.c` são casados **por índice**. A

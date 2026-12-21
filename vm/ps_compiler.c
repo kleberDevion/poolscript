@@ -69,17 +69,17 @@ static void desmonta_const(const PSConst *k, FILE *f)
         case K_INT:    fprintf(f, "%lld", (long long)k->i); break;
         case K_FLO:    fprintf(f, "%g", k->d); break;
         case K_BIGINT: fprintf(f, "%s (bigint)", k->s ? k->s : ""); break;
-        case K_BYTES:  fprintf(f, "bytes[%d]", (int)k->slen); break;
+        case K_BYTES:  fprintf(f, "bytes[%d]", (int)ps_const_slen(k)); break;
         case K_STR: {
             fputc('"', f);
-            for (int32_t i = 0; i < k->slen && i < 40; i++) {
+            for (int32_t i = 0; i < ps_const_slen(k) && i < 40; i++) {
                 unsigned char c = (unsigned char)k->s[i];
                 if (c == '\n') fputs("\\n", f);
                 else if (c == '"') fputs("\\\"", f);
                 else if (c < 32) fprintf(f, "\\x%02x", c);
                 else fputc(c, f);
             }
-            if (k->slen > 40) fputs("...", f);
+            if (ps_const_slen(k) > 40) fputs("...", f);
             fputc('"', f);
             break;
         }
@@ -253,28 +253,33 @@ typedef struct { char *nome; int32_t em_local; int32_t idx; } UpvalC;
  * de tipo Object. Os textos de tipo são estáticos, da árvore ou do `pool` do
  * compilador — ninguém aqui é dono deles. */
 typedef struct {
+    /* Agrupado por tamanho (8, 4, 1): eram 88 bytes com as marcas no meio;
+     * são 64 — um arquivo com 1 milhão de nomes tem dois vetores destes. */
     const char *tipo;
-    /* 0 = sem tipo ainda (nunca recebeu nada, ou só Null); 1 = fixado pela
-     * primeira atribuição; 2 = declarado (`str s`, parâmetro tipado) */
-    unsigned char estado;
     /* funct/lambda/Entity que o nome liga — é a assinatura que confere a
      * chamada. `decorado`: um decorador geral pode trocar a funct, e aí a
      * assinatura escrita não diz mais nada. */
     PSNode *decl;
-    unsigned char decorado;
+    /* Funct de topo: a forma compacta de `decl`, sem a AST. */
+    PSFuncSig *func;
     /* `import os` liga `os` ao módulo nativo; `from os import getenv` liga
-     * `getenv` ao membro dele */
-    const char *mod_nativo;
-    const char *membro_nativo;
-    /* `import util` de um `.pr`: a AST e os exportados dele (do resolvedor), e
-     * o nome como foi escrito, pra frase "module 'util' has no attribute".
-     * `from util import f` liga `f` direto ao `decl` de dentro da AST. */
-    const PSModuloAst *mod_pr;
-    const char *mod_pr_nome;
+     * `getenv` ao membro dele. `import util` de um `.pr` liga a AST e o nome
+     * como foi escrito. Um nome não é os dois: as duas formas dividem o
+     * mesmo par de ponteiros, e `mod_tipo` diz qual está vivo (1 nativo,
+     * 2 `.pr`) — sem isto eram 32 bytes que 2 milhões de nomes pagavam. */
+    union {
+        struct { const char *mod_nativo; const char *membro_nativo; };
+        struct { const PSModuloAst *mod_pr; const char *mod_pr_nome; };
+    };
     /* a declaração (class/model/enum/funct) que ligou o nome neste escopo: o
-     * que ela é e a linha; NULL = o nome não nasceu de declaração */
-    const char *decl_rotulo;
+     * que ela é (0 = não nasceu de declaração) e a linha */
     int32_t decl_linha;
+    /* 0 = sem tipo ainda (nunca recebeu nada, ou só Null); 1 = fixado pela
+     * primeira atribuição; 2 = declarado (`str s`, parâmetro tipado) */
+    unsigned char estado;
+    unsigned char decorado;
+    unsigned char decl_rotulo;
+    unsigned char mod_tipo;   /* 0 = nenhum, 1 = módulo nativo, 2 = `.pr` */
 } SimInfo;
 
 struct Unidade {
@@ -531,6 +536,7 @@ typedef struct {
     PSArena *keep;
     struct Gemeo { uint64_t chave; PSNode *no; } *gemeos;
     int32_t  ngemeos, cap_gemeos;
+    int32_t  cap_func_sigs;
     /* Tipo declarado dos nomes de MODULO (`str s = ...` no topo do arquivo,
      * dentro ou fora de bloco), colhido numa passada antes de compilar: uma
      * funct compilada ANTES da declaracao ainda precisa saber o tipo pra
@@ -572,20 +578,25 @@ typedef struct {
      * da declaração ou da primeira atribuição, na ordem do fonte. Colhidos
      * antes de compilar: uma funct compilada antes de `x = 1` já precisa
      * saber que o `x` de fora é int (a escrita dela cai nele). */
-    struct { const char *nome; SimInfo s; } *topo;
+    struct { SimInfo s; } *topo;
     /* Todo nome que o ARQUIVO liga no escopo dele, em qualquer bloco, mais o
      * que uma funct grava com `global x`. `nomes_incertos`: algum `import *`
      * não se resolveu, e aí não dá pra dizer que um nome não existe. */
     char   **ligados_mod;
     int32_t  nligados_mod, cap_ligados_mod;
     IdxNomes ix_ligados_mod;   /* nome -> posição em `ligados_mod` */
+    PSArena  ligados_arena;    /* os textos de `ligados_mod` (soltos de uma vez) */
     /* Só os que o ARQUIVO liga fora de bloco (e os de `global x`): são os
      * globais que toda funct enxerga. O nome que só nasce dentro de um bloco
      * é do bloco — a funct escrita fora dele não o enxerga (ver
      * `tp_ligado_no_escopo`). */
-    char   **ligados_mod_raso;
+    char   **ligados_mod_raso;                 /* só endereço do slot (vazio) */
     int32_t  nligados_mod_raso, cap_ligados_mod_raso;
-    IdxNomes ix_ligados_mod_raso;
+    /* 1 por posição em `ligados_mod`: o nome é ligado fora de bloco. Antes
+     * era outra lista com outra cópia de cada nome e outro índice — 57 MB
+     * num arquivo com 1 milhão de functs. */
+    unsigned char *ligados_mod_raso_flags;
+    int32_t  cap_ligados_mod_raso_flags;
     /* A última pergunta do `tp_ligado_no_escopo` achou o nome só num bloco
      * que não envolve a funct: a frase do NameError diz isso. */
     int      nome_oculto;
@@ -597,7 +608,17 @@ typedef struct {
      * `request` existe. Fora dele o nome é NameError, como rodando. */
     int      em_handler;
     int32_t  ntopo, cap_topo;
-    IdxNomes ix_topo;          /* nome -> posição em `topo` */
+    /* Donos dos nomes de `topo` que NÃO vieram de `ligados_mod` (e das chaves
+     * de `ix_topo_extra`): a árvore do arquivo pode ser a leitura passageira
+     * da passada de tipos. Os que vieram de `ligados_mod` reusam o nome de
+     * lá, com o índice do topo numa tabela paralela (índice+1, 0 = não é
+     * topo): num arquivo com 1 milhão de nomes, era um segundo hash de nome
+     * para topo só para repetir os mesmos nomes. */
+    char   **topo_nomes_donos;
+    int32_t  ntopo_nomes, cap_topo_nomes;
+    int32_t *ligados_mod_topo;
+    int32_t  cap_ligados_mod_topo;
+    IdxNomes ix_topo_extra;    /* nome -> posição em `topo` (só os de fora) */
     /* Toda Entity, model e enum do arquivo, em qualquer profundidade, por
      * nome — é o que diz se um nome de tipo existe e quem herda de quem. */
     PSNode **tipos_arq;
@@ -623,6 +644,7 @@ typedef struct {
      * quem grava e sabe o valor preenche antes e limpa depois. `tem_valor`
      * 0 = gravação sem valor conhecido (desempacotamento, import...). */
     struct { int tem_valor; const char *tipo; PSNode *no; const char *declara; PSNode *decl;
+             PSFuncSig *func;
              unsigned char decorado; const char *mod_nativo; const char *membro_nativo;
              const PSModuloAst *mod_pr; const char *mod_pr_nome;
              /* o nome passa a valer OUTRA coisa, de tipo desconhecido — o
@@ -808,13 +830,259 @@ static void funde_incremento(C *c, Unidade *u)
     p->ncode = ini + 2;
 }
 
+static size_t proto_aln(size_t x, size_t a)
+{
+    return (x + a - 1) & ~(a - 1);
+}
+
+/* Junta num malloc só os vetores e textos de um proto pequeno (o caso de
+ * toda funct do arquivo): antes eram 5-9 malloc por funct (código, linhas,
+ * colunas, constantes, nome, parâmetros, tipos, variáveis do debugger…).
+ * Num arquivo de 1 milhão de functs, 1 milhão de pedidos pequenos custava
+ * mais em cabeçalho/arredondamento do alocador do que em dados. O conteúdo
+ * é copiado, os ponteiros passam a apontar para dentro do bloco e os antigos
+ * são soltos aqui mesmo; `ps_compila_free` e `libera_vm` soltam o bloco uma
+ * vez. Limite de tamanho pra não dobrar o pico ao copiar o proto <module>
+ * gigante no fim da compilação (esse fica no caminho separado). */
+static int proto_coalesce(PSProto *p)
+{
+    if (p->bloco) return 1;
+    if (p->ncode <= 0 || !p->code || !p->linhas || !p->colunas) return 0;
+    if (p->nconsts > 0 && !p->consts) return 0;
+    if (p->param_nomes) {
+        for (int32_t k = 0; k < p->nparams; k++)
+            if (!p->param_nomes[k]) return 0;
+    }
+    if (p->nupvals > 0 && !p->upvals) return 0;
+    if (p->upval_nomes) {
+        for (int32_t k = 0; k < p->nupvals; k++)
+            if (!p->upval_nomes[k]) return 0;
+    }
+    if (p->nvars > 0 && !p->vars) return 0;
+    if (p->nfaixas_classe > 0 && !p->faixas_classe) return 0;
+
+    int32_t ninst = p->ncode / 2;
+    size_t t = 0;
+    t = proto_aln(t, 4); t += (size_t)p->ncode * sizeof(int32_t);
+    t = proto_aln(t, 4); t += (size_t)ninst * sizeof(int32_t);
+    t = proto_aln(t, 4); t += (size_t)ninst * sizeof(int32_t);
+    if (p->nconsts > 0) {
+        t = proto_aln(t, 8); t += (size_t)p->nconsts * sizeof(PSConst);
+        for (int32_t k = 0; k < p->nconsts; k++) {
+            PSConst *k1 = &p->consts[k];
+            if ((k1->kind == K_STR || k1->kind == K_BIGINT || k1->kind == K_BYTES) && k1->s)
+                t += (size_t)ps_const_slen(k1) + 1 + sizeof(int32_t);
+        }
+    }
+    if (p->nome) t += strlen(p->nome) + 1;
+    if (p->param_nomes) {
+        t = proto_aln(t, 8); t += (size_t)p->nparams * sizeof(char *);
+        for (int32_t k = 0; k < p->nparams; k++) t += strlen(p->param_nomes[k]) + 1;
+    }
+    if (p->param_tipos) {
+        t = proto_aln(t, 8); t += (size_t)p->nparams * sizeof(char *);
+        for (int32_t k = 0; k < p->nparams; k++)
+            if (p->param_tipos[k] && !ps_tipo_canonico(p->param_tipos[k]))
+                t += strlen(p->param_tipos[k]) + 1;
+    }
+    if (p->nvars > 0) {
+        t = proto_aln(t, 8); t += (size_t)p->nvars * sizeof(PSVarDbg);
+        for (int32_t k = 0; k < p->nvars; k++)
+            if (p->vars[k].nome) t += strlen(p->vars[k].nome) + 1;
+    }
+    if (p->nupvals > 0) {
+        t = proto_aln(t, 4); t += (size_t)p->nupvals * sizeof(PSUpval);
+    }
+    if (p->upval_nomes) {
+        t = proto_aln(t, 8); t += (size_t)p->nupvals * sizeof(char *);
+        for (int32_t k = 0; k < p->nupvals; k++) t += strlen(p->upval_nomes[k]) + 1;
+    }
+    if (p->nfaixas_classe > 0) {
+        t = proto_aln(t, 4); t += (size_t)p->nfaixas_classe * sizeof(PSFaixaClasse);
+    }
+    if (t > 64u * 1024u) return 0;
+
+    char *base = malloc(t);
+    if (!base) return 0;
+    size_t cur = 0;
+
+    cur = proto_aln(cur, 4);
+    int32_t *novo_code = (int32_t *)(base + cur);
+    memcpy(novo_code, p->code, (size_t)p->ncode * sizeof(int32_t));
+    cur += (size_t)p->ncode * sizeof(int32_t);
+
+    cur = proto_aln(cur, 4);
+    int32_t *novo_linhas = (int32_t *)(base + cur);
+    memcpy(novo_linhas, p->linhas, (size_t)ninst * sizeof(int32_t));
+    cur += (size_t)ninst * sizeof(int32_t);
+
+    cur = proto_aln(cur, 4);
+    int32_t *novo_colunas = (int32_t *)(base + cur);
+    memcpy(novo_colunas, p->colunas, (size_t)ninst * sizeof(int32_t));
+    cur += (size_t)ninst * sizeof(int32_t);
+
+    PSConst *novo_consts = NULL;
+    if (p->nconsts > 0) {
+        cur = proto_aln(cur, 8);
+        novo_consts = (PSConst *)(base + cur);
+        memcpy(novo_consts, p->consts, (size_t)p->nconsts * sizeof(PSConst));
+        cur += (size_t)p->nconsts * sizeof(PSConst);
+        for (int32_t k = 0; k < p->nconsts; k++) {
+            PSConst *k1 = &p->consts[k];
+            if ((k1->kind == K_STR || k1->kind == K_BIGINT || k1->kind == K_BYTES) && k1->s) {
+                int32_t ln = ps_const_slen(k1);
+                char *ds = base + cur;
+                memcpy(ds, &ln, sizeof(ln));
+                memcpy(ds + sizeof(ln), k1->s, (size_t)ln + 1);
+                cur += sizeof(ln) + (size_t)ln + 1;
+                novo_consts[k].s = ds + sizeof(ln);
+                ps_const_str_free(k1->s);
+            }
+        }
+    }
+
+    char *novo_nome = NULL;
+    if (p->nome) {
+        size_t ln = strlen(p->nome) + 1;
+        novo_nome = base + cur;
+        memcpy(novo_nome, p->nome, ln);
+        cur += ln;
+    }
+
+    char **novo_param_nomes = NULL;
+    if (p->param_nomes) {
+        cur = proto_aln(cur, 8);
+        novo_param_nomes = (char **)(base + cur);
+        cur += (size_t)p->nparams * sizeof(char *);
+        for (int32_t k = 0; k < p->nparams; k++) {
+            size_t ln = strlen(p->param_nomes[k]) + 1;
+            char *ds = base + cur;
+            memcpy(ds, p->param_nomes[k], ln);
+            cur += ln;
+            novo_param_nomes[k] = ds;
+            free(p->param_nomes[k]);
+        }
+    }
+
+    char **novo_param_tipos = NULL;
+    if (p->param_tipos) {
+        cur = proto_aln(cur, 8);
+        novo_param_tipos = (char **)(base + cur);
+        cur += (size_t)p->nparams * sizeof(char *);
+        for (int32_t k = 0; k < p->nparams; k++) {
+            if (!p->param_tipos[k]) { novo_param_tipos[k] = NULL; continue; }
+            const char *can = ps_tipo_canonico(p->param_tipos[k]);
+            if (can) {
+                novo_param_tipos[k] = (char *)can;
+                free(p->param_tipos[k]);
+                continue;
+            }
+            size_t ln = strlen(p->param_tipos[k]) + 1;
+            char *ds = base + cur;
+            memcpy(ds, p->param_tipos[k], ln);
+            cur += ln;
+            novo_param_tipos[k] = ds;
+            free(p->param_tipos[k]);
+        }
+    }
+
+    PSVarDbg *novo_vars = NULL;
+    if (p->nvars > 0) {
+        cur = proto_aln(cur, 8);
+        novo_vars = (PSVarDbg *)(base + cur);
+        memcpy(novo_vars, p->vars, (size_t)p->nvars * sizeof(PSVarDbg));
+        cur += (size_t)p->nvars * sizeof(PSVarDbg);
+        for (int32_t k = 0; k < p->nvars; k++) {
+            if (!p->vars[k].nome) { novo_vars[k].nome = NULL; continue; }
+            size_t ln = strlen(p->vars[k].nome) + 1;
+            char *ds = base + cur;
+            memcpy(ds, p->vars[k].nome, ln);
+            cur += ln;
+            novo_vars[k].nome = ds;
+            free(p->vars[k].nome);
+        }
+    }
+
+    PSUpval *novo_upvals = NULL;
+    if (p->nupvals > 0) {
+        cur = proto_aln(cur, 4);
+        novo_upvals = (PSUpval *)(base + cur);
+        memcpy(novo_upvals, p->upvals, (size_t)p->nupvals * sizeof(PSUpval));
+        cur += (size_t)p->nupvals * sizeof(PSUpval);
+    }
+
+    char **novo_upval_nomes = NULL;
+    if (p->upval_nomes) {
+        cur = proto_aln(cur, 8);
+        novo_upval_nomes = (char **)(base + cur);
+        cur += (size_t)p->nupvals * sizeof(char *);
+        for (int32_t k = 0; k < p->nupvals; k++) {
+            size_t ln = strlen(p->upval_nomes[k]) + 1;
+            char *ds = base + cur;
+            memcpy(ds, p->upval_nomes[k], ln);
+            cur += ln;
+            novo_upval_nomes[k] = ds;
+            free(p->upval_nomes[k]);
+        }
+    }
+
+    PSFaixaClasse *novo_faixas = NULL;
+    if (p->nfaixas_classe > 0) {
+        cur = proto_aln(cur, 4);
+        novo_faixas = (PSFaixaClasse *)(base + cur);
+        memcpy(novo_faixas, p->faixas_classe,
+               (size_t)p->nfaixas_classe * sizeof(PSFaixaClasse));
+        cur += (size_t)p->nfaixas_classe * sizeof(PSFaixaClasse);
+    }
+
+    free(p->code); p->code = novo_code;
+    free(p->linhas); p->linhas = novo_linhas;
+    free(p->colunas); p->colunas = novo_colunas;
+    if (p->nconsts > 0) { free(p->consts); p->consts = novo_consts; }
+    else if (p->consts) { free(p->consts); }
+    if (p->nome) { free(p->nome); p->nome = novo_nome; }
+    if (p->param_nomes) {
+        free(p->param_nomes); p->param_nomes = novo_param_nomes;
+    }
+    if (p->param_tipos) {
+        free(p->param_tipos); p->param_tipos = novo_param_tipos;
+    }
+    if (p->nvars > 0) { free(p->vars); p->vars = novo_vars; }
+    else if (p->vars) { free(p->vars); }
+    if (p->nupvals > 0) { free(p->upvals); p->upvals = novo_upvals; }
+    else if (p->upvals) { free(p->upvals); }
+    if (p->upval_nomes) {
+        free(p->upval_nomes); p->upval_nomes = novo_upval_nomes;
+    }
+    if (p->nfaixas_classe > 0) {
+        free(p->faixas_classe); p->faixas_classe = novo_faixas;
+    } else if (p->faixas_classe) { free(p->faixas_classe); }
+    p->bloco = base;
+    return 1;
+}
+
 /* A proto TERMINOU de ser compilada: os vetores dela encolhem ao tamanho
- * usado. Todas as protos do arquivo ficam vivas até a VM copiá-las, então a
- * folga de cada uma somava no pico — num arquivo de 200 mil funct, era a maior
- * parte da memória do compilador. */
+ * usado (ou viram um bloco só, ver `proto_coalesce`). Todas as protos do
+ * arquivo ficam vivas até a VM copiá-las, então a folga de cada uma somava no
+ * pico — num arquivo de 200 mil funct, era a maior parte da memória do
+ * compilador. */
 static void proto_encolhe(C *c, Unidade *u)
 {
     PSProto *p = UP(c, u);
+    if (p->bloco) {
+        u->cap_code = p->ncode;
+        u->cap_consts = p->nconsts;
+        free(u->ix_consts);
+        u->ix_consts = NULL; u->cap_ix_consts = u->n_ix_consts = 0;
+        return;
+    }
+    if (proto_coalesce(p)) {
+        u->cap_code = p->ncode;
+        u->cap_consts = p->nconsts;
+        free(u->ix_consts);
+        u->ix_consts = NULL; u->cap_ix_consts = u->n_ix_consts = 0;
+        return;
+    }
     if (p->ncode > 0 && p->ncode < u->cap_code) {
         size_t t = sizeof(int32_t) * (size_t)p->ncode;
         size_t t2 = sizeof(int32_t) * (size_t)(p->ncode / 2);
@@ -841,7 +1109,7 @@ static int const_igual(const PSConst *e, PSConstKind k, int64_t i, double d,
 {
     if (e->kind != k) return 0;
     if (k == K_STR || k == K_BIGINT || k == K_BYTES)
-        return e->slen == slen && memcmp(e->s, s, (size_t)slen) == 0;
+        return ps_const_slen(e) == slen && memcmp(e->s, s, (size_t)slen) == 0;
     if (k == K_FLO) return e->d == d;
     if (k == K_NULL) return 1;
     return e->i == i;
@@ -860,6 +1128,15 @@ static uint32_t const_hash(PSConstKind k, int64_t i, double d, const char *s, in
     return h;
 }
 
+static uint32_t const_hash_e(const PSConst *e)
+{
+    if (e->kind == K_STR || e->kind == K_BIGINT || e->kind == K_BYTES)
+        return const_hash(e->kind, 0, 0, e->s, ps_const_slen(e));
+    if (e->kind == K_FLO) return const_hash(e->kind, 0, e->d, NULL, 0);
+    if (e->kind == K_NULL) return const_hash(e->kind, 0, 0, NULL, 0);
+    return const_hash(e->kind, e->i, 0, NULL, 0);
+}
+
 /* Põe a constante `x` (já no vetor) no índice da unidade. -1 = sem memória. */
 static int const_indexa(Unidade *u, const PSConst *consts, int32_t x)
 {
@@ -871,7 +1148,7 @@ static int const_indexa(Unidade *u, const PSConst *consts, int32_t x)
             int32_t v = u->ix_consts[q];
             if (!v) continue;
             const PSConst *e = &consts[v - 1];
-            uint32_t j = const_hash(e->kind, e->i, e->d, e->s, e->slen) & (uint32_t)(nc - 1);
+            uint32_t j = const_hash_e(e) & (uint32_t)(nc - 1);
             while (nv[j]) j = (j + 1) & (uint32_t)(nc - 1);
             nv[j] = v;
         }
@@ -879,7 +1156,7 @@ static int const_indexa(Unidade *u, const PSConst *consts, int32_t x)
         u->ix_consts = nv; u->cap_ix_consts = nc;
     }
     const PSConst *e = &consts[x];
-    uint32_t j = const_hash(e->kind, e->i, e->d, e->s, e->slen) & (uint32_t)(u->cap_ix_consts - 1);
+    uint32_t j = const_hash_e(e) & (uint32_t)(u->cap_ix_consts - 1);
     while (u->ix_consts[j]) j = (j + 1) & (uint32_t)(u->cap_ix_consts - 1);
     u->ix_consts[j] = x + 1;
     u->n_ix_consts++;
@@ -904,13 +1181,13 @@ static int32_t idx_const(C *c, Unidade *u, PSConstKind k,
     }
     PSConst *e = &UP(c, u)->consts[UP(c, u)->nconsts];
     memset(e, 0, sizeof(*e));
-    e->kind = k; e->i = i; e->d = d;
-    if (k == K_STR || k == K_BIGINT || k == K_BYTES) {
-        e->s = malloc((size_t)slen + 1);
+    e->kind = k;
+    if (k == K_FLO) e->d = d;
+    else if (k == K_STR || k == K_BIGINT || k == K_BYTES) {
+        e->s = ps_const_str_novo(s, slen);
         if (!e->s) { cerro(c, "sem memoria", NULL); return -1; }
-        memcpy(e->s, s, (size_t)slen);
-        e->s[slen] = '\0';
-        e->slen = slen;
+    } else {
+        e->i = i;
     }
     if (const_indexa(u, UP(c, u)->consts, UP(c, u)->nconsts) != 0) {
         cerro(c, "sem memoria", NULL); return -1;
@@ -929,12 +1206,10 @@ static int32_t idx_global(C *c, const char *nome)
         c->out->globais = ng;
         c->cap_globais = novo;
     }
-    size_t n = strlen(nome);
-    char *copia = malloc(n + 1);
+    char *copia = ps_arena_strdup(&c->out->globais_arena, nome, (int)strlen(nome));
     if (!copia) { cerro(c, "sem memoria", NULL); return -1; }
-    memcpy(copia, nome, n + 1);
     if (ix_poe(&c->ix_globais, copia, c->out->nglobais) != 0) {
-        free(copia); cerro(c, "sem memoria", NULL); return -1;
+        cerro(c, "sem memoria", NULL); return -1;
     }
     c->out->globais[c->out->nglobais] = copia;
     return c->out->nglobais++;
@@ -1171,6 +1446,8 @@ static const char *tp_de(C *c, Unidade *u, PSNode *n);
 static int tp_decorador_embutido(PSNode *dec);
 static SimInfo *tp_sim_mod_pr(C *c, Unidade *u, PSNode *n);
 static PSNode *modulo_decl(const PSModuloAst *ma, const char *nome, int *decorado);
+static const PSFuncSig *modulo_sig(const PSModuloAst *ma, const char *nome, int *decorado);
+static const char *tp_ret_sig(const PSFuncSig *fs);
 static int tp_classe_importada(C *c, PSNode *d);
 static int mesmo_no(const PSNode *a, const PSNode *b);
 static int tp_aceita(C *c, const char *d, const char *v, PSNode *no, int declarado);
@@ -1624,14 +1901,47 @@ static int32_t resolve_upval(C *c, Unidade *u, const char *nome)
  * conservador de propósito: se o nome bate com um local de fora, aquele slot
  * vira célula mesmo que a aninhada só use um homônimo dela. Marcar a mais
  * custa uma indireção; marcar a menos quebraria a captura. */
+static void junta_nomes(C *c, char ***v, int32_t *n, int32_t *cap, const char *nome);
+
+/* Marca que `nome` está ligado fora de bloco no módulo. O nome é o MESMO
+ * objeto de `ligados_mod` (não há segunda cópia nem segundo índice): a
+ * pergunta é só "existe no nível de cima?", guardada numa flag por posição. */
+static void raso_marca(C *c, const char *nome)
+{
+    if (!nome || !*nome) return;
+    int32_t i = ix_busca(&c->ix_ligados_mod, nome);
+    if (i < 0) {
+        junta_nomes(c, &c->ligados_mod, &c->nligados_mod, &c->cap_ligados_mod, nome);
+        i = ix_busca(&c->ix_ligados_mod, nome);
+        if (i < 0) return;
+    }
+    if (i >= c->cap_ligados_mod_raso_flags) {
+        int32_t novo = c->cap_ligados_mod_raso_flags < 16 ? 16 : c->cap_ligados_mod_raso_flags * 2;
+        while (novo <= i) novo *= 2;
+        unsigned char *nf = realloc(c->ligados_mod_raso_flags, (size_t)novo);
+        if (!nf) { cerro(c, "sem memoria", NULL); return; }
+        memset(nf + c->cap_ligados_mod_raso_flags, 0,
+               (size_t)(novo - c->cap_ligados_mod_raso_flags));
+        c->ligados_mod_raso_flags = nf;
+        c->cap_ligados_mod_raso_flags = novo;
+    }
+    c->ligados_mod_raso_flags[i] = 1;
+}
+
+static int raso_tem(C *c, const char *nome)
+{
+    int32_t i = ix_busca(&c->ix_ligados_mod, nome);
+    return i >= 0 && i < c->cap_ligados_mod_raso_flags && c->ligados_mod_raso_flags[i];
+}
+
 static void junta_nomes(C *c, char ***v, int32_t *n, int32_t *cap, const char *nome)
 {
     if (!nome || !*nome) return;
+    if (v == &c->ligados_mod_raso) { raso_marca(c, nome); return; }
     /* A lista do MÓDULO tem índice: ela junta um nome por declaração do
      * arquivo, e a varredura aqui era o N² de um arquivo com milhares de
      * funct. As de funct aninhada são curtas e seguem varridas. */
-    IdxNomes *ix = (v == &c->ligados_mod) ? &c->ix_ligados_mod
-                 : (v == &c->ligados_mod_raso) ? &c->ix_ligados_mod_raso : NULL;
+    IdxNomes *ix = (v == &c->ligados_mod) ? &c->ix_ligados_mod : NULL;
     if (ix) { if (ix_busca(ix, nome) >= 0) return; }
     else for (int32_t i = 0; i < *n; i++) if (!strcmp((*v)[i], nome)) return;
     if (*n + 1 > *cap) {
@@ -1640,11 +1950,22 @@ static void junta_nomes(C *c, char ***v, int32_t *n, int32_t *cap, const char *n
         if (!nv) { cerro(c, "sem memoria", NULL); return; }
         *v = nv; *cap = novo;
     }
-    size_t ln = strlen(nome);
-    char *copia = malloc(ln + 1);
-    if (!copia) { cerro(c, "sem memoria", NULL); return; }
-    memcpy(copia, nome, ln + 1);
-    if (ix && ix_poe(ix, copia, *n) != 0) { free(copia); cerro(c, "sem memoria", NULL); return; }
+    int dono_arena = (v == &c->ligados_mod);
+    char *copia;
+    if (dono_arena) {
+        copia = ps_arena_strdup(&c->ligados_arena, nome, (int)strlen(nome));
+        if (!copia) { cerro(c, "sem memoria", NULL); return; }
+    } else {
+        size_t ln = strlen(nome);
+        copia = malloc(ln + 1);
+        if (!copia) { cerro(c, "sem memoria", NULL); return; }
+        memcpy(copia, nome, ln + 1);
+    }
+    if (ix && ix_poe(ix, copia, *n) != 0) {
+        if (!dono_arena) free(copia);
+        cerro(c, "sem memoria", NULL);
+        return;
+    }
     (*v)[(*n)++] = copia;
 }
 
@@ -1844,7 +2165,7 @@ static int vem_de_fora(Unidade *u, const char *nome)
 static int atrib_vai_pra_fora(C *c, Unidade *u, const char *nome)
 {
     if (vem_de_fora(u, nome)) return 1;
-    if (ix_busca(&c->ix_ligados_mod_raso, nome) >= 0) return 1;
+    if (raso_tem(c, nome)) return 1;
     Unidade *m = modulo_de(u);
     return m && nome_ja_existe(m, nome);
 }
@@ -2917,6 +3238,26 @@ static int mesmo_no(const PSNode *a, const PSNode *b)
     return a && b && a->kind == b->kind && a->line == b->line && a->col == b->col;
 }
 
+/* A assinatura compacta de uma funct de topo, pela posição no
+ * fonte. `out->func_sigs` é montado na ordem do fonte (linha, coluna
+ * crescentes), então a busca binária não custa memória extra. */
+static PSFuncSig *func_sig_de(C *c, const PSNode *n)
+{
+    if (!c || !c->out || !n || n->kind != N_FUNCT_DECL) return NULL;
+    int32_t lo = 0, hi = c->out->nfunc_sigs;
+    while (lo < hi) {
+        int32_t m = lo + (hi - lo) / 2;
+        PSFuncSig *fs = c->out->func_sigs[m];
+        if (fs->line < n->line || (fs->line == n->line && fs->col < n->col)) lo = m + 1;
+        else hi = m;
+    }
+    if (lo < c->out->nfunc_sigs) {
+        PSFuncSig *fs = c->out->func_sigs[lo];
+        if (fs->line == n->line && fs->col == n->col) return fs;
+    }
+    return NULL;
+}
+
 /* `lado` é um dos lados da união `u`? */
 static int tp_tem_lado(const char *u, const char *lado)
 {
@@ -3277,13 +3618,20 @@ static int tp_tipo_existe(C *c, Unidade *u, const char *t)
     if (ps_tipo_info(t) || tp_tipo_decl_arq(c, t)) return 1;
     if (ps_retorno_tipo_existe(t) || ps_nativo_eh_tipo(t)) return 1;
     SimInfo *s = tp_sim_de(c, u, t);
-    return s && s->estado == 1 && !s->tipo && !s->decl;
+    return s && s->estado == 1 && !s->tipo && !s->decl && !s->func;
 }
 
 /* ── o que se sabe de um nome ── */
 static SimInfo *tp_sim_topo(C *c, const char *nome)
 {
-    int32_t i = ix_busca(&c->ix_topo, nome);
+    if (!nome) return NULL;
+    int32_t li = ix_busca(&c->ix_ligados_mod, nome);
+    if (li >= 0) {
+        if (li < c->cap_ligados_mod_topo && c->ligados_mod_topo[li])
+            return &c->topo[c->ligados_mod_topo[li] - 1].s;
+        return NULL;
+    }
+    int32_t i = ix_busca(&c->ix_topo_extra, nome);
     return i >= 0 ? &c->topo[i].s : NULL;
 }
 
@@ -3519,7 +3867,7 @@ static int tp_ligado_no_escopo(C *c, Unidade *u, const char *nome)
         }
         Unidade *m = (k->pai && k->pai->eh_modulo) ? k->pai : k->modulo;
         if (ix_busca(&c->ix_ligados_mod, nome) >= 0) {
-            if (!m || ix_busca(&c->ix_ligados_mod_raso, nome) >= 0
+            if (!m || raso_tem(c, nome)
                     || celula_ativa_do_topo(m, nome) >= 0 || nome_ja_existe(m, nome)) {
                 c->nome_oculto = 0;
                 return 1;
@@ -3726,7 +4074,7 @@ static void tp_nome_solto(C *c, Unidade *u, PSNode *n)
 static int tp_nome_ligado(C *c, Unidade *u, const char *nome)
 {
     SimInfo *s = tp_sim_de(c, u, nome);
-    return s && (s->estado || s->decl || s->mod_nativo || s->mod_pr);
+    return s && (s->estado || s->decl || s->func || s->mod_tipo);
 }
 
 /* ── o tipo de uma expressão ── */
@@ -3771,6 +4119,19 @@ static const char *tp_ret_decl(PSNode *decl)
      * `Null funct` dizia isso, e `f().foo()` era erro antes de rodar). */
     if (!strcmp(decl->texto2, "void")) return "Null";
     return tp_canon(decl->texto2);
+}
+
+/* A mesma resposta da `tp_ret_decl`, para a assinatura compacta das functs
+ * públicas de topo. `tem_yield` foi medido no corpo inteiro na primeira
+ * passada; o resto é o tipo escrito, guardado na arena `keep`. */
+static const char *tp_ret_sig(const PSFuncSig *fs)
+{
+    if (!fs) return NULL;
+    if (fs->is_async) return "future";
+    if (fs->tem_yield) return "generator";
+    if (!fs->ret) return NULL;
+    if (!strcmp(fs->ret, "void")) return "Null";
+    return tp_canon(fs->ret);
 }
 
 /* O que a tabela MEDIDA diz do nativo; `*` (tipo do conteúdo) é desconhecido. */
@@ -4048,7 +4409,7 @@ static const char *tp_modulo_de(C *c, Unidade *u, PSNode *n, char *buf, size_t c
     if (n->kind == N_NAME && n->texto) {
         SimInfo *s = tp_nome_ligado(c, u, n->texto) ? tp_sim_de(c, u, n->texto) : NULL;
         if (s) {
-            if (!s->mod_nativo || s->membro_nativo) return NULL;
+            if (s->mod_tipo != 1 || !s->mod_nativo || s->membro_nativo) return NULL;
             snprintf(buf, cap, "%s", s->mod_nativo);
             return buf;
         }
@@ -4110,7 +4471,8 @@ static const char *tp_chamada(C *c, Unidade *u, PSNode *n)
     if (f->kind == N_NAME && f->texto) {
         SimInfo *s = tp_nome_ligado(c, u, f->texto) ? tp_sim_de(c, u, f->texto) : NULL;
         if (s) {
-            if (s->membro_nativo) return tp_nativo(s->mod_nativo, s->membro_nativo);
+            if (s->mod_tipo == 1 && s->membro_nativo) return tp_nativo(s->mod_nativo, s->membro_nativo);
+            if (s->func && !s->decorado) return tp_ret_sig(s->func);
             if (s->decl && !s->decorado) {
                 if (s->decl->kind == N_FUNCT_DECL) return tp_ret_decl(s->decl);
                 if (s->decl->kind == N_ENTITY_DECL) return s->decl->texto;
@@ -4127,6 +4489,8 @@ static const char *tp_chamada(C *c, Unidade *u, PSNode *n)
             SimInfo *sm = tp_sim_mod_pr(c, u, f->a);
             if (sm) {
                 int deco = 0;
+                const PSFuncSig *fs = modulo_sig(sm->mod_pr, f->texto, &deco);
+                if (fs) return deco ? NULL : tp_ret_sig(fs);
                 PSNode *d = modulo_decl(sm->mod_pr, f->texto, &deco);
                 if (!d || deco) return NULL;
                 if (d->kind == N_FUNCT_DECL) return tp_ret_decl(d);
@@ -4438,6 +4802,8 @@ static const char *tp_de(C *c, Unidade *u, PSNode *n)
                 SimInfo *sm = tp_sim_mod_pr(c, u, n->a);
                 if (sm) {
                     int deco = 0;
+                    const PSFuncSig *fs = modulo_sig(sm->mod_pr, n->texto, &deco);
+                    if (fs) return deco ? NULL : "funct";
                     PSNode *d = modulo_decl(sm->mod_pr, n->texto, &deco);
                     return (d && d->kind == N_FUNCT_DECL && !deco) ? "funct" : NULL;
                 }
@@ -4587,6 +4953,23 @@ static PSNode *modulo_decl(const PSModuloAst *ma, const char *nome, int *decorad
     return NULL;
 }
 
+/* A assinatura compacta de uma funct de topo do módulo `ma` (inclusive
+ * private ou decorada: `is_private`/`decorado` dizem qual).
+ * `decorado` sai como no `modulo_decl`: 1 quando um decorador GERAL pode ter
+ * trocado a funct. NULL = não é uma funct de topo. */
+static const PSFuncSig *modulo_sig(const PSModuloAst *ma, const char *nome, int *decorado)
+{
+    if (decorado) *decorado = 0;
+    if (!ma || !nome) return NULL;
+    for (int32_t i = 0; i < ma->nfunc_sigs; i++) {
+        const PSFuncSig *fs = ma->func_sigs[i];
+        if (!fs || !fs->nome || strcmp(fs->nome, nome) != 0) continue;
+        if (decorado) *decorado = fs->decorado;
+        return fs;
+    }
+    return NULL;
+}
+
 static int modulo_exporta(const PSModuloAst *ma, const char *nome)
 {
     for (int32_t i = 0; i < ma->nexportados; i++)
@@ -4629,14 +5012,30 @@ static PSNode *modulo_privado_em(PSNode *s, const char *nome)
     }
 }
 
-static PSNode *modulo_privado(const PSModuloAst *ma, const char *nome)
+static int modulo_privado(const PSModuloAst *ma, const char *nome,
+                          int32_t *linha, int32_t *col)
 {
-    if (!ma || !ma->programa || !nome) return NULL;
+    if (linha) *linha = 0;
+    if (col) *col = 0;
+    if (!ma || !nome) return 0;
+    for (int32_t i = 0; i < ma->nfunc_sigs; i++) {
+        const PSFuncSig *fs = ma->func_sigs[i];
+        if (fs && fs->is_private && fs->nome && !strcmp(fs->nome, nome)) {
+            if (linha) *linha = fs->line;
+            if (col) *col = fs->col;
+            return 1;
+        }
+    }
+    if (!ma->programa) return 0;
     for (int32_t i = 0; i < ma->programa->lista.n; i++) {
         PSNode *d = modulo_privado_em(ma->programa->lista.itens[i], nome);
-        if (d) return d;
+        if (d) {
+            if (linha) *linha = d->line;
+            if (col) *col = d->col;
+            return 1;
+        }
     }
-    return NULL;
+    return 0;
 }
 
 /* `m.x` / `from m import x` com `x` private em `m`: a frase do runtime
@@ -4649,17 +5048,17 @@ static const char *base_do_caminho(const char *p)
 }
 
 static void terro_privado(C *c, PSNode *n, const PSModuloAst *ma, const char *vis,
-                          const char *nome, PSNode *decl)
+                          const char *nome, int32_t linha, int32_t col)
 {
     int32_t antes = c->nerros;
     terro(c, n, "AttributeError",
           "module '%s' has no attribute '%s' (existe, mas é private: declarada em %s, linha %d)",
-          vis, nome, base_do_caminho(ma->caminho), decl->line);
+          vis, nome, base_do_caminho(ma->caminho), linha);
     if (c->nerros > antes) {
         PSErroTipo *e = &c->erros[c->nerros - 1];
         snprintf(e->arquivo, sizeof(e->arquivo), "%s", ma->caminho ? ma->caminho : "");
-        e->linha_arq = decl->line;
-        e->col_arq = decl->col;
+        e->linha_arq = linha;
+        e->col_arq = col;
         snprintf(e->nome_arq, sizeof(e->nome_arq), "%s", nome);
     }
 }
@@ -4669,7 +5068,7 @@ static SimInfo *tp_sim_mod_pr(C *c, Unidade *u, PSNode *n)
 {
     if (!n || n->kind != N_NAME || !n->texto) return NULL;
     SimInfo *s = tp_nome_ligado(c, u, n->texto) ? tp_sim_de(c, u, n->texto) : NULL;
-    return (s && s->mod_pr && !s->decl) ? s : NULL;
+    return (s && s->mod_tipo == 2 && s->mod_pr && !s->decl && !s->func) ? s : NULL;
 }
 
 /* Registra a classe importada entre os tipos do arquivo, pra `tp_metodo`,
@@ -4789,12 +5188,20 @@ static void tp_grava_import(C *c, PSNode *n, const char *mod, const char *membro
         return;
     }
     int deco = 0;
-    PSNode *priv = modulo_privado(ma, membro);
-    if (priv) {
+    int32_t priv_l = 0, priv_c = 0;
+    if (modulo_privado(ma, membro, &priv_l, &priv_c)) {
         /* `from m import x` com `x` private: a mesma frase que `m.x` — o
          * runtime tambem acusa AttributeError aqui, nao ImportError */
-        terro_privado(c, tp_no_do_import(n, membro), ma, vis, membro, priv);
+        terro_privado(c, tp_no_do_import(n, membro), ma, vis, membro, priv_l, priv_c);
         c->grava.tem_valor = 1;
+        return;
+    }
+    const PSFuncSig *fs = modulo_sig(ma, membro, &deco);
+    if (fs) {
+        c->grava.tem_valor = 1;
+        c->grava.func = (PSFuncSig *)fs;
+        c->grava.decorado = (unsigned char)deco;
+        c->grava.tipo = "funct";
         return;
     }
     PSNode *d = modulo_decl(ma, membro, &deco);
@@ -4830,13 +5237,24 @@ static void tp_emite_confere(C *c, Unidade *u, const char *rotulo, const char *t
 
 /* Escrita do valor de `c->grava` no nome cujo SimInfo é `s`: confere o que dá
  * pra saber e atualiza o que se sabe do nome. Devolve T_SIM/T_NAO/T_TALVEZ. */
+static const char *decl_rotulo_nome(unsigned char r)
+{
+    switch (r) {
+        case 1: return "funct";
+        case 2: return "class";
+        case 3: return "model";
+        case 4: return "enum";
+        default: return NULL;
+    }
+}
+
 static int tp_escreve(C *c, SimInfo *s, const char *nome)
 {
     if (!s) return T_TALVEZ;
     PSNode *onde = c->grava.no;
     if (c->grava.redefine) {
         /* o nome continua sendo o da declaração que o decorador embrulhou */
-        const char *rot = s->decl_rotulo;
+        unsigned char rot = s->decl_rotulo;
         int32_t lin = s->decl_linha;
         memset(s, 0, sizeof(*s));
         s->estado = 1;
@@ -4851,13 +5269,13 @@ static int tp_escreve(C *c, SimInfo *s, const char *nome)
      * `else` podem declarar cada um a sua); funct sobre funct fica como era.
      * Acusada a 2ª, ela passa a valer, sem o erro de tipo em cascata. */
     if (c->grava.declaracao && onde) {
-        const char *rot = onde->kind == N_ENTITY_DECL ? "class" : onde->kind == N_MODEL_DECL ? "model"
-                        : onde->kind == N_ENUM_DECL ? "enum" : "funct";
-        if (s->decl_rotulo && (strcmp(rot, "funct") != 0 || strcmp(s->decl_rotulo, "funct") != 0)) {
+        unsigned char rot = onde->kind == N_ENTITY_DECL ? 2 : onde->kind == N_MODEL_DECL ? 3
+                          : onde->kind == N_ENUM_DECL ? 4 : 1;
+        if (s->decl_rotulo && (rot != 1 || s->decl_rotulo != 1)) {
             PSNode tmp;
             terro(c, no_do_nome(onde, &tmp), "SyntaxError",
                   "'%s' ja foi declarado na linha %d (%s): um nome, uma declaracao no mesmo escopo",
-                  nome, s->decl_linha, s->decl_rotulo);
+                  nome, s->decl_linha, decl_rotulo_nome(s->decl_rotulo));
             memset(s, 0, sizeof(*s));
         }
         s->decl_rotulo = rot;
@@ -4875,13 +5293,20 @@ static int tp_escreve(C *c, SimInfo *s, const char *nome)
                   nome, s->tipo, T);
         s->estado = 2;
         s->tipo = T;
-        s->decl = NULL; s->decorado = 0;
+        s->decl = NULL; s->func = NULL; s->decorado = 0;
+        s->mod_tipo = 0;
         s->mod_nativo = s->membro_nativo = NULL;
-        s->mod_pr = NULL; s->mod_pr_nome = NULL;
     }
-    if (c->grava.decl) { s->decl = c->grava.decl; s->decorado = c->grava.decorado; }
-    if (c->grava.mod_nativo) { s->mod_nativo = c->grava.mod_nativo; s->membro_nativo = c->grava.membro_nativo; }
-    if (c->grava.mod_pr) { s->mod_pr = c->grava.mod_pr; s->mod_pr_nome = c->grava.mod_pr_nome; }
+    if (c->grava.decl) { s->decl = c->grava.decl; s->func = NULL; s->decorado = c->grava.decorado; }
+    else if (c->grava.func) { s->func = c->grava.func; s->decl = NULL; s->decorado = c->grava.decorado; }
+    if (c->grava.mod_nativo) {
+        s->mod_nativo = c->grava.mod_nativo; s->membro_nativo = c->grava.membro_nativo;
+        s->mod_tipo = 1;
+    }
+    if (c->grava.mod_pr) {
+        s->mod_pr = c->grava.mod_pr; s->mod_pr_nome = c->grava.mod_pr_nome;
+        s->mod_tipo = 2;
+    }
     if (!c->grava.tem_valor) {
         if (s->estado == 0) { s->estado = 1; s->tipo = NULL; }
         return (s->estado == 2 || s->tipo) ? T_TALVEZ : T_SIM;
@@ -5135,10 +5560,11 @@ static void tp_confere_membro(C *c, Unidade *u, PSNode *n)
         SimInfo *sm = tp_sim_mod_pr(c, u, n->a);
         if (sm) {
             const PSModuloAst *ma = sm->mod_pr;
-            PSNode *priv = modulo_privado(ma, n->texto);
-            if (priv)
-                terro_privado(c, n, ma, sm->mod_pr_nome ? sm->mod_pr_nome : "?", n->texto, priv);
-            else if (!ma->incompleto && !modulo_decl(ma, n->texto, NULL) && !modulo_exporta(ma, n->texto))
+            int32_t priv_l = 0, priv_c = 0;
+            if (modulo_privado(ma, n->texto, &priv_l, &priv_c))
+                terro_privado(c, n, ma, sm->mod_pr_nome ? sm->mod_pr_nome : "?", n->texto, priv_l, priv_c);
+            else if (!ma->incompleto && !modulo_decl(ma, n->texto, NULL)
+                     && !modulo_sig(ma, n->texto, NULL) && !modulo_exporta(ma, n->texto))
                 terro(c, n, "AttributeError", "module '%s' has no attribute '%s'",
                       sm->mod_pr_nome ? sm->mod_pr_nome : "?", n->texto);
             return;
@@ -5367,18 +5793,27 @@ static void tp_confere_construtor(C *c, Unidade *u, PSNode *call, const char *cl
     else terro(c, call, "TypeError", "%s() takes no arguments (%d given)", classe, npos);
 }
 
+/* Um parâmetro já normalizado, venha do nó da AST (método, construtor) ou da
+ * assinatura compacta (funct de topo). */
+typedef struct {
+    const char *nome;
+    const char *tipo;
+    uint8_t     i2;
+    uint8_t     tem_default;
+} TPArgParam;
+
 /* A frase de "faltou argumento" da VM (`lista_faltantes`): 'a', 'b' and 'c'. */
-static void tp_lista_faltantes(char *buf, size_t cap, PSNode **fix, const int *marcado, int nfix)
+static void tp_lista_faltantes(char *buf, size_t cap, const TPArgParam *fix, const int *marcado, int nfix)
 {
     buf[0] = '\0';
     int quantos = 0, escritos = 0;
-    for (int k = 0; k < nfix; k++) if (!marcado[k] && !fix[k]->a) quantos++;
+    for (int k = 0; k < nfix; k++) if (!marcado[k] && !fix[k].tem_default) quantos++;
     for (int k = 0; k < nfix; k++) {
-        if (marcado[k] || fix[k]->a) continue;
+        if (marcado[k] || fix[k].tem_default) continue;
         const char *sep = escritos == 0 ? "" : (escritos == quantos - 1 ? (quantos == 2 ? " and " : ", and ") : ", ");
         size_t u = strlen(buf);
         if (u + 8 >= cap) break;
-        snprintf(buf + u, cap - u, "%s'%s'", sep, fix[k]->texto ? fix[k]->texto : "?");
+        snprintf(buf + u, cap - u, "%s'%s'", sep, fix[k].nome ? fix[k].nome : "?");
         escritos++;
     }
 }
@@ -5393,22 +5828,41 @@ static void tp_lista_faltantes(char *buf, size_t cap, PSNode **fix, const int *m
  *             o buraco ocupa o `self` e some da frase de quantidade;
  *   `classe`: construtor GERADO dos campos (`params` são os campos, o `self`
  *             vem antes deles, e o tipo errado sai com a frase do campo). */
-static void tp_confere_args(C *c, Unidade *u, PSNode *call, const char *nome, PSNodeVec *params,
-                            int recebe, int oculto, const char *classe)
+static void tp_confere_args_core(C *c, Unidade *u, PSNode *call, const char *nome,
+                                 PSNodeVec *params, const PSFuncSig *fs,
+                                 int recebe, int oculto, const char *classe)
 {
-    PSNode *fix[PS_MAX_PARAMS];
+    TPArgParam fix[PS_MAX_PARAMS];
     int nfix = 0, tem_var = 0, tem_kw = 0, ndef = 0;
-    if (classe) fix[nfix++] = NULL;                /* o `self` do __init__ gerado */
-    for (int32_t i = 0; i < params->n && nfix < PS_MAX_PARAMS; i++) {
-        PSNode *p = params->itens[i];
-        if (classe && p->is_static) continue;
-        if (!classe && p->i2 == 1) { tem_var = 1; continue; }
-        if (!classe && p->i2 == 2) { tem_kw = 1; continue; }
-        fix[nfix++] = p;
-        if (p->a) ndef++;
+    if (classe) { memset(&fix[nfix], 0, sizeof(fix[nfix])); nfix++; }  /* o `self` do __init__ gerado */
+    int32_t nparams = fs ? fs->nparams : params->n;
+    for (int32_t i = 0; i < nparams && nfix < PS_MAX_PARAMS; i++) {
+        const char *pn, *pt;
+        uint8_t pi2, pdef;
+        int pstatic = 0;
+        if (fs) {
+            const PSParamSig *p = &fs->params[i];
+            const uint8_t *pf = (const uint8_t *)(fs->params + fs->nparams);
+            pn = p->nome; pt = p->tipo;
+            pi2 = pf[2 * i]; pdef = pf[2 * i + 1];
+        } else {
+            PSNode *p = params->itens[i];
+            pn = p->texto; pt = p->texto2; pi2 = (uint8_t)p->i2; pdef = (uint8_t)(p->a != NULL);
+            pstatic = p->is_static;
+        }
+        if (classe && pstatic) continue;
+        if (!classe && pi2 == 1) { tem_var = 1; continue; }
+        if (!classe && pi2 == 2) { tem_kw = 1; continue; }
+        fix[nfix].nome = pn; fix[nfix].tipo = pt; fix[nfix].i2 = pi2; fix[nfix].tem_default = pdef;
+        nfix++;
+        if (pdef) ndef++;
     }
     int desloca = recebe || oculto;
-    int primeiro_fixo = classe || (params->n > 0 && params->itens[0]->i2 == 0);
+    int primeiro_fixo;
+    if (classe) primeiro_fixo = 1;
+    else if (fs) primeiro_fixo = fs->nparams > 0
+                             && ((const uint8_t *)(fs->params + fs->nparams))[0] == 0;
+    else primeiro_fixo = params->n > 0 && params->itens[0]->i2 == 0;
     int base = (desloca && primeiro_fixo) ? 1 : 0;   /* 1º fixo que a chamada preenche */
     int npos = 0;
     for (int32_t i = 0; i < call->lista.n; i++) {
@@ -5445,7 +5899,7 @@ static void tp_confere_args(C *c, Unidade *u, PSNode *call, const char *nome, PS
         if (!a->texto) continue;
         int achou = -1;
         for (int q = base; q < nfix; q++)
-            if (fix[q] && fix[q]->texto && !strcmp(fix[q]->texto, a->texto)) { achou = q; break; }
+            if (fix[q].nome && !strcmp(fix[q].nome, a->texto)) { achou = q; break; }
         if (achou >= 0) {
             /* o parâmetro já ligado (por posição, ou o self) — a frase da VM
              * (liga_args), na mesma ordem dos nomeados */
@@ -5464,7 +5918,7 @@ static void tp_confere_args(C *c, Unidade *u, PSNode *call, const char *nome, PS
     /* a VM confere o nomeado errado ANTES do que falta e para nele: a mesma
      * ordem aqui, senão a primeira frase da lista difere da que sai rodando */
     int faltam = 0;
-    for (int q = base; q < nfix; q++) if (!marcado[q] && !fix[q]->a) faltam++;
+    for (int q = base; q < nfix; q++) if (!marcado[q] && !fix[q].tem_default) faltam++;
     if (faltam > 0 && !kw_errado) {
         char lista[256];
         tp_lista_faltantes(lista, sizeof(lista), fix + base, marcado + base, nfix - base);
@@ -5472,17 +5926,28 @@ static void tp_confere_args(C *c, Unidade *u, PSNode *call, const char *nome, PS
               nome, faltam, faltam == 1 ? "" : "s", lista);
     }
     for (int q = base; q < nfix; q++) {
-        if (!marcado[q] || !fix[q]->texto2 || !valor[q]) continue;
-        const char *T = tp_canon(fix[q]->texto2);
+        if (!marcado[q] || !fix[q].tipo || !valor[q]) continue;
+        const char *T = tp_canon(fix[q].tipo);
         const char *vt = tp_de(c, u, valor[q]);
         if (tp_aceita(c, T, vt, valor[q], 1) != T_NAO) continue;
         if (classe)
             terro(c, valor[q], "AttributedValueError", "campo %s de %s esperava %s, recebeu %s",
-                  fix[q]->texto ? fix[q]->texto : "?", classe, T, vt);
+                  fix[q].nome ? fix[q].nome : "?", classe, T, vt);
         else
             terro(c, valor[q], "AttributedValueError", "parâmetro %s de %s() esperava %s, recebeu %s",
-                  fix[q]->texto ? fix[q]->texto : "?", nome, T, vt);
+                  fix[q].nome ? fix[q].nome : "?", nome, T, vt);
     }
+}
+
+static void tp_confere_args(C *c, Unidade *u, PSNode *call, const char *nome, PSNodeVec *params,
+                            int recebe, int oculto, const char *classe)
+{
+    tp_confere_args_core(c, u, call, nome, params, NULL, recebe, oculto, classe);
+}
+
+static void tp_confere_args_sig(C *c, Unidade *u, PSNode *call, const char *nome, const PSFuncSig *fs)
+{
+    tp_confere_args_core(c, u, call, nome, NULL, fs, 0, 0, NULL);
 }
 
 /* A chamada `n` tem assinatura conhecida? Funct do arquivo, construtor de
@@ -5603,13 +6068,17 @@ static void tp_confere_chamada(C *c, Unidade *u, PSNode *n)
                           ? tp_de(c, u, n->lista.itens[0]->a) : NULL;
     if (f->kind == N_NAME && f->texto) {
         SimInfo *s = tp_sim_de(c, u, f->texto);
-        if (!s || !s->decl || s->decorado) {
+        if (!s || (!s->decl && !s->func) || s->decorado) {
             /* builtin que o programa não sombreou: `len(5)`, `chr("a")`; e o
              * membro de módulo trazido pelo nome (`from os import getenv`) */
             if (!tp_nome_ligado(c, u, f->texto) && ps_nome_pre_ligado(f->texto))
                 tp_confere_nativo(c, n, "builtins", f->texto, NULL, t_unico);
-            else if (s && s->mod_nativo && s->membro_nativo)
+            else if (s && s->mod_tipo == 1 && s->mod_nativo && s->membro_nativo)
                 tp_confere_nativo(c, n, s->mod_nativo, s->membro_nativo, NULL, t_unico);
+            return;
+        }
+        if (s->func) {
+            tp_confere_args_sig(c, u, n, s->func->nome ? s->func->nome : "?", s->func);
             return;
         }
         if (s->decl->kind == N_FUNCT_DECL) {
@@ -5678,6 +6147,12 @@ static void tp_confere_chamada(C *c, Unidade *u, PSNode *n)
         SimInfo *sm = tp_sim_mod_pr(c, u, f->a);
         if (sm) {
             int deco = 0;
+            const PSFuncSig *fs = modulo_sig(sm->mod_pr, f->texto, &deco);
+            if (fs) {
+                if (!deco)
+                    tp_confere_args_sig(c, u, n, fs->nome ? fs->nome : "?", fs);
+                return;
+            }
             PSNode *d = modulo_decl(sm->mod_pr, f->texto, &deco);
             if (!d || deco) return;
             if (d->kind == N_FUNCT_DECL) {
@@ -7306,8 +7781,17 @@ static void stmt_no_corpo(C *c, Unidade *u, PSNode *n)
             /* o gêmeo podado, não o nó desta passada: o nó morre com o
              * statement, e a assinatura tem que valer até o fim (só aqui, nos
              * nós DESTE arquivo — a declaração de um módulo importado vem de
-             * outra árvore e podia colidir por posição) */
-            c->grava.decl = gemeo_de(c, n);
+             * outra árvore e podia colidir por posição). A funct pública de
+             * topo já virou assinatura compacta na primeira passada. */
+            {
+                PSFuncSig *fs = func_sig_de(c, n);
+                if (fs) {
+                    c->grava.func = fs;
+                    c->grava.decorado = fs->decorado;
+                } else {
+                    c->grava.decl = gemeo_de(c, n);
+                }
+            }
             guarda_nome_modo(c, u, n->texto ? n->texto : "", 1);
             return;
         }
@@ -9517,10 +10001,44 @@ static SimInfo *tp_topo_poe(C *c, const char *nome)
         c->topo = nv;
         c->cap_topo = novo;
     }
-    if (ix_poe(&c->ix_topo, nome, c->ntopo) != 0) { cerro(c, "sem memoria", NULL); return NULL; }
-    c->topo[c->ntopo].nome = nome;
-    memset(&c->topo[c->ntopo].s, 0, sizeof(SimInfo));
-    return &c->topo[c->ntopo++].s;
+    int32_t li = ix_busca(&c->ix_ligados_mod, nome);
+    const char *dono = NULL;
+    int proprio = 0;
+    if (li >= 0) {
+        if (li >= c->cap_ligados_mod_topo) {
+            int32_t novo = c->cap_ligados_mod_topo < 16 ? 16 : c->cap_ligados_mod_topo * 2;
+            while (novo <= li) novo *= 2;
+            int32_t *nv = realloc(c->ligados_mod_topo, sizeof(int32_t) * (size_t)novo);
+            if (!nv) { cerro(c, "sem memoria", NULL); return NULL; }
+            memset(nv + c->cap_ligados_mod_topo, 0,
+                   sizeof(int32_t) * (size_t)(novo - c->cap_ligados_mod_topo));
+            c->ligados_mod_topo = nv;
+            c->cap_ligados_mod_topo = novo;
+        }
+        dono = c->ligados_mod[li];
+    } else {
+        if (c->ntopo_nomes + 1 > c->cap_topo_nomes) {
+            int32_t novo = c->cap_topo_nomes < 16 ? 16 : c->cap_topo_nomes * 2;
+            void *nv = realloc(c->topo_nomes_donos, sizeof(char *) * (size_t)novo);
+            if (!nv) { cerro(c, "sem memoria", NULL); return NULL; }
+            c->topo_nomes_donos = nv;
+            c->cap_topo_nomes = novo;
+        }
+        dono = strdup(nome);
+        if (!dono) { cerro(c, "sem memoria", NULL); return NULL; }
+        proprio = 1;
+    }
+    if (li < 0 && ix_poe(&c->ix_topo_extra, dono, c->ntopo) != 0) {
+        if (proprio) free((char *)dono);
+        cerro(c, "sem memoria", NULL);
+        return NULL;
+    }
+    if (proprio) c->topo_nomes_donos[c->ntopo_nomes++] = (char *)dono;
+    int32_t ti = c->ntopo;
+    memset(&c->topo[ti].s, 0, sizeof(SimInfo));
+    c->ntopo++;
+    if (li >= 0) c->ligados_mod_topo[li] = ti + 1;
+    return &c->topo[ti].s;
 }
 
 /* `dataentity` é o único decorador resolvido em compilação desde 2026-12-09
@@ -9550,29 +10068,40 @@ static void tp_pre_stmt(C *c, Unidade *mod, PSNode *s, int decorado)
             grava_valor(c, mod, s->a);
             tp_escreve(c, tp_topo_poe(c, s->texto), s->texto);
             break;
-        case N_FUNCT_DECL:
+        case N_FUNCT_DECL: {
             if (!s->texto) return;
             memset(&c->grava, 0, sizeof(c->grava));
             c->grava.tem_valor = 1; c->grava.tipo = "funct"; c->grava.no = s;
-            c->grava.decl = s; c->grava.decorado = (unsigned char)decorado;
+            PSFuncSig *fs = func_sig_de(c, s);
+            if (fs) {
+                c->grava.func = fs;
+                c->grava.decorado = (unsigned char)(decorado || fs->decorado);
+            } else {
+                c->grava.decl = gemeo_de(c, s);
+                c->grava.decorado = (unsigned char)decorado;
+            }
             c->grava.declaracao = 1;
             tp_escreve(c, tp_topo_poe(c, s->texto), s->texto);
             break;
-        case N_ENTITY_DECL:
+        }
+        case N_ENTITY_DECL: {
             if (!s->texto) return;
             memset(&c->grava, 0, sizeof(c->grava));
-            c->grava.tem_valor = 1; c->grava.tipo = "Entity"; c->grava.no = s; c->grava.decl = s;
+            c->grava.tem_valor = 1; c->grava.tipo = "Entity"; c->grava.no = s;
+            c->grava.decl = gemeo_de(c, s);
             c->grava.declaracao = 1;
             tp_escreve(c, tp_topo_poe(c, s->texto), s->texto);
             break;
+        }
         case N_MODEL_DECL:
-        case N_ENUM_DECL:
+        case N_ENUM_DECL: {
             if (!s->texto) return;
             memset(&c->grava, 0, sizeof(c->grava));
-            c->grava.decl = s; c->grava.no = s;
+            c->grava.decl = gemeo_de(c, s); c->grava.no = s;
             c->grava.declaracao = 1;
             tp_escreve(c, tp_topo_poe(c, s->texto), s->texto);
             break;
+        }
         case N_IMPORT_STMT: {
             if (!s->texto || s->texto3 || (s->i2 > 0 && s->lista.n == 0)) return;
             char enc[512], base[256];
@@ -9582,7 +10111,7 @@ static void tp_pre_stmt(C *c, Unidade *mod, PSNode *s, int decorado)
             if (!eh_from) {
                 const char *nome = s->texto2 ? s->texto2 : (s->i2 == -1 || base[0] ? base : enc);
                 tp_grava_import(c, s, enc, NULL);
-                tp_escreve(c, tp_topo_poe(c, tp_guarda(c, nome)), nome);
+                tp_escreve(c, tp_topo_poe(c, nome), nome);
             } else {
                 for (int32_t i = 0; i < s->lista2.n; i++) {
                     const char *membro = s->lista2.itens[i]->texto;
@@ -9656,8 +10185,9 @@ static void calcula_exportados(C *c, Unidade *u)
             const char *nm = fonte[i];
             if (!eh_identificador(nm)) continue;
             if (ix_busca(&fora_ix, nm) >= 0 || ix_busca(&ja_ix, nm) >= 0) continue;
-            char *copia = strdup(nm);
-            if (!copia) goto sem_memoria;
+            char *copia = fonte[i];
+            if (passo == 0) u->mod_criados[i] = NULL;
+            else c->globais_gravados[i] = NULL;
             if (ix_poe(&ja_ix, copia, out->nexportados) != 0) { free(copia); goto sem_memoria; }
             out->exportados[out->nexportados++] = copia;
         }
@@ -9890,6 +10420,291 @@ static PSNode *poda(C *c, PSNode *n)
     return k;
 }
 
+/* ── a poda do TOPO: só a interface do módulo fica no `keep` ────────────
+ *
+ * A primeira versão da poda copiava pra arena `keep` o statement inteiro de
+ * topo (expressões, blocos, `x = x + 1`...) só porque a passada de tipos lia
+ * o RHS depois de todas as declarações. Num arquivo de 1 milhão de
+ * atribuições isso segurava ~800 MB de AST que ninguém mais consultava.
+ *
+ * O que outro arquivo/declaração consulta de um statement de topo é:
+ *   - funct/Entity/model/enum: o nó podado (cabeçalho + fatos do corpo);
+ *   - import: o nó para `resolve_estrela` e `estrelas[].no`;
+ *   - decorador de topo: o bloco com as declarações/privados que ele envolve;
+ *   - declaração `private`: o nó mínimo para `modulo_privado_em`;
+ *   - declarações aninhadas num statement executável (funct/lambda/Entity/
+ *     model/enum dentro de um `if`/expressão): o nó podado num bloco
+ *     sintético, para `gemeo_de`/`tipos_arq`.
+ * O resto — inclusive toda atribuição comum — não entra no `keep`.
+ * A passada de tipos relê o fonte numa terceira leitura passageira (ver
+ * `passada1_pre_fonte`), em vez de guardar o statement inteiro.
+ */
+static PSNode *poda_topo(C *c, PSNode *n, int decorado);
+
+static void colhe_decls(C *c, PSNode *n, PSNode *tmp)
+{
+    if (!n || CFALHOU(c) || fundo_demais(c, n, 1)) return;
+    while (n->kind == N_BINARY_OP) {
+        colhe_decls(c, n->b, tmp);
+        n = n->a;
+        if (!n) return;
+    }
+    if (n->kind == N_FUNCT_DECL || n->kind == N_LAMBDA_EXPR) {
+        poda_poe(c, tmp, poda_funct(c, n));
+        return;
+    }
+    if (n->kind == N_ENTITY_DECL || n->kind == N_MODEL_DECL || n->kind == N_ENUM_DECL) {
+        poda_poe(c, tmp, poda(c, n));
+        return;
+    }
+    colhe_decls(c, n->a, tmp);
+    colhe_decls(c, n->b, tmp);
+    colhe_decls(c, n->c, tmp);
+    colhe_decls(c, n->e, tmp);
+    for (int32_t i = 0; i < n->lista.n; i++)        colhe_decls(c, n->lista.itens[i], tmp);
+    for (int32_t i = 0; i < n->lista2.n; i++)       colhe_decls(c, n->lista2.itens[i], tmp);
+    for (int32_t i = 0; i < n->lista2_alias.n; i++) colhe_decls(c, n->lista2_alias.itens[i], tmp);
+}
+
+/* O bloco sintético que guarda só as declarações achadas num statement
+ * executável. `N_BLOCK` não é declaração de topo: `modulo_decl`/`modulo_privado`
+ * continuam sem enxergar o que nasceu dentro de um `if`, e `tp_coleta_tipos_arq`
+ * desce nele e registra os tipos/gêmeos. */
+static PSNode *bloco_de_decls(C *c, PSNode *origem, PSNode *tmp)
+{
+    if (tmp->lista.n == 0) return NULL;
+    PSNode *k = ps_node_novo(c->keep, N_BLOCK, origem ? origem->line : 0, origem ? origem->col : 0);
+    if (!k) { cerro(c, "sem memoria", NULL); return NULL; }
+    k->lista = tmp->lista;
+    return k;
+}
+
+/* Alvo de desempacotamento `private a, (b, c) = ...`: só a árvore de nomes
+ * que `modulo_privado_em` percorre; o RHS não fica. */
+/* `yield` no corpo de uma funct de topo, com a MESMA travessia e
+ * margem de `colhe_fatos`: a classificação em gerador tem que ser a que a
+ * poda antiga registrava no fato `N_YIELD_STMT` (para em funct/lambda e em
+ * tipo declarado no corpo; conta o yield de dentro de um `if`/laço etc.). */
+static int poda_tem_yield(C *c, PSNode *n)
+{
+    if (!n || CFALHOU(c) || fundo_demais(c, n, 1)) return 0;
+    while (n->kind == N_BINARY_OP) {
+        if (poda_tem_yield(c, n->b)) return 1;
+        n = n->a;
+        if (!n) return 0;
+    }
+    if (n->kind == N_FUNCT_DECL || n->kind == N_LAMBDA_EXPR
+            || n->kind == N_ENTITY_DECL || n->kind == N_MODEL_DECL
+            || n->kind == N_ENUM_DECL) return 0;
+    if (n->kind == N_YIELD_STMT) return 1;
+    if (poda_tem_yield(c, n->a) || poda_tem_yield(c, n->b)
+            || poda_tem_yield(c, n->c) || poda_tem_yield(c, n->e)) return 1;
+    for (int32_t i = 0; i < n->lista.n; i++)
+        if (poda_tem_yield(c, n->lista.itens[i])) return 1;
+    for (int32_t i = 0; i < n->lista2.n; i++)
+        if (poda_tem_yield(c, n->lista2.itens[i])) return 1;
+    for (int32_t i = 0; i < n->lista2_alias.n; i++)
+        if (poda_tem_yield(c, n->lista2_alias.itens[i])) return 1;
+    return 0;
+}
+
+/* A assinatura compacta de uma funct de topo, na arena `keep`, e o encaixe no
+ * array do programa (ordem do fonte). O que o checador consultava da AST
+ * inteira — nome, retorno, parâmetros (nomes, tipos, estrela e se há default),
+ * `async`/`yield`/private/decorado — fica aqui sem o PSNode de 160 bytes nem
+ * o gêmeo da poda. Um único pedido à arena leva o struct, o vetor de
+ * parâmetros, duas flags por parâmetro e os textos: antes eram 3-6 pedidos
+ * (cada um arredondado a 16 bytes). */
+static void poda_assina_funct(C *c, PSNode *n, int decorado)
+{
+    int32_t np = n->lista.n;
+    if (np > 0) {
+        PSNode *p0 = n->lista.itens[0];
+        if (!p0 || p0->kind != N_NAME) np = 0;
+    }
+    size_t total = sizeof(PSFuncSig) + sizeof(PSParamSig) * (size_t)np + 2u * (size_t)np;
+    if (n->texto) total += (size_t)(n->texto_len > 0 ? n->texto_len : (int)strlen(n->texto)) + 1;
+    if (n->texto2 && !ps_tipo_canonico(n->texto2)) total += strlen(n->texto2) + 1;
+    for (int32_t i = 0; i < np; i++) {
+        PSNode *p = n->lista.itens[i];
+        if (!p) continue;
+        if (p->texto)
+            total += (size_t)(p->texto_len > 0 ? p->texto_len : (int)strlen(p->texto)) + 1;
+        if (p->texto2 && !ps_tipo_canonico(p->texto2)) total += strlen(p->texto2) + 1;
+    }
+    char *bloco = ps_arena_alloc(c->keep, total);
+    if (!bloco) { cerro(c, "sem memoria", NULL); return; }
+    PSFuncSig *fs = (PSFuncSig *)bloco;
+    memset(fs, 0, sizeof(*fs));
+    char *q = bloco + sizeof(*fs);
+    uint8_t *pflags = NULL;
+    if (np > 0) {
+        fs->params = (PSParamSig *)q;
+        q += sizeof(PSParamSig) * (size_t)np;
+        pflags = (uint8_t *)q;
+        q += 2u * (size_t)np;
+        memset(fs->params, 0, sizeof(PSParamSig) * (size_t)np);
+        memset(pflags, 0, 2u * (size_t)np);
+        fs->nparams = np;
+    }
+    if (n->texto) {
+        int len = n->texto_len > 0 ? n->texto_len : (int)strlen(n->texto);
+        fs->nome = q;
+        memcpy(q, n->texto, (size_t)len);
+        q[len] = '\0'; q += len + 1;
+    }
+    if (n->texto2) {
+        const char *can = ps_tipo_canonico(n->texto2);
+        if (can) fs->ret = can;
+        else {
+            size_t len = strlen(n->texto2);
+            fs->ret = q;
+            memcpy(q, n->texto2, len + 1);
+            q += len + 1;
+        }
+    }
+    for (int32_t i = 0; i < np; i++) {
+        PSNode *p = n->lista.itens[i];
+        if (!p) continue;
+        PSParamSig *ps = &fs->params[i];
+        if (p->texto) {
+            int len = p->texto_len > 0 ? p->texto_len : (int)strlen(p->texto);
+            ps->nome = q;
+            memcpy(q, p->texto, (size_t)len);
+            q[len] = '\0'; q += len + 1;
+        }
+        if (p->texto2) {
+            const char *can = ps_tipo_canonico(p->texto2);
+            if (can) ps->tipo = can;
+            else {
+                size_t len = strlen(p->texto2);
+                ps->tipo = q;
+                memcpy(q, p->texto2, len + 1);
+                q += len + 1;
+            }
+        }
+        pflags[2 * i] = (uint8_t)p->i2;
+        pflags[2 * i + 1] = (uint8_t)(p->a != NULL);
+    }
+    fs->line = n->line;
+    fs->col = n->col;
+    fs->is_async = (uint8_t)(n->is_async != 0);
+    fs->tem_yield = (uint8_t)(poda_tem_yield(c, n->b) != 0);
+    fs->decorado = (uint8_t)(decorado != 0);
+    fs->is_private = (uint8_t)(n->is_private != 0);
+    PSPrograma *out = c->out;
+    if (out->nfunc_sigs + 1 > c->cap_func_sigs) {
+        int32_t novo = c->cap_func_sigs < 16 ? 16 : c->cap_func_sigs * 2;
+        PSFuncSig **nv = realloc(out->func_sigs, sizeof(PSFuncSig *) * (size_t)novo);
+        if (!nv) { cerro(c, "sem memoria", NULL); return; }
+        out->func_sigs = nv;
+        c->cap_func_sigs = novo;
+    }
+    out->func_sigs[out->nfunc_sigs++] = fs;
+}
+
+/* Entity/model/enum declarados no corpo de uma funct de topo (em
+ * qualquer profundidade, inclusive dentro de funct/lambda aninhadas): é só
+ * o que `tp_coleta_tipos_arq` precisa do corpo depois que a funct vira
+ * assinatura compacta. Cada tipo entra podado por `poda(c, n)`. */
+static void colhe_tipos_aninhados(C *c, PSNode *n, PSNode *tmp)
+{
+    if (!n || CFALHOU(c) || fundo_demais(c, n, 1)) return;
+    while (n->kind == N_BINARY_OP) {
+        colhe_tipos_aninhados(c, n->b, tmp);
+        n = n->a;
+        if (!n) return;
+    }
+    if (n->kind == N_ENTITY_DECL || n->kind == N_MODEL_DECL || n->kind == N_ENUM_DECL) {
+        poda_poe(c, tmp, poda(c, n));
+        return;
+    }
+    colhe_tipos_aninhados(c, n->a, tmp);
+    colhe_tipos_aninhados(c, n->b, tmp);
+    colhe_tipos_aninhados(c, n->c, tmp);
+    colhe_tipos_aninhados(c, n->e, tmp);
+    for (int32_t i = 0; i < n->lista.n; i++)        colhe_tipos_aninhados(c, n->lista.itens[i], tmp);
+    for (int32_t i = 0; i < n->lista2.n; i++)       colhe_tipos_aninhados(c, n->lista2.itens[i], tmp);
+    for (int32_t i = 0; i < n->lista2_alias.n; i++) colhe_tipos_aninhados(c, n->lista2_alias.itens[i], tmp);
+}
+
+static PSNode *poda_alvo_nomes(C *c, PSNode *n)
+{
+    if (!n) return NULL;
+    PSNode *k = copia_raso(c, n);
+    if (!k) return NULL;
+    k->a = poda_alvo_nomes(c, n->a);
+    k->b = poda_alvo_nomes(c, n->b);
+    k->c = poda_alvo_nomes(c, n->c);
+    k->e = poda_alvo_nomes(c, n->e);
+    for (int32_t i = 0; i < n->lista.n; i++)
+        poda_poe(c, k, poda_alvo_nomes(c, n->lista.itens[i]));
+    return k;
+}
+
+static PSNode *poda_topo(C *c, PSNode *n, int decorado)
+{
+    if (!n || CFALHOU(c) || fundo_demais(c, n, 1)) return NULL;
+    switch (n->kind) {
+        case N_FUNCT_DECL: {
+            /* Toda funct declarada no topo (pública ou private, decorada ou
+             * não) vira assinatura compacta. Os tipos aninhados no corpo
+             * ainda precisam do `tipos_arq`; o resto da AST não fica no
+             * `keep`. */
+            poda_assina_funct(c, n, decorado);
+            if (CFALHOU(c)) return NULL;
+            PSNode tmp;
+            memset(&tmp, 0, sizeof(tmp));
+            colhe_tipos_aninhados(c, n->b, &tmp);
+            return bloco_de_decls(c, n, &tmp);
+        }
+        case N_LAMBDA_EXPR:
+            return poda_funct(c, n);
+        case N_ENTITY_DECL: case N_MODEL_DECL: case N_ENUM_DECL:
+            return poda(c, n);
+        case N_IMPORT_STMT:
+            return poda(c, n);
+        case N_DECORATOR_STMT: {
+            int deco = decorado || (n->a && !tp_decorador_embutido(n->a));
+            PSNode *k = copia_raso(c, n);
+            if (!k) return NULL;
+            k->a = poda(c, n->a);
+            if (n->b && n->b->kind == N_BLOCK) {
+                k->b = copia_raso(c, n->b);
+                if (!k->b) return NULL;
+                for (int32_t i = 0; i < n->b->lista.n; i++) {
+                    PSNode *d = poda_topo(c, n->b->lista.itens[i], deco);
+                    if (d) poda_poe(c, k->b, d);
+                }
+            } else if (n->b) {
+                k->b = poda(c, n->b);
+            }
+            return k;
+        }
+        default:
+            break;
+    }
+    if (n->is_private) {
+        PSNode *k = NULL;
+        if (n->kind == N_VAR_DECL || n->kind == N_FIELD_DECL || n->kind == N_ASSIGNMENT) {
+            k = copia_raso(c, n);
+        } else if (n->kind == N_UNPACK_ASSIGNMENT) {
+            k = copia_raso(c, n);
+            if (k) k->a = poda_alvo_nomes(c, n->a);
+        }
+        if (!k) return NULL;
+        PSNode tmp;
+        memset(&tmp, 0, sizeof(tmp));
+        colhe_decls(c, n, &tmp);
+        if (tmp.lista.n > 0) k->b = bloco_de_decls(c, n, &tmp);
+        return k;
+    }
+    PSNode tmp;
+    memset(&tmp, 0, sizeof(tmp));
+    colhe_decls(c, n, &tmp);
+    return bloco_de_decls(c, n, &tmp);
+}
+
 /* ── as duas passadas ───────────────────────────────────────────────────── */
 static void compila_prepara(C *c, PSPrograma *out, const PSResolvedor *resolve)
 {
@@ -9987,18 +10802,51 @@ static void passada1_stmt(C *c, PSNode *cheia, PSNode *podada)
     if (!c->range_ligado && liga_o_nome(c, cheia, "range")) c->range_ligado = 1;
 }
 
-/* Fim da primeira passada: o que precisa de TODAS as declarações colhidas. */
+/* Método sem `self`: acusa e sintetiza ANTES de qualquer chamada ser
+ * conferida. Roda sobre os tipos do `keep`, onde os nós vivem até o fim. */
+static void passada1_fim_tipos(C *c)
+{
+    if (CFALHOU(c)) return;
+    for (int32_t i = 0; i < c->ntipos_arq && !CFALHOU(c); i++)
+        tp_self_dos_metodos(c, c->tipos_arq[i]);
+}
+
+/* Fim da primeira passada com a AST inteira na memória (`ps_compila_com`). */
 static void passada1_fim(C *c, PSNode *programa)
 {
     if (!programa || CFALHOU(c)) return;
-    /* método sem `self`: acusa e sintetiza ANTES de qualquer chamada ser conferida */
-    for (int32_t i = 0; i < c->ntipos_arq && !CFALHOU(c); i++)
-        tp_self_dos_metodos(c, c->tipos_arq[i]);
+    passada1_fim_tipos(c);
     Unidade mod;
     memset(&mod, 0, sizeof(mod));
     mod.eh_modulo = 1;
     for (int32_t i = 0; i < programa->lista.n && !CFALHOU(c); i++)
         tp_pre_stmt(c, &mod, programa->lista.itens[i], 0);
+}
+
+/* Fim da primeira passada no compilador incremental (`ps_compila_fonte`): o
+ * `keep` só guarda a interface, então a passada de tipos relê o fonte numa
+ * terceira leitura passageira — a árvore de cada declaração é podada logo
+ * depois de `tp_pre_stmt`, sem entrar no `keep`. Nomes e declarações que o
+ * estado do compilador guarda são estabilizados (`tp_topo_poe`,
+ * `gemeo_de`, `tp_guarda`). */
+static void passada1_pre_fonte(C *c, const char *fonte, size_t len)
+{
+    if (CFALHOU(c)) return;
+    PSParserInc *pi = ps_parse_inc_abre(fonte, len, 0);
+    if (!pi) { cerro(c, "sem memoria", NULL); return; }
+    Unidade mod;
+    memset(&mod, 0, sizeof(mod));
+    mod.eh_modulo = 1;
+    while (!CFALHOU(c)) {
+        PSNode *s = ps_parse_inc_proxima(pi);
+        if (!s) {
+            if (!ps_parse_inc_resultado(pi)->ok) cerro(c, "erro de sintaxe na releitura do fonte", NULL);
+            break;
+        }
+        topo_campo_vira_var(s);
+        tp_pre_stmt(c, &mod, s, 0);
+    }
+    ps_parse_inc_fecha(pi, NULL);
 }
 
 /* Segunda passada, uma declaração de topo: o código dela. O `self`
@@ -10098,8 +10946,8 @@ PSPrograma *ps_compila_fonte(const char *fonte, size_t len, int recupera,
         if (!s) break;
         PSParseResult *rp = ps_parse_inc_resultado(pi);
         if (!out->ok || !rp->ok || rp->nerros > 0 || !ps_parse_inc_lexer(pi)->ok) continue;
-        PSNode *k = poda(&c, s);
-        if (!k || ps_vec_push(c.keep, &programa->lista, k) != 0) { cerro(&c, "sem memoria", NULL); continue; }
+        PSNode *k = poda_topo(&c, s, 0);
+        if (k && ps_vec_push(c.keep, &programa->lista, k) != 0) { cerro(&c, "sem memoria", NULL); continue; }
         passada1_stmt(&c, s, k);
     }
     {
@@ -10120,7 +10968,8 @@ PSPrograma *ps_compila_fonte(const char *fonte, size_t len, int recupera,
         ps_compila_free(out);
         return NULL;
     }
-    passada1_fim(&c, programa);
+    passada1_fim_tipos(&c);
+    passada1_pre_fonte(&c, fonte, len);
 
     /* SEGUNDA PASSADA: lê de novo, gera o código de cada declaração e a
      * solta. A sintaxe já foi aprovada: o mesmo fonte, o mesmo parser. */
@@ -10180,14 +11029,31 @@ static void efeito_pilha(const PSPrograma *prog, int32_t op, int32_t arg,
  * desbalanceado (um ramo deixa um valor que o outro não deixa): invariante
  * no binário de debug; no normal a cota só cresce (vale a maior, e ela é
  * repropagada, com um teto de passadas pra não girar). */
-static void pilha_chega(int32_t *prof, int32_t *fila, int32_t *nf, int32_t n,
-                        int32_t i, int32_t d, int32_t *maximo, int32_t *maximo_i, int32_t *repro)
+static void pilha_fila_poe(int32_t **fila, int32_t *cap, int32_t *nf, int32_t i, int32_t *sem_mem)
 {
-    if (i < 0 || i >= n || d < 0) return;
-    if (prof[i] < 0) { prof[i] = d; fila[(*nf)++] = i; return; }
+    if (*sem_mem) return;
+    if (*nf >= *cap) {
+        int32_t novo = *cap < 64 ? 64 : *cap * 2;
+        int32_t *nv = realloc(*fila, sizeof(int32_t) * (size_t)novo);
+        if (!nv) { *sem_mem = 1; return; }
+        *fila = nv; *cap = novo;
+    }
+    (*fila)[(*nf)++] = i;
+}
+
+static void pilha_chega(int32_t *prof, int32_t **fila, int32_t *cap, int32_t *nf, int32_t n,
+                        int32_t i, int32_t d, int32_t *maximo, int32_t *maximo_i, int32_t *repro,
+                        int32_t *sem_mem)
+{
+    if (*sem_mem || i < 0 || i >= n || d < 0) return;
+    if (prof[i] < 0) { prof[i] = d; pilha_fila_poe(fila, cap, nf, i, sem_mem); return; }
     if (prof[i] == d) return;
     PS_ASSERT_MSG(prof[i] == d, "pilha desbalanceada na instrucao %d: %d e %d", (int)i, (int)prof[i], (int)d);
-    if (d > prof[i] && *repro < 8 * n) { prof[i] = d; fila[(*nf)++] = i; (*repro)++; }
+    if (d > prof[i] && *repro < 8 * n) {
+        prof[i] = d;
+        pilha_fila_poe(fila, cap, nf, i, sem_mem);
+        (*repro)++;
+    }
     if (d > *maximo) { *maximo = d; *maximo_i = i; }
 }
 
@@ -10205,12 +11071,13 @@ static int32_t ps_pilha_max_do_codigo(const PSPrograma *prog, const int32_t *cod
     *ip_max = 0;
     if (n <= 0 || !code) return 0;
     int32_t *prof = malloc(sizeof(int32_t) * (size_t)n);
-    int32_t *fila = malloc(sizeof(int32_t) * (size_t)(9 * (size_t)n + 1));
+    int32_t cap = n + 1, sem_mem = 0;
+    int32_t *fila = malloc(sizeof(int32_t) * (size_t)cap);
     if (!prof || !fila) { free(prof); free(fila); return n + 8; }   /* sem memória: a cota antiga, folgada */
     for (int32_t i = 0; i < n; i++) prof[i] = -1;
     int32_t nf = 0, maximo = 0, maximo_i = 0, repro = 0;
     prof[0] = 0; fila[nf++] = 0;
-    while (nf > 0) {
+    while (nf > 0 && !sem_mem) {
         int32_t i = fila[--nf];
         int32_t d = prof[i], op = code[2 * i], arg = code[2 * i + 1];
         /* o máximo é medido na ENTRADA da instrução: a que o alcança é a que
@@ -10225,41 +11092,41 @@ static int32_t ps_pilha_max_do_codigo(const PSPrograma *prog, const int32_t *cod
         if (d2 < 0) d2 = 0;
         switch (op) {
             case OP_JUMP:
-                pilha_chega(prof, fila, &nf, n, arg / 2, d2, &maximo, &maximo_i, &repro);
+                pilha_chega(prof, &fila, &cap, &nf, n, arg / 2, d2, &maximo, &maximo_i, &repro, &sem_mem);
                 break;
             case OP_JUMP_IF_FALSE: case OP_JUMP_IF_TRUE: case OP_JUMP_IF_SET:
             case OP_JF_LT: case OP_JF_GT: case OP_JF_LE: case OP_JF_GE: case OP_JF_EQ: case OP_JF_NE:
             case OP_SKIP_IF_IMPORT:
-                pilha_chega(prof, fila, &nf, n, i + 1, d2, &maximo, &maximo_i, &repro);
-                pilha_chega(prof, fila, &nf, n, arg / 2, d2, &maximo, &maximo_i, &repro);
+                pilha_chega(prof, &fila, &cap, &nf, n, i + 1, d2, &maximo, &maximo_i, &repro, &sem_mem);
+                pilha_chega(prof, &fila, &cap, &nf, n, arg / 2, d2, &maximo, &maximo_i, &repro, &sem_mem);
                 break;
             case OP_ITER_NEXT:        /* saída do laço: tira [cont, idx] */
-                pilha_chega(prof, fila, &nf, n, i + 1, d2, &maximo, &maximo_i, &repro);
-                pilha_chega(prof, fila, &nf, n, arg / 2, d - 2, &maximo, &maximo_i, &repro);
+                pilha_chega(prof, &fila, &cap, &nf, n, i + 1, d2, &maximo, &maximo_i, &repro, &sem_mem);
+                pilha_chega(prof, &fila, &cap, &nf, n, arg / 2, d - 2, &maximo, &maximo_i, &repro, &sem_mem);
                 break;
             case OP_ITER_RANGE:       /* saída do laço: tira [ini, quant, passo, i] */
-                pilha_chega(prof, fila, &nf, n, i + 1, d2, &maximo, &maximo_i, &repro);
-                pilha_chega(prof, fila, &nf, n, arg / 2, d - 4, &maximo, &maximo_i, &repro);
+                pilha_chega(prof, &fila, &cap, &nf, n, i + 1, d2, &maximo, &maximo_i, &repro, &sem_mem);
+                pilha_chega(prof, &fila, &cap, &nf, n, arg / 2, d - 4, &maximo, &maximo_i, &repro, &sem_mem);
                 break;
             case OP_JUMP_SE_UNSET:    /* quando salta, tira o UNSET */
-                pilha_chega(prof, fila, &nf, n, i + 1, d2, &maximo, &maximo_i, &repro);
-                pilha_chega(prof, fila, &nf, n, arg / 2, d - 1, &maximo, &maximo_i, &repro);
+                pilha_chega(prof, &fila, &cap, &nf, n, i + 1, d2, &maximo, &maximo_i, &repro, &sem_mem);
+                pilha_chega(prof, &fila, &cap, &nf, n, arg / 2, d - 1, &maximo, &maximo_i, &repro, &sem_mem);
                 break;
             case OP_SETUP_TRY:        /* o handler entra com a mensagem no topo */
-                pilha_chega(prof, fila, &nf, n, i + 1, d2, &maximo, &maximo_i, &repro);
-                pilha_chega(prof, fila, &nf, n, arg / 2, d + 1, &maximo, &maximo_i, &repro);
+                pilha_chega(prof, &fila, &cap, &nf, n, i + 1, d2, &maximo, &maximo_i, &repro, &sem_mem);
+                pilha_chega(prof, &fila, &cap, &nf, n, arg / 2, d + 1, &maximo, &maximo_i, &repro, &sem_mem);
                 break;
             case OP_RETURN: case OP_HALT: case OP_RAISE: case OP_RERAISE:
                 break;                /* sem caminho que segue */
             default:
-                pilha_chega(prof, fila, &nf, n, i + 1, d2, &maximo, &maximo_i, &repro);
+                pilha_chega(prof, &fila, &cap, &nf, n, i + 1, d2, &maximo, &maximo_i, &repro, &sem_mem);
                 break;
         }
     }
     free(prof);
     free(fila);
     *ip_max = maximo_i;
-    return maximo;
+    return sem_mem ? n + 8 : maximo;
 }
 
 static void compila_termina(C *c, Unidade *u)
@@ -10294,6 +11161,8 @@ static void compila_termina(C *c, Unidade *u)
     free(c->self_sint);
     for (int32_t i = 0; i < c->ntpool; i++) free(c->tpool[i]);
     free(c->tpool);
+    for (int32_t i = 0; i < c->ntopo_nomes; i++) free(c->topo_nomes_donos[i]);
+    free(c->topo_nomes_donos);
     free(c->topo);
     free(c->fin_pend);
     free(c->try_corpos);
@@ -10304,13 +11173,12 @@ static void compila_termina(C *c, Unidade *u)
         saltos_solta(&c->lacos[i].continues);
     }
     c->nlacos = 0;
-    ix_solta(&c->ix_topo);
-    for (int32_t i = 0; i < c->nligados_mod; i++) free(c->ligados_mod[i]);
+    free(c->ligados_mod_topo);
+    ix_solta(&c->ix_topo_extra);
     free(c->ligados_mod);
     ix_solta(&c->ix_ligados_mod);
-    for (int32_t i = 0; i < c->nligados_mod_raso; i++) free(c->ligados_mod_raso[i]);
-    free(c->ligados_mod_raso);
-    ix_solta(&c->ix_ligados_mod_raso);
+    ps_arena_free(&c->ligados_arena);
+    free(c->ligados_mod_raso_flags);
     ix_solta(&c->ix_globais);        /* as chaves são do programa de saída: só o índice sai */
     free(c->tipos_arq);
     free(c->gemeos);
@@ -10358,6 +11226,10 @@ void ps_compila_free(PSPrograma *p)
 {
     if (!p) return;
     for (int32_t i = 0; i < p->nprotos; i++) {
+        if (p->protos[i].bloco) {
+            free(p->protos[i].bloco);
+            continue;
+        }
         free(p->protos[i].nome);
         free(p->protos[i].code);
         free(p->protos[i].linhas);
@@ -10372,8 +11244,11 @@ void ps_compila_free(PSPrograma *p)
                 free(p->protos[i].param_tipos[k]);
             free(p->protos[i].param_tipos);
         }
-        for (int32_t k = 0; k < p->protos[i].nconsts; k++)
-            free(p->protos[i].consts[k].s);
+        for (int32_t k = 0; k < p->protos[i].nconsts; k++) {
+            PSConst *kc = &p->protos[i].consts[k];
+            if (kc->kind == K_STR || kc->kind == K_BIGINT || kc->kind == K_BYTES)
+                ps_const_str_free(kc->s);
+        }
         free(p->protos[i].consts);
         free(p->protos[i].upvals);
         if (p->protos[i].upval_nomes) {
@@ -10387,7 +11262,7 @@ void ps_compila_free(PSPrograma *p)
         free(p->protos[i].faixas_classe);
     }
     free(p->protos);
-    for (int32_t i = 0; i < p->nglobais; i++) free(p->globais[i]);
+    ps_arena_free(&p->globais_arena);
     free(p->globais);
     for (int32_t i = 0; i < p->nclasses; i++) {
         free(p->classes[i].nome);
@@ -10432,6 +11307,9 @@ void ps_compila_free(PSPrograma *p)
     free(p->priv_cols);
     for (int32_t i = 0; i < p->nexportados; i++) free(p->exportados[i]);
     free(p->exportados);
+    /* só o vetor: as assinaturas e seus textos são da arena `keep`, que já
+     * pode ter sido liberada por `ps_parse_free` antes daqui */
+    free(p->func_sigs);
     free(p->erros_tipo);
     free(p);
 }

@@ -15,6 +15,8 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "ps_ast.h"
 #include "ps_lexer.h"
@@ -38,11 +40,40 @@ typedef enum { K_NULL = 0, K_BOOL, K_INT, K_FLO, K_STR, K_BIGINT, K_BYTES } PSCo
 
 typedef struct {
     PSConstKind kind;
-    int64_t     i;      /* K_INT, K_BOOL */
-    double      d;      /* K_FLO */
-    char       *s;      /* K_STR — dono da memória */
-    int32_t     slen;
+    union {
+        int64_t i;      /* K_INT, K_BOOL */
+        double  d;      /* K_FLO */
+        char   *s;      /* K_STR/K_BIGINT/K_BYTES: dono (com o tamanho antes) */
+    };
 } PSConst;
+
+/* Os textos de constante levam o tamanho de 4 bytes antes do ponteiro (o
+ * struct fica 16 bytes em vez de 24: num arquivo com 1 milhão de functs são
+ * 2-3 constantes pequenas por proto). O ponteiro continua sendo o do texto,
+ * então `ps_const_slen` lê o cabeçalho e o dono solta por `ps_const_str_free`. */
+static inline char *ps_const_str_novo(const char *s, int32_t n)
+{
+    int32_t *b = (int32_t *)malloc((size_t)n + 1 + sizeof(int32_t));
+    if (!b) return NULL;
+    b[0] = n;
+    char *p = (char *)(b + 1);
+    if (n > 0 && s) memcpy(p, s, (size_t)n);
+    p[n] = '\0';
+    return p;
+}
+
+static inline int32_t ps_const_slen(const PSConst *k)
+{
+    int32_t n = 0;
+    if (k && (k->kind == K_STR || k->kind == K_BIGINT || k->kind == K_BYTES) && k->s)
+        memcpy(&n, k->s - sizeof(int32_t), sizeof(n));
+    return n;
+}
+
+static inline void ps_const_str_free(char *s)
+{
+    if (s) free(s - sizeof(int32_t));
+}
 
 /* Uma variável capturada por uma funct ANINHADA. `em_local` diz de onde ela
  * vem quando o closure é montado: 1 = célula que está num slot local do frame
@@ -98,6 +129,8 @@ typedef struct {
 } PSMembroDecl;
 
 typedef struct {
+    /* Agrupado por tamanho (8, 4, 2, 1): os campos estavam misturados e
+     * havia 8 bytes de buraco entre os ponteiros e os inteiros. */
     char    *nome;
     int32_t *code;      /* pares [opcode, arg] */
     int32_t *linhas;    /* linha do fonte de cada INSTRUÇÃO (ncode/2 entradas:
@@ -105,35 +138,7 @@ typedef struct {
                          * runtime dizer ONDE aconteceu */
     int32_t *colunas;   /* coluna do fonte de cada instrução (idem) — pro
                          * cursor `^^^` cair na posição certa */
-    int32_t  ncode;
-    /* Profundidade máxima da pilha de valores que o código alcança, medida do
-     * início do frame: um passo sobre o código pronto
-     * (`ps_pilha_max_do_codigo`), com o efeito de cada opcode (a coluna
-     * `tira`/`deixa` de `ps_opcodes.def`) e fila de trabalho pelos alvos de
-     * salto. É a cota exata de toda entrada de frame na VM. */
-    int32_t  pilha_max;
-    int32_t  pilha_max_ip;  /* a instrução que chega a `pilha_max`: onde o erro de cota aponta */
     PSConst *consts;
-    int32_t  nconsts;
-    int32_t  nlocals;
-    int32_t  nparams;     /* só os parâmetros FIXOS (sem `*args`/`**kwarg`) */
-    int32_t  ndefaults;   /* quantos parâmetros finais têm valor padrão */
-    /* `funct f(a, *args, **kwarg)`: o slot local que recebe a tup dos
-     * posicionais excedentes e o do dict dos nomeados sem parâmetro. -1 =
-     * a funct não tem. Ficam FORA de `nparams`/`param_nomes`: `args=1` na
-     * chamada não casa com o parâmetro, cai no dict como qualquer nome. */
-    int32_t  slot_vararg;
-    int32_t  slot_kwarg;
-    int32_t  eh_gerador;  /* contém `yield` — chamar cria gerador, não frame */
-    int32_t  eh_async;    /* `async funct` — chamar cria fibra+future, não roda inline */
-    /* `@static`: chamável direto na Entity (`Classe.metodo()`), sem instância.
-     * Sem esta marca a VM tinha que ADIVINHAR pelo 1º parâmetro chamar-se
-     * `self` — e aí `Classe.metodoNormal()` passava batido, dropava o self em
-     * silêncio e o erro saía no parâmetro seguinte. */
-    int32_t  eh_static;
-    /* `nonnull funct`: o gerador confere o Null passado já na chamada (o
-     * prólogo, que tem o CHECK_NONNULL, só roda no 1º pedido) */
-    int32_t  eh_nonnull;
     /* Nome de cada parâmetro, na ordem. Só existe pra resolver argumento
      * nomeado em runtime — o call site não sabe qual função vai chamar. */
     char   **param_nomes;
@@ -144,21 +149,56 @@ typedef struct {
     /* Variáveis de fora que esta funct captura (closure). Vazio na maioria
      * das functs: só uma funct DECLARADA DENTRO de outra tem upvalue. */
     PSUpval *upvals;
-    int32_t  nupvals;
     char   **upval_nomes;   /* nome de cada upvalue — só pra mensagem de erro */
     /* Tabela de variáveis locais com faixa de vida — só o debugger usa. */
     PSVarDbg *vars;
+    /* Trechos deste proto que são corpo de uma classe e rodam aqui, na
+     * unidade de fora: o inicializador de campo `static` e a expressão do
+     * decorador de método. Cada faixa [ip_ini, ip_fim) diz a classe. */
+    PSFaixaClasse *faixas_classe;
+    /* Bloco único com os vetores/textos do proto (ver `proto_coalesce`):
+     * quando não NULL, os ponteiros acima apontam para dentro dele e ele é
+     * solto de uma vez só. Módulos e protos gigantes ficam no caminho antigo
+     * (NULL). */
+    void          *bloco;
+
+    int32_t  ncode;
+    /* Profundidade máxima da pilha de valores que o código alcança, medida do
+     * início do frame: um passo sobre o código pronto
+     * (`ps_pilha_max_do_codigo`), com o efeito de cada opcode (a coluna
+     * `tira`/`deixa` de `ps_opcodes.def`) e fila de trabalho pelos alvos de
+     * salto. É a cota exata de toda entrada de frame na VM. */
+    int32_t  pilha_max;
+    int32_t  pilha_max_ip;  /* a instrução que chega a `pilha_max`: onde o erro de cota aponta */
+    int32_t  nconsts;
+    int32_t  nlocals;
+    /* `funct f(a, *args, **kwarg)`: o slot local que recebe a tup dos
+     * posicionais excedentes e o do dict dos nomeados sem parâmetro. -1 =
+     * a funct não tem. Ficam FORA de `nparams`/`param_nomes`: `args=1` na
+     * chamada não casa com o parâmetro, cai no dict como qualquer nome. */
+    int32_t  slot_vararg;
+    int32_t  slot_kwarg;
+    int32_t  nupvals;
     int32_t   nvars;
     /* A classe (índice do descritor em `classes`) em cujo corpo este código
      * foi ESCRITO: método, `__init__` gerado, e a lambda e a funct aninhada
      * dentro deles. -1 = fora de classe. É o "de dentro" do `private`: quem
      * acessa é o código escrito na classe, não o proto que está rodando. */
     int32_t   classe;
-    /* Trechos deste proto que são corpo de uma classe e rodam aqui, na
-     * unidade de fora: o inicializador de campo `static` e a expressão do
-     * decorador de método. Cada faixa [ip_ini, ip_fim) diz a classe. */
-    PSFaixaClasse *faixas_classe;
     int32_t        nfaixas_classe;
+
+    uint16_t nparams;     /* só os parâmetros FIXOS (sem `*args`/`**kwarg`) */
+    uint16_t ndefaults;   /* quantos parâmetros finais têm valor padrão */
+    uint8_t  eh_gerador;  /* contém `yield` — chamar cria gerador, não frame */
+    uint8_t  eh_async;    /* `async funct` — chamar cria fibra+future, não roda inline */
+    /* `@static`: chamável direto na Entity (`Classe.metodo()`), sem instância.
+     * Sem esta marca a VM tinha que ADIVINHAR pelo 1º parâmetro chamar-se
+     * `self` — e aí `Classe.metodoNormal()` passava batido, dropava o self em
+     * silêncio e o erro saía no parâmetro seguinte. */
+    uint8_t  eh_static;
+    /* `nonnull funct`: o gerador confere o Null passado já na chamada (o
+     * prólogo, que tem o CHECK_NONNULL, só roda no 1º pedido) */
+    uint8_t  eh_nonnull;
 } PSProto;
 
 /* Descritor de Entity produzido pela compilação. Os PAIS não entram aqui:
@@ -264,6 +304,29 @@ typedef struct {
     char    nome_arq[64];
 } PSErroTipo;
 
+/* Assinatura de uma funct de topo, sem a AST inteira. Os textos e o vetor
+ * `params` vivem na arena `keep` do módulo; `a` de um parâmetro da AST só
+ * interessava como marca "tem default", então não é copiado. */
+typedef struct {
+    const char *nome;
+    const char *tipo;
+    /* i2 (0 = fixo, 1 = *args, 2 = **kwarg) e tem_default ficam no vetor de
+     * duas flags por parâmetro logo depois deste array, dentro do mesmo
+     * bloco da assinatura: o struct de 24 bytes vira 16 + 2. */
+} PSParamSig;
+
+typedef struct {
+    const char *nome;
+    const char *ret;         /* tipo escrito canônico, ou NULL */
+    PSParamSig *params;
+    int32_t     nparams;
+    int32_t     line, col;   /* casa a declaração nas duas releituras */
+    uint8_t     is_async;
+    uint8_t     tem_yield;
+    uint8_t     decorado;
+    uint8_t     is_private;
+} PSFuncSig;
+
 typedef struct {
     PSProto *protos;    /* índice 0 = módulo */
     int32_t  nprotos;
@@ -318,6 +381,13 @@ typedef struct {
     int      erro_do_programa;
     PSErroTipo *erros_tipo;
     int32_t     nerros_tipo;
+
+    /* Functs públicas de topo, na ordem do fonte. O array é do programa; as
+     * assinaturas e seus textos pertencem à arena `keep`. */
+    PSFuncSig **func_sigs;
+    int32_t     nfunc_sigs;
+    /* Textos dos nomes de `globais` (soltos de uma vez em ps_compila_free). */
+    PSArena     globais_arena;
 } PSPrograma;
 
 /* `import *` é resolvido NA COMPILAÇÃO: o compilador pergunta quais nomes o
@@ -344,6 +414,11 @@ typedef struct {
     const char  *caminho;        /* absoluto — vai na mensagem do ImportError */
     char       **exportados;
     int32_t      nexportados;
+    /* Assinaturas compactas das functs públicas de topo. O array passa do
+     * programa ao cache do módulo; os nós de Entity/model/enum continuam em
+     * `programa`. */
+    PSFuncSig  **func_sigs;
+    int32_t      nfunc_sigs;
     int          incompleto;
     /* O módulo foi achado mas NÃO compila (sintaxe ou tipo): a classe e a
      * frase do primeiro erro, as mesmas que o import daria rodando. */
