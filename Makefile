@@ -85,7 +85,7 @@ INC_POOL := -I$(VM) -I$(LIBS) -I/usr/include/postgresql -I/usr/include/mariadb \
             -DUTF8PROC_EXPORTS -I/usr/include/libmongoc-1.0 -I/usr/include/libbson-1.0 \
             $(MONGO2_INC)
 FONTES  := $(VM)/ps_lexer.c $(VM)/ps_ast.c $(VM)/ps_parser.c \
-           $(VM)/ps_compiler.c $(VM)/ps_pilha.c $(LIBS)/libhash.c $(LIBS)/libregex.c $(LIBS)/libmail.c $(LIBS)/libhttp.c $(LIBS)/libqr.c $(LIBS)/libdb.c $(LIBS)/libmongo.c $(LIBS)/libjinker.c $(VM)/ps_pkg.c $(VM)/ps_debug.c $(VM)/ps_retornos.c $(VM)/ps_so.c $(LIBS)/tbunicode.c $(HELPERS)/ps_helper.c $(VM)/jinga_vm.c $(VM)/vm_debug.c $(VM)/drv_qr.c $(VM)/drv_mail.c $(VM)/drv_mongo.c $(VM)/drv_db.c $(VM)/drv_http.c $(VM)/main.c
+           $(VM)/ps_compiler.c $(VM)/ps_pilha.c $(LIBS)/libhash.c $(LIBS)/libregex.c $(LIBS)/libmail.c $(LIBS)/libhttp.c $(LIBS)/libqr.c $(LIBS)/libdb.c $(LIBS)/libmongo.c $(LIBS)/libjinker.c $(VM)/ps_pkg.c $(VM)/ps_debug.c $(VM)/ps_retornos.c $(VM)/ps_so.c $(LIBS)/tbunicode.c $(HELPERS)/ps_helper.c $(VM)/jinga_vm.c $(VM)/vm_debug.c $(VM)/drv_qr.c $(VM)/drv_mail.c $(VM)/drv_mongo.c $(VM)/drv_db.c $(VM)/drv_http.c $(VM)/jinker.c $(VM)/main.c
 
 
 MK := $(lastword $(MAKEFILE_LIST))
