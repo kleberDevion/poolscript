@@ -20,7 +20,7 @@ PoolFile f = os.loadFile("temp_d/nota.txt")
 ## Uso
 
 ```ps
-linha = f.readline()
+byte linha = f.readline()
 while linha != b"" {
     post(linha.strip().decode())
     linha = f.readline()
