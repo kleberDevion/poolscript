@@ -43,6 +43,11 @@ a página do módulo (`docs/psodbc.md`). Um nome velho num deles passa por
   `./bin/pool scripts/conserta_barra_doc.pr --portao`. `audita_doc` sai != 0
   se QUALQUER página diverge do motor (título, parâmetros, tipo de retorno)
   e é pré-condição do `make check`.
+- **Divergência crônica doc × motor é falha de gestão, não dívida aceita.**
+  Mudança de sintaxe/tipo no parser (`vm/ps_parser.c`, `vm/ps_tipos.def`,
+  `vm/ps_simbolos.def`) tem que atualizar `docs/linguagem/gramatica.md` e o
+  reconhecedor/gerador no mesmo commit, com o P4 (`confere_gramatica.pr`)
+  verde. Não se normaliza deixar esse portão vermelho.
 - A catraca `teste/portoes_conhecidas.txt` foi esvaziada no commit `1d5213b`;
   não a recrie para "calar" falha nova — corrija a doc.
 - No Jinga atual a sintaxe é `{ }`, não `:` (ex.: `try { ... } catch (E e) { }`);

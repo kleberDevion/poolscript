@@ -88,8 +88,8 @@ NULL := Null
 # a cor: 3 ou 6 dígitos hexadecimais, ou um dos nomes
 COLOR := <([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|red|green|blue|yellow|cyan|magenta|white|black|purple|orange|pink|gray|grey|lime|teal)>
 
-# as 64 palavras reservadas (vm/ps_simbolos.def)
-KW := if|else|elif|while|for|each|in|is|and|or|not|Not|funct|return|continue|break|pass|model|enum|async|await|try|catch|as|of|using|import|from|PUSH|GET|str|int|long|flo|bool|post|input|addEnd|char|list|Class|class|type|Entity|self|private|public|match|case|yield|raise|finally|to|count|global|POST|PUT|DELETE|JSON|json|dict|tup|Object|object
+# as 63 palavras reservadas (vm/ps_simbolos.def)
+KW := if|else|elif|while|for|each|in|is|and|or|not|Not|funct|return|continue|break|pass|model|enum|async|await|try|catch|as|of|using|import|from|PUSH|GET|str|int|long|flo|bool|post|input|addEnd|char|list|Class|class|type|Entity|self|private|public|match|case|yield|raise|finally|to|count|global|POST|PUT|DELETE|JSON|json|dict|tup|Object
 
 # os operadores, do mais longo pro mais curto (a ordem decide `<=` contra `<`)
 OP := ===|!==|==|!=|<=|>=|&&|\|\||<<|>>|\*\*|//|\+=|-=|\*=|/=|%=|\+\+|--|[-+*/%=<>!|^&~]
@@ -288,7 +288,7 @@ guarda: 'if' ('(' '__name__' '==' TEXTO_MAIN ')' | '__name__' '==' TEXTO_MAIN) (
 
 # `count each <tipo> in <container> { ... }`; sem o bloco é expressão. O
 # contêiner é lido no modo cabeça: `count each str in "abc" {` abre o bloco
-contagem_com_bloco: 'count' 'each' tipo_de_count ['(' [expressao] ')'] 'in' soma_de_cabeca &('{' | ':') ~ bloco
+contagem_com_bloco: 'count' 'each' tipo_de_count_reservado ['(' [expressao] ')'] 'in' soma_de_cabeca &('{' | ':') ~ bloco
 
 # try / catch / finally: pelo menos um catch ou o finally
 tentativa: 'try' ~ bloco ((separador* clausula_catch)+ [separador* 'finally' bloco] | separador* 'finally' bloco)
@@ -329,15 +329,19 @@ soma_de_cabeca: MODO_CABECA soma
 funcao: &cabeca_de_funcao ~ !CABECA_REPETIDA (modificador_de_cabeca | tipo_de_retorno)* 'funct' nome '(' parametros ')' NEWLINE* bloco
 cabeca_de_funcao: (modificador_de_cabeca | tipo_de_retorno)* 'funct'
 modificador_de_cabeca: 'async' | 'public' | 'private' | 'static' | 'nonnull' | 'NonNull'
-tipo_de_retorno: !('static' | 'nonnull' | 'NonNull') (IDENT | IDENT_UPPER | NULL | tipo_declaravel_reservado)
+tipo_de_retorno: !('static' | 'nonnull' | 'NonNull') (IDENT | IDENT_UPPER | tipo_declaravel_reservado)
 
-# os parâmetros: comuns, depois `*args`, depois `**kwarg` (parse_parametros)
+# os parâmetros: comuns, depois `*args`, depois `**kwarg` (parse_parametros).
+# O tipo garantido vale nas duas posições (`*tup args` e `tup *args`);
+# qualquer outro tipo em estrela é recusado. `self` só na forma implícita.
 parametros: [lista_de_parametros]
 lista_de_parametros:
-    | parametro (',' parametro)* [',' '*' nome] [',' '**' nome] [',']
-    | '*' nome [',' '**' nome] [',']
-    | '**' nome [',']
+    | parametro (',' parametro)* [',' parametro_variadico] [',' parametro_nomeado_variadico] [',']
+    | parametro_variadico [',' parametro_nomeado_variadico] [',']
+    | parametro_nomeado_variadico [',']
 parametro: [tipo_de_parametro &nome] (nome | 'self') !':' ['=' expressao]
+parametro_variadico: ('*' ['tup'] | 'tup' '*') nome | '*' 'self'
+parametro_nomeado_variadico: ('**' ['dict'] | 'dict' '**') nome | '**' 'self'
 tipo_de_parametro: !NULL tipo_de_retorno
 
 # a classe (Entity, class e Class são a mesma)
@@ -370,7 +374,6 @@ modelo: 'model' ~ nome '(' ')' separador* '{' separador_largo* (campo_de_modelo 
 campo_de_modelo: nome ':' tipo_de_campo_de_modelo ['(' [','.parametro_de_campo+ [',']] ')' SEM_NOME_REPETIDO]
 tipo_de_campo_de_modelo:
     | 'str' | 'int' | 'flo' | 'bool' | 'list' | 'dict'
-    | 'string' | 'String' | 'integer' | 'Integer' | 'dictionary' | 'Dictionary' | 'json' | 'JSON'
     | !nome_da_tabela_de_tipos IDENT_UPPER
 parametro_de_campo:
     | 'length' '=' INT
@@ -442,9 +445,9 @@ sufixo_de_comparacao:
     | ('not' | 'Not') 'in' bit_ou
 lado_tipo_do_is: nome_da_tabela_de_tipos !('(' | '.')
 lado_de_count:
-    | nome_da_tabela_de_tipos '(' MODO_GRUPO MODO_ARGUMENTOS separador_largo* [valor_de_count [separador_largo* ','] separador_largo*] ')' &('count' | 'in')
+    | tipo_de_count '(' MODO_GRUPO MODO_ARGUMENTOS separador_largo* [valor_de_count [separador_largo* ','] separador_largo*] ')' &('count' | 'in')
     | tipo_de_expressao !('(' | '.')
-    | nome_da_tabela_de_tipos !'('
+    | tipo_de_count !'('
 # o valor entre parênteses é um só, sem nome e sem `*` nem `**`
 # (count_esquerda e count_tipo_valor, a mesma regra nas quatro formas)
 valor_de_count: expressao compreensao | !(nome_livre '=') expressao
@@ -511,7 +514,7 @@ corpo_primario:
     | dicionario
     | COLOR primario
     | 'to' ~ tipo_de_to
-    | 'count' ~ ['each'] tipo_de_count ['(' [expressao] ')'] 'in' soma
+    | 'count' ~ ['each'] tipo_de_count_reservado ['(' [expressao] ')'] 'in' soma
     | 'await' ~ unario
     | tipo_de_expressao !('(' | '.')
     # KW: a palavra reservada como valor. O parser aceita quase todas nessa
@@ -528,10 +531,12 @@ corpo_primario:
 # a lambda: `funct(params) { ... }`, com os mesmos modificadores da funct
 lambda: !CABECA_REPETIDA (modificador_de_cabeca | tipo_de_retorno)* 'funct' '(' [lista_de_parametros_de_lambda] ')' bloco
 lista_de_parametros_de_lambda:
-    | parametro_de_lambda (',' parametro_de_lambda)* [',' '*' nome] [',' '**' nome] [',']
-    | '*' nome [',' '**' nome] [',']
-    | '**' nome [',']
+    | parametro_de_lambda (',' parametro_de_lambda)* [',' parametro_variadico_de_lambda] [',' parametro_nomeado_variadico_de_lambda] [',']
+    | parametro_variadico_de_lambda [',' parametro_nomeado_variadico_de_lambda] [',']
+    | parametro_nomeado_variadico_de_lambda [',']
 parametro_de_lambda: [tipo_de_parametro &nome] nome !':' ['=' expressao]
+parametro_variadico_de_lambda: ('*' ['tup'] | 'tup' '*') nome
+parametro_nomeado_variadico_de_lambda: ('**' ['dict'] | 'dict' '**') nome
 
 # a lista, com a compreensão `[expr for each x in it if c]`
 lista: '[' ~ MODO_GRUPO MODO_ITENS separador_largo* (
@@ -548,12 +553,17 @@ nome: !'base' (IDENT | IDENT_UPPER)                               # exige_nome
 nome_livre: IDENT | IDENT_UPPER | KW                              # nome_livre
 
 # os tipos, pela tabela única (vm/ps_tipos.def)
-tipo_declaravel: 'str' | 'int' | 'flo' | 'bool' | 'list' | 'dict' | 'tup' | 'char' | 'Object' | 'long' | 'byte' | 'string' | 'String' | 'integer' | 'Integer' | 'tuple' | 'Tuple' | 'dictionary' | 'Dictionary' | 'json' | 'JSON' | 'object' | 'Long'
-tipo_declaravel_reservado: 'str' | 'int' | 'flo' | 'bool' | 'list' | 'dict' | 'tup' | 'char' | 'Object' | 'long' | 'json' | 'JSON' | 'object'
-tipo_de_expressao: 'str' | 'int' | 'flo' | 'bool' | 'list' | 'dict' | 'tup' | 'type' | 'long' | 'json' | 'JSON'
-tipo_de_count: 'str' | 'int' | 'flo' | 'bool' | 'list' | 'dict' | 'tup' | 'type' | 'char' | 'Object' | 'long' | 'json' | 'JSON' | 'object'
-tipo_de_to: 'int' | 'float' | 'str' | 'flo' | 'bool' | 'json' | 'list' | 'tup' | 'dict' | 'long' | 'char'
-nome_da_tabela_de_tipos: 'str' | 'int' | 'flo' | 'bool' | 'list' | 'dict' | 'tup' | 'type' | 'char' | 'PoolFile' | 'Object' | 'long' | 'byte' | 'string' | 'String' | 'integer' | 'Integer' | 'tuple' | 'Tuple' | 'dictionary' | 'Dictionary' | 'json' | 'JSON' | 'object' | 'Long'
+tipo_declaravel: 'str' | 'int' | 'flo' | 'bool' | 'list' | 'dict' | 'tup' | 'char' | 'Object' | 'long' | 'byte' | 'int256_t' | 'int128_t' | 'int64_t' | 'int32_t' | 'int16_t' | 'int8_t' | 'flo256_t' | 'flo128_t' | 'flo64_t' | 'flo32_t' | 'flo16_t' | 'flo8_t'
+tipo_declaravel_reservado: 'str' | 'int' | 'flo' | 'bool' | 'list' | 'dict' | 'tup' | 'char' | 'Object' | 'long'
+tipo_de_expressao: 'str' | 'int' | 'flo' | 'bool' | 'list' | 'dict' | 'tup' | 'type' | 'long'
+
+# Toda a coluna `count=1` da tabela: o conjunto de `count_esquerda`.
+tipo_de_count: 'str' | 'int' | 'flo' | 'bool' | 'list' | 'dict' | 'tup' | 'type' | 'char' | 'PoolFile' | 'Object' | 'long' | 'byte' | 'int256_t' | 'int128_t' | 'int64_t' | 'int32_t' | 'int16_t' | 'int8_t' | 'flo256_t' | 'flo128_t' | 'flo64_t' | 'flo32_t' | 'flo16_t' | 'flo8_t'
+
+# `count_tipo_valor` também exige T_KW: PoolFile, byte e as larguras são IDENT.
+tipo_de_count_reservado: 'str' | 'int' | 'flo' | 'bool' | 'list' | 'dict' | 'tup' | 'type' | 'char' | 'Object' | 'long'
+tipo_de_to: 'int' | 'float' | 'str' | 'flo' | 'bool' | 'json' | 'list' | 'tup' | 'dict' | 'long' | 'char' | 'void'
+nome_da_tabela_de_tipos: 'str' | 'int' | 'flo' | 'bool' | 'list' | 'dict' | 'tup' | 'type' | 'char' | 'PoolFile' | 'Object' | 'long' | 'byte' | 'int256_t' | 'int128_t' | 'int64_t' | 'int32_t' | 'int16_t' | 'int8_t' | 'flo256_t' | 'flo128_t' | 'flo64_t' | 'flo32_t' | 'flo16_t' | 'flo8_t' | 'void'
 ```
 
 ### Os padrões do `case`
