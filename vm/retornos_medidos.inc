@@ -99,7 +99,7 @@
     { "PoolFile", "name", "str" },
     { "PoolFile", "path", "str" },
     { "PoolFile", "read", "str|byte" },
-    { "PoolFile", "readline", "str" },
+    { "PoolFile", "readline", "str|byte" },
     { "PoolFile", "readlines", "list" },
     { "PoolFile", "save", "PoolFile" },
     { "PoolFile", "size", "int" },
