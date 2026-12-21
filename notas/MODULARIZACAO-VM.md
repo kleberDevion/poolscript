@@ -243,8 +243,21 @@ casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
   e JIT=0 (inclusive `raise IndexError` com mensagem não vazia, `IOError`
   dentro de função com traceback completo sem truncar, `TypeError` de exceção
   como valor, `catch` tipado/família) e traceback completo atravessando
-  `finally`/`using`. Gate padrão (`scripts/verifica_extracao.sh`) e `make check`
-  verdes; `jinker_roda.pr` 218/218.
+  `finally`/`using`. Gate padrão (`scripts/verifica_extracao.sh`) verde;
+  `jinker_roda.pr` 218/218.
+- O `make check` completo rodou no codespace (4 vCPUs/16 GB): suíte nos dois
+  modos, P1 (exemplos), P2 (checador × motor) e P3 (editor) verdes. Ele **não**
+  está verde no P4 (`confere_gramatica.pr`): são 121 divergências de gramática,
+  e a main `168f537` reproduz as mesmas 121 com a mesma semente e os mesmos
+  10.435 casos — pré-existente, fora desta fase. No desktop local (4 CPUs sob
+  carga) o P1 também acusou timeouts aleatórios de 10 s em páginas que passam
+  isoladas; no codespace o P1 inteiro passou.
+- Correções separadas do movimento, exigidas por esses portões: `9c148fe` (3
+  exemplos), `8a1abc3` (`date.monotonic` sem depender de scheduling),
+  `9435655` (`request` sem `save=` usa TMPDIR quando o `tmpfile()` de `/tmp`
+  falha no sandbox read-only; o defeito já existia na main e derrubava os 41
+  membros servidos do P2) e `0a4295e` (`PoolFile.readline` binário declara
+  `byte`, fechando o completion do P3).
 
 ## Memória do compilador incremental (correção separada da Fase 4)
 
