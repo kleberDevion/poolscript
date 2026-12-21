@@ -22,11 +22,12 @@ os.writeFile(PASTA + "/estatico/.env", "SENHA=nao")                 # oculto
 os.writeFile(PASTA + "/estatico/fonte.pr", "post(1)")               # fonte da lang
 os.mkdir(PASTA + "/estatico/.well-known", exist_ok=True)
 os.writeFile(PASTA + "/estatico/.well-known/acme", "token")         # a UNICA excecao
-# A pasta fixa `/static/` e a que fica AO LADO do .pr (aqui: teste/static/),
-# nao a do diretorio de onde o servidor foi chamado. O driver roda de
-# `./pool teste/jinker_alvo.pr` na raiz do repositorio; o `/__parar` apaga.
-os.mkdir("teste/static", exist_ok=True)
-os.writeFile("teste/static/solto.txt", "asset solto")
+# A pasta fixa `/static/` e a que fica AO LADO do .pr (aqui:
+# teste/jingaFILES/static/), nao a do diretorio de onde o servidor foi
+# chamado. O driver roda de `./pool teste/jingaFILES/jinker_alvo.pr` na raiz
+# do repositorio; o `/__parar` apaga.
+os.mkdir("teste/jingaFILES/static", exist_ok=True)
+os.writeFile("teste/jingaFILES/static/solto.txt", "asset solto")
 # Pasta pedida serve o index.html DELA, e pasta sem index.html nao e listada
 # (17.0.20, como o FileServer do Go). Tipo pela tabela padrao do Python (o
 # `.wasm` saia octet-stream). Range e 304 num arquivo de 100 bytes conhecidos,
@@ -49,10 +50,10 @@ for each linha in os.readFile("teste/jinker_tipos.txt").splitlines() {
         os.writeFile(PASTA + "/estatico/tipos/f" + linha.split(" ")[0], "x")
     }
 }
-os.mkdir("teste/static/sub", exist_ok=True)
-os.writeFile("teste/static/sub/index.html", "index de sub")
-os.mkdir("teste/static/semindex", exist_ok=True)
-os.writeFile("teste/static/semindex/a.txt", "a")
+os.mkdir("teste/jingaFILES/static/sub", exist_ok=True)
+os.writeFile("teste/jingaFILES/static/sub/index.html", "index de sub")
+os.mkdir("teste/jingaFILES/static/semindex", exist_ok=True)
+os.writeFile("teste/jingaFILES/static/semindex/a.txt", "a")
 # pasta FORA da publicada, com index.html: o link `estatico/link_pasta` aponta
 # pra ela, e a pasta pedida pelo link nao pode servir esse index.html
 os.mkdir(PASTA + "/fora_pasta", exist_ok=True)
@@ -70,9 +71,9 @@ if sys.platform() == "windows"
     post("servidor-alvo: sem estatico/link_passwd: o Windows nao tem /etc/passwd")
     # Barra invertida: no `cmd.exe` a `/` abre opcao. O `\tmp\...` sem disco e
     # o mesmo `/tmp` do motor: a raiz do disco corrente.
-    motivo = os.cmd("mklink \"teste\\static\\link_fora\" \""
+    motivo = os.cmd("mklink \"teste\\jingaFILES\\static\\link_fora\" \""
                     + PASTA.replace("/", "\\") + "\\segredo.txt\"", True)
-    if not os.exists("teste/static/link_fora")
+    if not os.exists("teste/jingaFILES/static/link_fora")
     {
         post("servidor-alvo: sem static/link_fora: " + motivo)
     }
@@ -80,7 +81,7 @@ if sys.platform() == "windows"
 else
 {
     os.cmd("ln -sf /etc/passwd " + PASTA + "/estatico/link_passwd")
-    os.cmd("ln -sf " + PASTA + "/segredo.txt teste/static/link_fora")
+    os.cmd("ln -sf " + PASTA + "/segredo.txt teste/jingaFILES/static/link_fora")
     os.cmd("ln -sfn " + PASTA + "/fora_pasta " + PASTA + "/estatico/link_pasta")
 }
 
@@ -563,7 +564,7 @@ funct lento()
 funct parar()
 {
     post("servidor-alvo: parando a pedido do driver")
-    os.rmdir("teste/static", force=True)
+    os.rmdir("teste/jingaFILES/static", force=True)
     sys.exit(0)
 }
 
