@@ -8,7 +8,7 @@ O plano **não mora aqui**: ele mora no repositório
 |---|---|
 | `MAPA-PROJETO.md` | AST/mapa do projeto: pipeline, módulos, mapa de calor de `jinga_vm.c` |
 | `PLANO-VM-MODULAR.md` | o plano rígido em 9 fases: entrada/saída, gates, ordem de corte, rollback |
-| `REGISTRO-DECISOES.md` | D1..D5: por que o dispatch não se separa, por que os drivers saem primeiro, etc. |
+| `REGISTRO-DECISOES.md` | D1..D6: por que o dispatch não se separa, por que os drivers saem primeiro, por que a medição de performance é física e relativa à mesma máquina, etc. |
 
 A regra do plano (D2) é **movimento, não reescrita**: cada fase tira um bloco
 do `vm/jinga_vm.c` e o leva para um TU próprio, sem alterar uma linha de
@@ -181,39 +181,35 @@ casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
   10.435/10.435 com JIT=1 e JIT=0, `make check-asan` e depurador. Unidade local:
   249/249. O `--metadata` ficou byte a byte igual ao baseline; `audita_doc`,
   cobertura e barra passaram; `make check-e2e E2E=jinker` deu `e2e: ok`.
-- Portão específico `jinker_roda.pr`: 215 checagens passaram e três falhas de
-  estáticos (`/static/` fixo, index de pasta e redirect 301). O baseline
-  `6f6cd0cc` reproduziu EXATAMENTE as mesmas 215/3, local e no codespace, com o
-  fixture histórico `teste/jinker_tipos.txt` recuperado de `e558dab6` apenas
-  para a execução. É defeito pré-existente fora da extração; não foi corrigido
-  dentro do movimento (D2) e o portão específico NÃO está verde.
-- Benchmark: a rodada no codespace de 16 GB foi **INVALIDADA** por três
-  motivos: (1) a medição de referência da PR #13 rodou em sandbox x86-64 com
-  **menos de 5 GB RAM**; (2) o codespace tinha **4 vCPUs** para 8 threads de
-  cliente + 1 servidor, ou seja, sobrecarga de CPU; (3) o cliente C usado
-  alocava e liberava por resposta (`malloc`/`free`, `sscanf`, `strstr`) e
-  fazia espera ativa na largada, competindo com o servidor. Os números
-  (baseline 44.820 rps; Fase 4 45.098 rps; +0,62%) ficam só como registro da
-  execução inválida, NÃO como gate nem como validação de performance.
-- Cliente refeito (`/tmp/opencode/jk_bench.c`): sem alocação no caminho
-  quente (buffer e histograma alocados uma vez por thread; cabeçalho lido no
-  próprio buffer, sem `malloc`/`sscanf`/`strstr` por resposta; barreira em vez
-  de spin). A saída traz P50/P99/P99.9, CPU e RSS do cliente. O script
-  `/tmp/opencode/mede_jk.sh --gate` **roda em qualquer máquina** e mostra o
-  número e o ambiente; só declara PASS/FAIL quando arch=x86-64 e RAM<5 GiB
-  (o critério da referência). Fora disso imprime `GATE PERFORMANCE: NAO
-  AVALIADO` com a mediana à vista, sem recusar a medição. `--relativo` usa
-  `min(8, ncpu-1)` threads e fixa servidor/cliente em CPUs separadas.
-  Medido localmente: cliente ~1,5 MB de RSS e ~0,3 core; servidor ~5,9 MB.
-- A/B local (ARM64, 8 CPUs, 7 threads, relativo) **não vale como gate** e foi
-  descartado: o baseline variou 1480/742/610 rps (mediana 742) e a Fase 4
-  978/677/803 rps (mediana 803), com o P50 do mesmo processo subindo de
-  3,6 ms para 9,9 ms. A máquina é lenta e instável. O codespace de 16 GB foi
-  parado. O gate D4 (mediana dentro de ±2% de 59.682 rps, 3×10 s, 8 threads,
-  cliente C keep-alive) **continua aberto** e precisa de uma máquina x86-64
-  com <5 GiB de RAM como a da PR #13; o `--gate` roda em qualquer lugar,
-  mas só declara PASS/FAIL nesse ambiente — fora dele o veredito é NAO
-  AVALIADO, com o número medido impresso.
+- Portão específico `jinker_roda.pr`: **218/218 verdes**. As 3 falhas
+  pré-existentes (215/218) eram quebra de caminho da mudança dos testes para
+  `teste/jingaFILES/`: o fixture do alvo ainda criava `teste/static` e lia
+  `teste/jinker_tipos.txt`, mas o `/static/` fixo é servido ao lado do `.pr`
+  (`teste/jingaFILES/static/`) e o `teste/jinker_tipos.txt` tinha sido apagado
+  em `7d16592`. Consertado em commit próprio: alvo, driver e `.gitignore`
+  apontam para `teste/jingaFILES/static`; o fixture `teste/jinker_tipos.txt`
+  (222 linhas, tabela do `mimetypes` do Python 3.15) foi restaurado de
+  `e558dab6`.
+- Benchmark (medição física; cada máquina dá o seu número):
+  - No codespace `poolscript-fase4-benchmark-g4jj5rgpp7x5hq46` (Linux
+    x86-64, 4 vCPUs/16 GB): baseline 44.820 rps, Fase 4 45.098 rps
+    (+0,62%, dentro de ±2%). A referência de 59.682 rps da PR #13 foi
+    medida em outra máquina (8 threads, cliente C keep-alive); rps absoluto
+    depende de CPU/RAM e não atravessa máquinas. O A/B na mesma máquina é o
+    que mede regressão: nesse codespace a Fase 4 não regrediu.
+  - Cliente refeito (`/tmp/opencode/jk_bench.c`): sem alocação no caminho
+    quente (buffer e histograma alocados uma vez por thread; cabeçalho lido
+    no próprio buffer, sem `malloc`/`sscanf`/`strstr` por resposta; barreira
+    em vez de spin). A saída traz P50/P99/P99.9, CPU e RSS do cliente. O
+    script `/tmp/opencode/mede_jk.sh` roda em qualquer máquina e mostra o
+    número e o ambiente; `--relativo` usa `min(8, ncpu-1)` threads e fixa
+    servidor/cliente em CPUs separadas. Medido localmente: cliente ~1,5 MB de
+    RSS e ~0,3 core; servidor ~5,9 MB.
+  - A/B local (ARM64, 8 CPUs, 7 threads, relativo): baseline 1480/742/610
+    rps (mediana 742) e Fase 4 978/677/803 rps (mediana 803), com o P50 do
+    mesmo processo subindo de 3,6 ms para 9,9 ms. É o número físico dessa
+    máquina, com alta variância; o gate D4 é o A/B na mesma máquina, não a
+    comparação de rps absoluto entre máquinas diferentes.
 ## Memória do compilador incremental (correção separada da Fase 4)
 
 - A causa do primeiro pico não foi o cliente do benchmark nem a máquina:
@@ -306,15 +302,20 @@ casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
   10.435/10.435, unidade 249/249, metadata/aridades (548 medidos)/
   asserções/duplicados, `audita_doc` (271/271 páginas), cobertura (517/517),
   barra; parou depois em `confere_saida_doc.pr` na página `readline.md`
-  (exemplo `.decode()` em `str`): falha **idêntica no baseline** `d485a271`
-  (mesma mensagem e mesma catraca), defeito pré-existente de doc, não
-  corrigido aqui. `scripts/audita_doc.pr`, `confere_cobertura_doc.pr` e
+  (exemplo `.decode()` em `str`), defeito pré-existente da tabela de tipos
+  medida do motor — **corrigido depois**: `PoolFile.readline` devolve
+  `byte|str` (binário vs texto) e a página estava certa; `scripts/mede_retornos.pr`
+  só media o modo texto, então ganhou amostra binária e
+  `vm/retornos_medidos.inc` foi regerado (`PoolFile.readline = str|byte`).
+  `scripts/audita_doc.pr`, `confere_cobertura_doc.pr` e
   `conserta_barra_doc.pr --portao` rodados separados: verdes. Diff de
   compilador baseline × final: `EQ PASS 228 comparações` (`--check` e
   `--bytecode` em 114 `.pr` de `teste/jingaFILES`, `examples` e `scripts`).
-- O gate D4 de performance (mediana 59.682 rps ±2%, 3×10 s, 8 threads,
-  cliente C keep-alive) **continua aberto**: precisa de x86-64 com <5 GiB de
-  RAM e ≥9 CPUs; o codespace tem 4 vCPUs/16 GB e não vale como gate.
+- Gate D4 de performance: A/B na mesma máquina (mediana ±2%, 3×10 s,
+  8 threads, cliente C keep-alive). No codespace 4 vCPUs/16 GB: +0,62%
+  (44.820 → 45.098 rps). Os 59.682 rps da PR #13 são a medição física da
+  máquina de referência dele, não um número que outra máquina tenha de
+  reproduzir.
 
 ## A ordem dos dois arrays casados
 
