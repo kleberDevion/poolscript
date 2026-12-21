@@ -721,6 +721,24 @@ static int request_comum(VM *vm, const char *nome, const char *metodo, Value *ar
              * que pingava um arquivo `.ps_resposta_XXXXXX` por `request.get()`
              * no diretório do projeto e em $TMPDIR. */
             destino = tmpfile();
+            if (!destino) {
+                /* `tmpfile()` da libc usa /tmp e ignora TMPDIR. Num sandbox com
+                 * /tmp só de leitura (o bwrap dos portões) isso impede QUALQUER
+                 * request sem `save=`, mesmo com TMPDIR apontando pra pasta
+                 * gravável. Cai no mesmo anonimato por mkstemp+unlink: o nome
+                 * some antes da rede, e o fd continua sendo o corpo. */
+                int e_tmp = errno;
+                const char *td = getenv("TMPDIR");
+                if (td && *td && ps_vm_junta_caminho(tmp, sizeof tmp, td, ".jinga_resp_XXXXXX") == 0) {
+                    int fd = mkstemp(tmp);
+                    if (fd >= 0) {
+                        destino = fdopen(fd, "wb");
+                        if (destino) unlink(tmp);
+                        else { int e = errno; close(fd); unlink(tmp); errno = e; }
+                    }
+                }
+                if (!destino && !errno) errno = e_tmp;
+            }
             if (destino) tmp[0] = '\0';    /* sem nome: nada a apagar depois */
         }
         if (!destino) { int e = errno; if (corpo_livre) free(corpo);

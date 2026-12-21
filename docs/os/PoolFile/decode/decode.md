@@ -18,6 +18,7 @@ Os exemplos desta página pressupõem:
 ```ps contexto
 import os
 os.writeFile("nota.txt", "olá mundo")
+os.writeFile("bin.dat", b"\xff")
 ```
 
 ```ps
@@ -36,7 +37,7 @@ p.decode("utf-8")
 ```
 
 ```erro
-UnicodeDecodeError: 'utf-8' codec can't decode byte ...
+UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte
 ```
 
 ---
