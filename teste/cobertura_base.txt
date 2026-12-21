@@ -1,0 +1,43 @@
+# PISO de cobertura, por arquivo:
+#   <arquivo> <linha%> <ramo%> <ramos cobertos> <ramos totais>
+#
+# Os DOIS ULTIMOS numeros existem porque percentual sozinho mente. Em
+# 31/08 o portao acusou `poolscript_vm.c (hoje jinga_vm.c) 57.3% -> 55.2%` e a conclusao
+# obvia (perdi teste) estava ERRADA: os ramos COBERTOS eram os mesmos
+# 9167 dos dois lados. O que mudou foi o denominador, 15998 -> 16620,
+# porque entraram 622 ramos de codigo novo — guardas de erro, na
+# maioria. Percentual caindo por codigo novo e DILUICAO; percentual
+# caindo por teste que sumiu e REGRESSAO. So a contagem absoluta
+# separa as duas, e so uma delas e para o trabalho.
+#
+# CATRACA: o `teste/cobertura_portao.pr` regrava este arquivo SOZINHO
+# toda vez que um arquivo sobe. Cair abaixo do que está aqui reprova o
+# portão, com o nome do arquivo que caiu.
+#
+# Não confunda com META (a coluna da direita no relatório): meta é o que
+# a suíte em Python cobria antes da migração, e está no próprio script.
+# Este arquivo é só o piso do que existe hoje.
+#
+# Editar na mão pra BAIXAR um número é desligar o portão. Se a queda for
+# legítima (código deletado), rode `--grava` de propósito.
+
+drv_db.c 82.1 51.9 205 395
+drv_http.c 87.3 51.5 411 798
+drv_mail.c 87.7 50.6 248 490
+drv_mongo.c 36.7 16.5 28 170
+drv_qr.c 89.7 52.2 163 312
+jinga_vm.c 86.6 62.6 11154 17804
+jinker.c 89.2 62.3 1475 2368
+main.c 88.8 67.4 829 1230
+ps_ast.c 99.2 94.6 87 92
+ps_compiler.c 94.6 74.3 6028 8111
+ps_debug.c 87.2 54.5 24 44
+ps_helper.c 89.1 58.3 7 12
+ps_lexer.c 94.7 74.5 1097 1473
+ps_parser.c 94.3 72.9 2662 3651
+ps_pilha.c 93.8 63.8 37 58
+ps_pkg.c 85.5 63.4 208 328
+ps_retornos.c 98.2 85.0 51 60
+ps_so.c 89.5 52.2 24 46
+vm_debug.c 88.1 59.0 263 446
+vm_excecoes.c 95.7 75.0 117 156
