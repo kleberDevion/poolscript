@@ -1,4 +1,7 @@
-#str n = "minha_senha123";
 import sys
 list n2 = sys.argv;
-post(n2[1][:len(n2[1])])
+str n = "minha_senha123";
+if len(n2) > 1 {
+    n = n2[1];
+}
+post(n[1:len(n)])

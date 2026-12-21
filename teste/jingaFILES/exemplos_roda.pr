@@ -38,8 +38,9 @@ PODE_FALTAR = ["mail_demo.pr", "request.pr", "push_get.pr", "swagger.pr"]
 # Esboços de proposta: existem para o desenho ficar escrito, não para rodar.
 # São pulados de propósito, e o resumo diz quais e por quê. Hoje só o item 16
 # (tipos): `type`, o `type` limitado, o `type enum` e o `@literal` ainda não
-# existem na linguagem.
-PROPOSTA = ["types.pr"]
+# existem na linguagem. `dbs.pr` exige um comando e um script pessoal fora do
+# repo; `libfy.pr` importa a biblioteca externa `Fy`, que não faz parte do motor.
+PROPOSTA = ["types.pr", "dbs.pr", "libfy.pr"]
 
 
 # ── processos: sem shell, nos três sistemas ─────────────────────────────────
