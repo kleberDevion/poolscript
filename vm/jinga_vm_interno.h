@@ -770,8 +770,12 @@ enum {
  * `tipo_eh_excecao` separa os dois mundos onde importa (`is`, `raise`,
  * chamada). Nunca colide com `TIPOS[]`, que tem uma dúzia de entradas. */
 #define TIPO_EXC_BASE 1000
+/* Fase 5: a tabela das exceções e o teste de pertinência moram em
+ * vm/vm_excecoes.c; o tipo e o array atravessam a fronteira. */
+typedef struct { const char *nome; const char *pai; } ExcLinha;
+extern const ExcLinha EXCECOES[33];
+#define N_EXCECOES ((int64_t)(sizeof(EXCECOES) / sizeof(EXCECOES[0])))
 #if defined(PS_VM_CORPO)
-static int tipo_eh_excecao(int64_t t);
 
 /* O nome de um tipo pelo código, e o teste de pertinência. A tabela que
  * responde os dois fica mais abaixo, junto — aqui só as declarações, porque a
@@ -1696,5 +1700,21 @@ void ps_dbg_fecha(VM *vm);
 void ps_dbg_evento(VM *vm, const char *nome, const char *corpo);
 void ps_dbg_serve(VM *vm, int fp);
 void ps_dbg_passo(VM *vm, Proto *p, int ip, int fp, int sp, int locals_top);
+
+/* ── Fase 5: exceções (vm/vm_excecoes.c) ───────────────────────────────────
+ *
+ * O núcleo chama o casamento de catch, o guarda de quadros do traceback e as
+ * mensagens de erro; o corpo do bloco mora no TU novo. */
+int     ps_vm_tipo_eh_excecao(int64_t t);
+int64_t ps_vm_excecao_indice(const char *nome);
+int     ps_vm_excecao_eh(const char *levantado, const char *pedido);
+void    ps_vm_exc_sem_msg(char *dst, size_t cap, const char *tipo);
+void    ps_vm_tb_dentro_marca(VM *vm);
+void    ps_vm_tb_dentro_poe(VM *vm);
+void    ps_vm_tb_guarda_pego(VM *vm, int proto, int linha, int col,
+                             int fp, int fp_h, int veio, int relancou);
+void    ps_vm_relanca_marca(VM *vm, Value msg);
+int     ps_vm_tb_dentro_consome(VM *vm);
+void    ps_vm_engole_avisa(VM *vm, Proto *pf, int tipo_ret);
 
 #endif /* PS_JINGA_VM_INTERNO_H */
