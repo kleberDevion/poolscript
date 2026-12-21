@@ -416,7 +416,7 @@ VETORES = [
     "/estatico/link_pasta/",
     "/estatico/link_pasta",
     "/estatico/.env",
-    # /static/ fixo (teste/static/) -> teste/jingaFILES/jinker_alvo.pr, o proprio servidor
+    # /static/ fixo (teste/jingaFILES/static/) -> teste/jingaFILES/jinker_alvo.pr, o proprio servidor
     "/static/../jinker_alvo.pr",
     "/static/%2e%2e/jinker_alvo.pr",
     "/static/..%2fjinker_alvo.pr",
@@ -458,7 +458,7 @@ DESTINOS = [["/estatico/../../../../../../../../etc/passwd", "/etc/passwd"],
             ["/static/../../../../../../../../etc/passwd", "/etc/passwd"],
             ["/estatico/link_passwd", PASTA + "/estatico/link_passwd"],
             ["/estatico/link_pasta/", PASTA + "/estatico/link_pasta"],
-            ["/static/link_fora", "teste/static/link_fora"]]
+            ["/static/link_fora", "teste/jingaFILES/static/link_fora"]]
 sem_destino = []
 for each par in DESTINOS
 {
