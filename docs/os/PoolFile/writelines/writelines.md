@@ -15,6 +15,7 @@ Os exemplos desta página pressupõem:
 ```ps contexto
 import os
 os.mkdir("temp_d")
+os.writeFile("temp_d/vazio.txt", "")
 PoolFile f = os.loadFile("temp_d/vazio.txt")
 ```
 
@@ -29,9 +30,8 @@ linhas = os.readFile("temp_d/vazio.txt")
 post(linhas)      # um\ndois\ntres\n
 ```
 
-O conteúdo carregado de um arquivo que ainda não existe no disco é vazio —
-`writelines` sobre ele funciona como criar o arquivo do zero (grava com o
-`save`). Depois do `close()`, escrever levanta `OSError`.
+O arquivo é carregado do disco; para começar do zero, crie um arquivo vazio
+antes (como o contexto faz). Depois do `close()`, escrever levanta `OSError`.
 
 ---
 

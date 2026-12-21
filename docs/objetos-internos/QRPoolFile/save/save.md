@@ -18,6 +18,7 @@ Os exemplos desta página pressupõem:
 ```ps contexto
 import qrcode
 import os
+os.mkdir("qrcodes")
 QRPoolFile arquivo = qrcode.gen("https://meusite.com")
 ```
 
