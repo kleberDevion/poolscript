@@ -463,6 +463,12 @@ list funct topo(dict g, dict e) {
     str asy = novo(g, "tarefa")
     addEnd(r, ["int async funct " + asy + "() {", "    return 3", "}"])
     g["async"] = asy
+    # variádicos com o tipo garantido antes e depois da estrela: as regras
+    # auxiliares da gramática precisam aparecer em programa bem tipado.
+    str va = novo(g, "coleta")
+    addEnd(r, ["void funct " + va + "(*tup args, **dict kwarg) {", "    pass", "}"])
+    str vb = novo(g, "coleta_invertida")
+    addEnd(r, ["void funct " + vb + "(tup *args, dict **kwarg) {", "    pass", "}"])
     return r
 }
 
@@ -491,6 +497,8 @@ list funct usa_topo(dict g, dict e) {
              ["for each " + k + ", " + w + " in " + expr(g, e, "dict", 1) + ".items() {", "    post(" + k + ", " + w + ")", "}"],
              ["using " + g["recurso"] + "() as " + rr + " {", "    post(\"dentro\")", "}"],
              ["post(map(" + expr(g, e, "list", 1) + ", funct(int " + x + ") { return " + x + " * 3 }))"],
+             ["f = funct(*tup args, **dict kwarg) {", "    return len(args)", "}", "post(f(1, 2))"],
+             ["g = funct(tup *args, dict **kwarg) {", "    return len(kwarg)", "}", "post(g(3))"],
              ["post(Parsing.integer(\"127\", to int), stringify(" + expr(g, e, "dict", 1) + "), json.stringify("
               + expr(g, e, "list", 1) + "))"],
              ["post(\"n:\" not " + expr(g, e, "bool", 1) + ")"],
