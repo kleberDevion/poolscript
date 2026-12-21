@@ -65,8 +65,15 @@ struct PSJkConn {
 static long conn_le(PSJkConn *c, char *dst, size_t cap)
 {
     if (c->ssl) {
-        int r = SSL_read(c->ssl, dst, (int)cap);
-        return r > 0 ? r : -1;
+        for (;;) {
+            errno = 0;
+            int r = SSL_read(c->ssl, dst, (int)cap);
+            if (r > 0) return r;
+            int se = SSL_get_error(c->ssl, r);
+            if (errno == EINTR || (se == SSL_ERROR_SYSCALL && errno == EINTR))
+                continue;
+            return -1;
+        }
     }
     long r;
     do { r = ps_sock_le(c->fd, dst, cap); } while (r < 0 && errno == EINTR);
@@ -79,8 +86,16 @@ static int conn_escreve(PSJkConn *c, const char *src, size_t n)
     while (feito < n) {
         long r;
         if (c->ssl) {
-            int w = SSL_write(c->ssl, src + feito, (int)(n - feito));
-            r = w > 0 ? w : -1;
+            for (;;) {
+                errno = 0;
+                int w = SSL_write(c->ssl, src + feito, (int)(n - feito));
+                if (w > 0) { r = w; break; }
+                int se = SSL_get_error(c->ssl, w);
+                if (errno == EINTR || (se == SSL_ERROR_SYSCALL && errno == EINTR))
+                    continue;
+                r = -1;
+                break;
+            }
         } else {
             do { r = ps_sock_escreve(c->fd, src + feito, n - feito, MSG_NOSIGNAL); }
             while (r < 0 && errno == EINTR);
@@ -209,7 +224,21 @@ PSJkConn *ps_jk_accept(int fd_escuta, void *ssl_ctx, char *ip, size_t ipcap)
 
     if (ssl_ctx) {
         c->ssl = SSL_new((SSL_CTX *)ssl_ctx);
-        if (!c->ssl || SSL_set_fd(c->ssl, fd) != 1 || SSL_accept(c->ssl) != 1) {
+        int ok = c->ssl && SSL_set_fd(c->ssl, fd) == 1;
+        if (ok) {
+            ok = 0;
+            for (;;) {
+                ERR_clear_error();
+                errno = 0;
+                int ar = SSL_accept(c->ssl);
+                if (ar == 1) { ok = 1; break; }
+                int se = SSL_get_error(c->ssl, ar);
+                if (errno == EINTR || (se == SSL_ERROR_SYSCALL && errno == EINTR))
+                    continue;
+                break;
+            }
+        }
+        if (!ok) {
             if (c->ssl) SSL_free(c->ssl);
             ps_sock_fecha(fd); free(c);
             return NULL;
@@ -801,7 +830,10 @@ PSJkConn *ps_jk_ws_conecta(const char *host, int porta, const char *path,
     ps_sock_timeout(fd, 10000, -1);
     int um = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&um, sizeof(um));
-    if (connect(fd, (struct sockaddr *)&a, sizeof(a)) != 0) {
+    int cr;
+    do { cr = connect(fd, (struct sockaddr *)&a, sizeof(a)); }
+    while (cr < 0 && errno == EINTR);
+    if (cr != 0) {
         snprintf(erro, ecap, "falha de conexão: %s", strerror(ps_sock_errno()));
         ps_sock_fecha(fd); return NULL;
     }
