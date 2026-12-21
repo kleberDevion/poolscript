@@ -30,7 +30,7 @@ inicio = date.monotonic()
 sleep(0.35)
 levou = date.monotonic() - inicio
 
-post("levou", round(levou, 3), "s")     # levou 0.35 s
+post("levou pelo menos 0.35 s:", levou >= 0.35)   # True
 ```
 
 Em milissegundos, pra mostrar como um build mostra:
