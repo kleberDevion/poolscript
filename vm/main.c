@@ -2506,7 +2506,12 @@ int main(int argc, char **argv)
             char *emb = ps_payload(meu, &tam_emb, NULL, &versao);
             /* Pelo ld-linux embutido, /proc/self/exe é o loader e o runtime
              * extraído chegou em argv[0] (o wrapper executa loader ... jinga.bin). */
-            if (!emb && nome_env[0] && argv[0]) emb = ps_payload(argv[0], &tam_emb, NULL, &versao);
+            if (!emb && nome_env[0] && argv[0]) {
+                emb = ps_payload(argv[0], &tam_emb, NULL, &versao);
+                /* o executável que o usuário rodou é o wrapper, não o loader
+                 * nem o jinga.bin do cache: sys.executable e a recarga usam ele */
+                if (emb) ps_def_meu_executavel(nome_env);
+            }
             if (emb) {
                 PSErroExec ee;
                 ps_set_argv(argc - 1, argv + 1);
