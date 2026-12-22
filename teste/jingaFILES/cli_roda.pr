@@ -1755,6 +1755,102 @@ r = com_home([POOL, "-o", "emb/naodeve2", "emb/usa_tipo.pr"])
 confere("`-o` com erro de tipo num modulo recusa, com a mesma frase do --check",
         r["rc"] != 0 and "esperava str" in r["saida"] and not os.exists(EMB + "/naodeve2" + EXE))
 
+# ── `-o --include:`: bibliotecas embutidas no executavel ─────────────────────
+#
+# O executavel gerado por `-o` usa a glibc da maquina de QUEM RODA. Numa
+# maquina com glibc mais velha que a da compilacao, o ELF morre no loader
+# antes do programa (`GLIBC_2.38 not found`). Com `--include:` o gerado leva
+# as .so pedidas e as dependencias delas (glibc, ld-linux e os modulos NSS
+# inclusive) num autoextraivel: na primeira execucao tira tudo para o cache
+# do usuario e roda o loader embutido apontando pras bibliotecas embutidas,
+# sem instalar nada no sistema. So Linux, onde `ld-linux` e ELF: nos outros
+# sistemas o comando recusa.
+INC = PASTA + "/inc"
+os.mkdir(INC, exist_ok=True)
+os.writeFile(INC + "/prog.pr",
+             "import sys\n"
+             + "if \"falha\" in sys.argv\n{\n"
+             + "    post(1 / 0)\n}\n"
+             + "post(\"ola-include\", sys.argv)\n")
+if sys.platform() == "linux"
+{
+    CACHE_INC = PASTA + "/cache_inc"
+    r = roda([POOL, "-o", "inc/app_inc", "--include:libm.so.6:libgmp.so.10", "inc/prog.pr"])
+    confere("`-o --include:` gera o executavel com as bibliotecas embutidas",
+            r["rc"] == 0 and "gerado:" in r["saida"] and "bibliotecas embutidas" in r["saida"]
+            and os.exists(INC + "/app_inc"))
+    os.move(INC + "/prog.pr", INC + "/guardado.pr")
+    os.mkdir(INC + "/longe", exist_ok=True)
+    os.move(INC + "/app_inc", INC + "/longe/app_inc")
+    r = roda([gerado("app_inc"), "um", "dois"], pasta=INC + "/longe",
+             amb={"XDG_CACHE_HOME": CACHE_INC})
+    confere("executavel `--include:` roda longe do fonte e o sys.argv[0] e o nome dele, nao o do cache",
+            r["rc"] == 0 and "ola-include" in r["saida"]
+            and "['" + INC + "/longe/app_inc', 'um', 'dois']" in r["saida"]
+            and not CACHE_INC in r["saida"])
+    itens = os.ls(CACHE_INC + "/jinga/exe")
+    confere("`--include:` extrai o runtime para o cache do usuario",
+            len(itens) == 1 and itens[0]["type"] == "dir")
+    pasta_cache = CACHE_INC + "/jinga/exe/" + itens[0]["name"]
+    nomes_cache = ""
+    for each it in os.ls(pasta_cache + "/lib")
+    {
+        nomes_cache = nomes_cache + " " + it["name"]
+    }
+    tem_loader = False
+    for each it in os.ls(pasta_cache)
+    {
+        if it["name"].startswith("ld-linux")
+        {
+            tem_loader = True
+        }
+    }
+    confere("`--include:` leva as bibliotecas pedidas, glibc, NSS e o ld-linux",
+            os.exists(pasta_cache + "/.ok") and os.exists(pasta_cache + "/jinga.bin")
+            and tem_loader and " libm.so.6" in nomes_cache and " libgmp.so.10" in nomes_cache
+            and " libc.so.6" in nomes_cache and " libnss_files.so.2" in nomes_cache)
+    r = roda([gerado("app_inc"), "falha"], pasta=INC + "/longe",
+             amb={"XDG_CACHE_HOME": CACHE_INC})
+    confere("erro no executavel `--include:` aponta o fonte embutido, nao o cache",
+            r["rc"] != 0 and "prog.pr, linha 4" in r["saida"] and "post(1 / 0)" in r["saida"]
+            and not CACHE_INC in r["saida"])
+    # sem cache do usuario: HOME que nao existe cai em TMPDIR/jinga-exe-<uid>
+    os.mkdir(INC + "/tmp_inc", exist_ok=True)
+    r = roda([gerado("app_inc"), "x"], pasta=INC + "/longe",
+             amb={"XDG_CACHE_HOME": "", "HOME": "/dev/null/nao_casa", "TMPDIR": INC + "/tmp_inc"})
+    tmp_itens = os.ls(INC + "/tmp_inc")
+    confere("`--include:` sem HOME/cache extrai em TMPDIR/jinga-exe-... e roda",
+            r["rc"] == 0 and "ola-include" in r["saida"] and len(tmp_itens) == 1
+            and tmp_itens[0]["name"].startswith("jinga-exe-"))
+    os.move(INC + "/guardado.pr", INC + "/prog.pr")
+    r = roda([POOL, "compile", "inc/prog.pr", "-o", "inc/app_comp", "--include:libm.so.6"])
+    confere("`compile -o --include:` aceita a mesma opcao",
+            r["rc"] == 0 and "bibliotecas embutidas" in r["saida"]
+            and os.exists(INC + "/app_comp"))
+    r = roda([POOL, "-o", "inc/app_depois", "inc/prog.pr", "--include:libm.so.6"])
+    confere("`-o` aceita `--include:` tambem depois do arquivo",
+            r["rc"] == 0 and os.exists(INC + "/app_depois"))
+    r = roda([POOL, "-o", "inc/sem_lib", "--include:libnaoexiste_zz.so.99", "inc/prog.pr"])
+    confere("`--include:` de biblioteca que nao existe recusa e nao gera",
+            r["rc"] != 0 and "nao encontrada" in r["saida"]
+            and not os.exists(INC + "/sem_lib"))
+    r = roda([POOL, "-o", "inc/vazio", "--include:", "inc/prog.pr"])
+    confere("`--include:` vazio diz o uso e nao gera",
+            r["rc"] == 64 and "uso: jinga -o" in r["saida"]
+            and not os.exists(INC + "/vazio"))
+    r = roda([POOL, "--include:libm.so.6", "inc/prog.pr"])
+    confere("`--include:` sem `-o`/`compile` e recusado com a dica",
+            r["rc"] == 64 and "so vale com -o ou compile" in r["saida"])
+}
+else
+{
+    r = roda([POOL, "-o", "inc/nao_linux", "--include:libm.so.6", "inc/prog.pr"])
+    confere("`-o --include:` recusa fora do Linux",
+            r["rc"] == 64 and "so funciona no Linux" in r["saida"]
+            and not os.exists(INC + "/nao_linux" + EXE))
+    pula("--include: embute bibliotecas no executavel", "so existe no Linux (usa ld-linux/ldd)")
+}
+
 # ── regra 5 da tipagem estatica: assinatura dos `.pr` importados ───────────
 #
 # O checador era cego pro que o import traz: `util.soma(1, 2, 3)` passava no

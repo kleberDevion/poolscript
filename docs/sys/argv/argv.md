@@ -41,8 +41,10 @@ if (len(sys.argv) > 1) {
 Tudo o que vem **depois** do arquivo é do programa, inclusive o que parece
 opção do `jinga`: `jinga app.pr a --sem-jit` entrega `['app.pr', 'a',
 '--sem-jit']`, e `jinga app.pr -o saida` entrega `['app.pr', '-o', 'saida']`.
-Opção pro próprio `jinga` (`--sem-jit`, `--utf16`, `-o`) vai antes do
-arquivo: para gerar o executável, `jinga -o saida app.pr`.
+Opção pro próprio `jinga` (`--sem-jit`, `--utf16`, `-o`, `--include:...`) vai
+antes do arquivo: para gerar o executável, `jinga -o saida app.pr`; com
+bibliotecas embutidas, `jinga -o saida --include:libm.so.6 app.pr`. No
+executável gerado por `-o`, `argv[0]` é o caminho do próprio executável.
 
 Com `-e`, os argumentos vêm depois do código: `jinga -e
 'import sys; post(sys.argv)' a b` imprime `['__main__', 'a', 'b']`.

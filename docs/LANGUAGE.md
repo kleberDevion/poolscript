@@ -44,6 +44,7 @@ Este mark down tem alguams specs da linguagem.
 ```bash
 jinga arquivo.pr       # roda um arquivo
 jinga -o nome arquivo.pr   # gera um executável que roda sozinho
+jinga -o nome --include:lib.so arquivo.pr   # gera com bibliotecas embutidas (Linux)
 jinga -e "<codigo>"    # roda o código direto da linha de comando
 jinga build            # roda todos os .pr da pasta atual
 jinga --version / -v / -V       # versão do binário
@@ -86,7 +87,7 @@ deles antes de olhar o disco, então roda numa máquina que não tem nem os
 fontes nem as libs. Módulos nativos (`os`, `sys`, `jinker`…) já estão na VM.
 
 ```bash
-jinga main.pr -o app
+jinga -o app main.pr
 # gerado: app (3 modulos embutidos)
 ```
 
@@ -106,6 +107,38 @@ Consequências que valem saber:
 - O traceback de um erro no executável mostra o **arquivo do fonte** e a
   linha dele (`em banco.pr, linha 5`), lidos do que está embutido.
 - O programa embutido não é ofuscado — os fontes estão lá dentro, legíveis.
+
+### Bibliotecas embutidas: `--include:`
+
+O executável normal usa as bibliotecas do sistema de quem roda (glibc, libm,
+libgmp e as que um driver carrega). Numa máquina com glibc mais velha que a
+da compilação, o loader morre antes do programa (`GLIBC_2.38 not found`).
+Para levar as bibliotecas junto no próprio executável:
+
+```bash
+jinga -o app --include:libm.so.6:libgmp.so.10 programa.pr
+# gerado: app (N bibliotecas embutidas)
+```
+
+`--include:` recebe uma lista separada por `:` de sonames (os nomes que o
+loader do sistema conhece, como `libm.so.6` ou `libpq.so.5`) ou caminhos de
+`.so`; a opção pode ser repetida. A compilação puxa as dependências das
+bibliotecas pedidas recursivamente e embute também o núcleo do glibc (libc,
+libm, libpthread, libdl, librt, resolv, NSS), o `ld-linux` e o runtime do
+próprio `jinga`.
+
+O resultado é um script de shell autoextraível: na primeira execução ele tira
+esse pacote para o cache do usuário (`$XDG_CACHE_HOME/jinga/exe/...`, ou
+`~/.cache/jinga/exe/...`, com queda para `$TMPDIR/jinga-exe-<uid>` se não
+houver casa) e executa o `jinga.bin` com o `ld-linux` embutido apontando
+`--library-path` para as bibliotecas extraídas. Nada é instalado ou alterado
+no sistema; as execuções seguintes reaproveitam o cache. `sys.argv[0]`, o
+traceback e a recarga continuam sendo os do executável que você chamou.
+
+A opção vale só com `-o` ou `compile` (`jinga compile programa.pr -o app
+--include:libm.so.6`), e só no Linux de 64 bits — é de lá que vêm o `ld-linux`
+e as `.so`. Em outro sistema o comando recusa. Sem `--include:` o `-o`
+continua gerando o binário único de sempre.
 
 Chamar `jinga` **sem nenhum argumento** imprime a ajuda.
 
