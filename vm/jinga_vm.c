@@ -24097,7 +24097,7 @@ int ps_caminho_do_migrador(char *buf, size_t cap)
     *barra = '\0';                                   /* a pasta do binário */
     static const char *const ONDE[] = {
         "/../share/jinga/scripts/migra_pr" PS_EXT,   /* <prefixo>/bin/jinga */
-        "/scripts/migra_pr" PS_EXT,                   /* ./pool no repositório */
+        "/../scripts/migra_pr" PS_EXT,                /* bin/pool no repositório */
     };
     for (size_t i = 0; i < sizeof(ONDE) / sizeof(ONDE[0]); i++) {
         char tenta[4200];
