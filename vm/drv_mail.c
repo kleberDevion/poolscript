@@ -77,7 +77,12 @@ int ps_mail_msg_add_cab(VM *vm, PSMailMsg *m, const char *nome, const char *valo
     }
     m->cabs[m->ncabs].nome = strdup(nome);
     m->cabs[m->ncabs].valor = strdup(valor);
-    if (!m->cabs[m->ncabs].nome || !m->cabs[m->ncabs].valor) MERRO(vm, "MemoryError", "sem memoria");
+    if (!m->cabs[m->ncabs].nome || !m->cabs[m->ncabs].valor) {
+        /* ncabs ainda não andou: a limpeza do chamador não alcança ESTE par. */
+        free(m->cabs[m->ncabs].nome); free(m->cabs[m->ncabs].valor);
+        m->cabs[m->ncabs].nome = NULL; m->cabs[m->ncabs].valor = NULL;
+        MERRO(vm, "MemoryError", "sem memoria");
+    }
     m->ncabs++;
     return 0;
 }
@@ -95,7 +100,11 @@ int ps_mail_msg_add_parte(VM *vm, PSMailMsg *m, int anexo, const char *ct,
     p->anexo = anexo;
     p->ct = strdup(ct);
     p->dados = malloc(n + 1);
-    if (!p->ct || !p->dados) MERRO(vm, "MemoryError", "sem memoria");
+    if (!p->ct || !p->dados) {
+        free(p->ct); free(p->dados);
+        p->ct = NULL; p->dados = NULL;
+        MERRO(vm, "MemoryError", "sem memoria");
+    }
     memcpy(p->dados, dados, n);
     p->dados[n] = '\0';
     p->ndados = n;
@@ -398,7 +407,7 @@ int ps_mail_met_ms_send(VM *vm, Value alvo, Value *args, int n, Value *out)
     PSMailSrv *m = COMO_MAILSRV(alvo);
     if (!m->conn) MERRO(vm, "RuntimeError", "erro de execução: chame .conn() antes de .send()");
 
-    SBUF_AUTO b = {0};
+    SBuf b = {0};
     const char *para = NULL;
     if (EH_MAILMSG(args[0])) {
         PSMailMsg *msg = COMO_MAILMSG(args[0]);
@@ -409,7 +418,7 @@ int ps_mail_met_ms_send(VM *vm, Value alvo, Value *args, int n, Value *out)
         if (!tem_from && m->user && ps_mail_msg_add_cab(vm, msg, "From", m->user) != 0) return -1;
         for (int i = 0; i < msg->ncabs; i++)
             if (strcmp(msg->cabs[i].nome, "To") == 0) para = msg->cabs[i].valor;
-        if (ps_mail_msg_monta(vm, msg, &b) != 0) { return -1; }
+        if (ps_mail_msg_monta(vm, msg, &b) != 0) { sb_solta(&b); return -1; }
     } else {
         if (!EH_STRING(args[0])) MERRO(vm, "TypeError", "send() argument 1 must be str, not %s",
                                       ps_vm_nome_do_tipo_valor(args[0]));
@@ -431,14 +440,15 @@ int ps_mail_met_ms_send(VM *vm, Value alvo, Value *args, int n, Value *out)
         free(tmp.cabs);
         for (int k = 0; k < tmp.npartes; k++) { free(tmp.partes[k].ct); free(tmp.partes[k].dados); }
         free(tmp.partes);
-        if (rc != 0) { return -1; }
+        if (rc != 0) { sb_solta(&b); return -1; }
     }
     char e[180];
     SmtpSendOff so = { m->conn, m->user ? m->user : "", para ? para : "",
                        b.b ? b.b : "", (size_t)b.n, e, sizeof(e), 0 };
     ps_vm_fib_offload(vm, smtp_send_off, &so);   /* MAIL/RCPT/DATA na thread: não trava */
     int rc = so.rc;
-    if (rc != 0) MAIL_ERRO_REDE(vm, e);
+    if (rc != 0) { sb_solta(&b); MAIL_ERRO_REDE(vm, e); }
+    sb_solta(&b);
     *out = MK_BOOL(1);
     return 0;
 }

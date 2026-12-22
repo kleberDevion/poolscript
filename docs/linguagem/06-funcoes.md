@@ -204,9 +204,10 @@ f(1)             # 1 () {}
 ```
 
 A ordem é fixa: parâmetros comuns (com ou sem padrão), depois `*args`, depois
-`**kwarg`. Cada um aparece **no máximo uma vez**; nenhum aceita tipo (a
-estrela já decide: tup e dict) nem valor padrão (sem argumento, vêm vazios).
-O erro diz o conserto:
+`**kwarg`. Cada um aparece **no máximo uma vez** e nenhum aceita valor padrão
+(sem argumento, vêm vazios). O único tipo permitido é o que a estrela já
+garante: `tup` no `*args` e `dict` no `**kwarg`, escrito antes ou depois da
+estrela. Qualquer outro tipo é recusado, e o erro diz o conserto:
 
 ```ps
 funct f(*args, x) { }
@@ -216,10 +217,11 @@ funct f(*int args) { }
 SyntaxError: parametro `*int args` nao aceita tipo: `*args` e sempre tup e `**kwarg` sempre dict — escreva `*args`
 ```
 
-O tipo escrito **antes** da estrela (`int *args`, `str *args`, `dict **kw`)
-recebe a mesma frase. O tipo que a estrela **já garante** é aceito —
-`*tup args` e `**dict kwarg` valem igual a `*args` e `**kwarg`, porque `*args`
-é uma tupla e `**kwarg` um dict: escrever é a forma explícita da mesma coisa.
+Um tipo arbitrário escrito **antes** da estrela (`int *args`, `str *args`,
+`dict *args`) recebe a mesma frase. O tipo que a estrela **já garante** é
+aceito nas duas posições — `*tup args` e `tup *args` valem igual a `*args`, e
+`**dict kwarg` e `dict **kwarg` valem igual a `**kwarg`: escrever é a forma
+explícita da mesma coisa.
 
 Um nomeado que **casa** com um parâmetro fixo fica nele; só o que não casa
 cai no `kwarg`:

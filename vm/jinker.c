@@ -1560,7 +1560,7 @@ static PSJReq *jk_monta_req(VM *vm, const PhJkReq *hr, PSDict *params)
 static int jk_resposta_da_tupla(VM *vm, Value tupla, Value *out)
 {
     Value body = COMO_LIST(tupla)->itens[0];
-    int code;
+    int code = 200;
     if (jk_status_de(vm, COMO_LIST(tupla)->itens[1], "(corpo, status)", &code) != 0) return -1;
     if (EH_JRESP(body)) { COMO_JRESP(body)->status = code; *out = body; return 0; }
     PSJResp *r = jk_novo_resp(vm);
@@ -1991,7 +1991,7 @@ int ps_jk_serve_uma(VM *vm, PSJinker *j, PhJkConn *c, PhJkReq *hr, const char *i
      * A varredura é por PATH só, juntando os métodos de TODAS as rotas que
      * casam — um mesmo path pode estar em duas rotas (`get` numa, `post` na
      * outra), e o `Allow` tem que listar as duas. */
-    if (!rota && j->nrotas > 0) {
+    if (!rota && j->nrotas > 0 && j->rotas != NULL) {
         char permitidos[256]; int wp = 0; permitidos[0] = '\0';
         for (int i = 0; i < j->nrotas; i++) {
             const char *pat = j->rotas[i].path;

@@ -1,4 +1,6 @@
 #!cmd
+# ESBBOÇO de CLI pessoal: exige um subcomando em argv[1] e um script externo
+# em /home/kleber/Projetos/megalink. Não é exemplo executável do motor (P4).
 import os
 import sys
 list args = sys.argv;
