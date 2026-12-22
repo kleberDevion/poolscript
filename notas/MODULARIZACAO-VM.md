@@ -246,18 +246,38 @@ casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
   `finally`/`using`. Gate padrão (`scripts/verifica_extracao.sh`) verde;
   `jinker_roda.pr` 218/218.
 - O `make check` completo rodou no codespace (4 vCPUs/16 GB): suíte nos dois
-  modos, P1 (exemplos), P2 (checador × motor) e P3 (editor) verdes. Ele **não**
-  está verde no P4 (`confere_gramatica.pr`): são 121 divergências de gramática,
-  e a main `168f537` reproduz as mesmas 121 com a mesma semente e os mesmos
-  10.435 casos — pré-existente, fora desta fase. No desktop local (4 CPUs sob
-  carga) o P1 também acusou timeouts aleatórios de 10 s em páginas que passam
-  isoladas; no codespace o P1 inteiro passou.
+  modos, P1 (exemplos), P2 (checador × motor) e P3 (editor) verdes. O P4
+  (`confere_gramatica.pr`) tinha 121 divergências de gramática, e a main
+  `168f537` reproduzia as mesmas 121 com a mesma semente e os mesmos 10.435
+  casos — pré-existente, fora desta fase. O P4 foi fechado depois na branch
+  `obra/gramatica-p4` (PR #18, merge `0257e20`; ver a seção P4 abaixo). No
+  desktop local (4 CPUs sob carga) o P1 também acusou timeouts aleatórios de
+  10 s em páginas que passam isoladas; no codespace o P1 inteiro passou.
 - Correções separadas do movimento, exigidas por esses portões: `9c148fe` (3
   exemplos), `8a1abc3` (`date.monotonic` sem depender de scheduling),
   `9435655` (`request` sem `save=` usa TMPDIR quando o `tmpfile()` de `/tmp`
   falha no sandbox read-only; o defeito já existia na main e derrubava os 41
   membros servidos do P2) e `0a4295e` (`PoolFile.readline` binário declara
   `byte`, fechando o completion do P3).
+
+## P4 — a gramática contra o parser (fechado em 2026-12-22)
+
+- A branch `obra/gramatica-p4` (PR #18, merge `0257e20`) fechou as 121
+  divergências que a Fase 5 tinha encontrado. A doc `docs/linguagem/gramatica.md`
+  passou a descrever o parser como ele é: `KW` sem `object`, tabelas alinhadas a
+  `ps_tipos.def`, `count` 25/11, campo `model`, variádicos `*tup args`,
+  `tup *args`, `**dict kw` e `dict **kw`, `Null` fora do retorno e `void` em
+  `to`. O gerador de variádicos tipados (`f4fa071`) e os exemplos (`d60a725`)
+  acompanharam; `41d0925` restaurou `instalar.sh`/`instalar.ps1` e o migrador
+  em `bin/../scripts`; `5aface3` fez o bundle aceitar `pool` na raiz;
+  `aff3d3f` corrigiu OOM/rotas no analisador e no mail.
+- O último achado do gate foi um `-Wshadow` pré-existente: o `primeiro` local
+  de `tipos_apelidos` sombreava o `primeiro` de `ps_metadata_json`. O interno
+  virou `primeiro_ap` em `533f48e`, sem mudar a saída.
+- Gate no codespace (x86-64, 4 vCPUs/16 GB) no HEAD `533f48e`: `make pool` sem
+  warnings; `make check ANALISA_MB=6000` completo, com a suíte 10.435/10.435 em
+  JIT=1 e JIT=0, P1–P4, `analisa`, `avisos`, `check-debug` e `check-e2e-local`;
+  `make check-asan` limpo e o depurador verde.
 
 ## Memória do compilador incremental (correção separada da Fase 4)
 
