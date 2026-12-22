@@ -1771,6 +1771,7 @@ os.writeFile(INC + "/prog.pr",
              "import sys\n"
              + "if \"falha\" in sys.argv\n{\n"
              + "    post(1 / 0)\n}\n"
+             + "post(\"exe-include\", sys.executable)\n"
              + "post(\"ola-include\", sys.argv)\n")
 if sys.platform() == "linux"
 {
@@ -1787,6 +1788,9 @@ if sys.platform() == "linux"
     confere("executavel `--include:` roda longe do fonte e o sys.argv[0] e o nome dele, nao o do cache",
             r["rc"] == 0 and "ola-include" in r["saida"]
             and "['" + INC + "/longe/app_inc', 'um', 'dois']" in r["saida"]
+            and not CACHE_INC in r["saida"])
+    confere("`sys.executable` no executavel `--include:` e o proprio executavel, nao o ld-linux do cache",
+            "exe-include " + INC + "/longe/app_inc\n" in r["saida"]
             and not CACHE_INC in r["saida"])
     itens = os.ls(CACHE_INC + "/jinga/exe")
     confere("`--include:` extrai o runtime para o cache do usuario",

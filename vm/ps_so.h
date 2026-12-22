@@ -322,7 +322,11 @@ void ps_so_tls_cas(void *ctx);
 
 /* ── caminhos ─────────────────────────────────────────────────────────────
  * O caminho absoluto do executável que está rodando (o `-o`, o
- * `sys.executable`, o reload do jinker). 0 = ok. */
+ * `sys.executable`, o reload do jinker). 0 = ok.
+ * `ps_def_meu_executavel` registra o executável GERADO que o wrapper de
+ * `--include:` está rodando: pelo ld-linux, /proc/self/exe é o loader, não
+ * o executável. */
 int ps_meu_executavel(char *buf, size_t cap);
+void ps_def_meu_executavel(const char *caminho);
 
 #endif
