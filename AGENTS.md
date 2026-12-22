@@ -5,6 +5,18 @@ Leia este arquivo antes de trabalhar no repo. A fonte do plano da modularizaçã
 `REGISTRO-DECISOES.md`); o detalhe por fase fica em `notas/MODULARIZACAO-VM.md`.
 O estado corrente do repo é `git log --oneline -5` — não confie em suposição.
 
+## A máquina é do usuário
+
+- **O usuário manda na máquina dele.** Faça o que ele mandou, no lugar que
+  ele mandou, sem contestar, sem trocar o destino por conta própria e sem
+  oferecer workaround no lugar. Se ele pediu instalação em `/usr`/
+  `/usr/local`, instale lá; não redirecione para `~/.local` nem fique
+  repetindo a alternativa que ele recusou.
+- Use a senha de `sudo` que ele fornecer quando o pedido exigir privilégio;
+  não evite o pedido por causa dela.
+- Não mexa em arquivos, projetos ou diretórios dele fora do pedido. Anote o
+  que aprendeu na doc certa, não no meio dos arquivos dele.
+
 ## Regras da modularização da VM (`vm/jinga_vm.c`)
 
 - **Movimento, não reescrita (D2).** Cada fase move um bloco para um TU novo
