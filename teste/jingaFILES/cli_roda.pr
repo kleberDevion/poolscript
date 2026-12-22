@@ -2213,13 +2213,12 @@ if not WINDOWS and sys.platform() != "darwin"
     # com o PATH sem as pastas sbin. O pacote leva os quatro clientes, e a
     # libmongoc é a que o pool abre (motor-38).
     str PAC = PASTA + "/pacote"
-    os.mkdir(PAC + "/bin", exist_ok=True)
     os.mkdir(PAC + "/editor/vscode", exist_ok=True)
     os.mkdir(PAC + "/docs", exist_ok=True)
     os.mkdir(PAC + "/scripts", exist_ok=True)
     os.mkdir(PAC + "/dados/icones", exist_ok=True)
     os.copy("build_bundle.sh", PAC + "/build_bundle.sh")
-    os.copy(POOL, PAC + "/bin/pool")
+    os.copy(POOL, PAC + "/pool")
     for each f in ["editor/vscode/server.js", "docs/x.md", "scripts/migra_pr.pr", "dados/zz-jinga.xml", "dados/icones/text-jinga.svg", "instalar.sh"]
     {
         os.writeFile(PAC + "/" + f, "\n")
