@@ -24911,11 +24911,11 @@ void ps_metadata_json(FILE *saida)
 #undef PS_APELIDO
             { (const char *)0, -1 }   /* sentinela: tabela sem apelido */
         };
-        int primeiro = 1;
+        int primeiro_ap = 1;
         for (size_t i = 0; i < sizeof(AP) / sizeof(AP[0]); i++) {
             if (!AP[i].grafia) continue;
-            if (!primeiro) fputc(',', f);
-            primeiro = 0;
+            if (!primeiro_ap) fputc(',', f);
+            primeiro_ap = 0;
             fprintf(f, "\n  ");
             jm_txt(f, AP[i].grafia);
             fprintf(f, ": ");
