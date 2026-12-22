@@ -1,2 +1,4 @@
+# ESBBOÇO da biblioteca externa Fy, que não faz parte do motor nem do repo.
+# Fica registrado como proposta; o portão de exemplos não o executa.
 import Fy *
 OSlinux("Bem vindo", "Opa!, bora passar raiva....");

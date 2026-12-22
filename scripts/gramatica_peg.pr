@@ -33,8 +33,7 @@ list COM_TEXTO = ["KW", "IDENT", "IDENT_UPPER", "OP", "LPAREN", "RPAREN", "LBRAC
 # os que começam um comando (exige_fim_de_comando)
 list COMECA = ["KW", "IDENT", "IDENT_UPPER", "INT", "FLO", "STR", "FSTRING", "BOOL", "NULL", "COLOR",
                "BYTES", "AT", "LPAREN", "LBRACK"]
-list TIPOS_DECL_KW = ["str", "int", "flo", "bool", "list", "dict", "tup", "char", "Object", "long", "json",
-                      "JSON", "object"]
+list TIPOS_DECL_KW = ["str", "int", "flo", "bool", "list", "dict", "tup", "char", "Object", "long"]
 list MODS_DE_POSICAO = ["static", "nonnull", "NonNull"]
 
 
@@ -316,7 +315,7 @@ bool funct eh_tipo_de_retorno(dict t) {
     if (ty == "KW" or ty == "IDENT" or ty == "IDENT_UPPER") and t["v"] in MODS_DE_POSICAO {
         return False
     }
-    if ty == "IDENT" or ty == "IDENT_UPPER" or ty == "NULL" {
+    if ty == "IDENT" or ty == "IDENT_UPPER" {
         return True
     }
     return ty == "KW" and t["v"] in TIPOS_DECL_KW

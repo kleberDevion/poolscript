@@ -69,6 +69,13 @@ case "$(uname -s)" in *_NT*)
     ;;
 esac
 
+# Aceita as duas árvores de entrada: o checkout (`bin/pool`) e o pacote de
+# teste (`pool` na raiz). A árvore do chamador não muda; a compatibilidade é
+# do empacotador, não de quem o chama.
+if [ ! -f bin/pool ] && [ -f pool ]; then
+    mkdir -p bin
+    cp pool bin/pool
+fi
 [ -f bin/pool ] || { echo "compile antes: make pool" >&2; exit 1; }
 
 # ── macOS ────────────────────────────────────────────────────────────────

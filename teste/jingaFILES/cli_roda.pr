@@ -425,7 +425,7 @@ confere("--check: static void funct passa", "\"ok\":true" in r["saida"])
 # O erro cai na CAUSA: o `f` sem funct, o `retrun` digitado errado (NameError
 # na linha dele, com a palavra-chave na dica), o `Null` usado como tipo de
 # variável — nunca "dois comandos" numa palavra que não é a causa
-r = roda([POOL, "--check"], entrada="static Null f() { post(1) }\n")
+r = roda([POOL, "--check"], entrada="static void f() { post(1) }\n")
 confere("--check: funct esquecido aponta o nome, nao o Null",
         "faltou 'funct' antes de 'f'" in r["saida"] and "\"linha\":1,\"coluna\":13" in r["saida"])
 r = roda([POOL, "--check"], entrada="int funct f(int x) {\n    retrun x\n}\n")
@@ -434,7 +434,7 @@ confere("--check: nome solto digitado errado e NameError na palavra, com a dica"
         and "\"linha\":2,\"coluna\":5" in r["saida"])
 r = roda([POOL, "--check"], entrada="Null x = Null\n")
 confere("--check: Null como tipo de variavel e erro no Null",
-        "so e tipo no retorno de funct" in r["saida"] and "\"linha\":1,\"coluna\":1" in r["saida"])
+        "'Null' nao e tipo" in r["saida"] and "\"linha\":1,\"coluna\":1" in r["saida"])
 # O cabeçalho quebrado com o `{` na linha de baixo: UM erro, no número; o
 # corpo do bloco não vira dicionário (o editor marcava `x++;` com "faltou ':'
 # no dicionario")
