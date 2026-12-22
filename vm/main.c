@@ -14,6 +14,11 @@
 #include <dirent.h>
 #include <sys/stat.h>   /* chmod — o executavel gerado por `-o` nasce +x */
 #include <unistd.h>   /* getcwd — encurta o caminho do traceback pro relativo */
+#if defined(__linux__)
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/wait.h>   /* --include: roda ldd/tar e espera o filho */
+#endif
 
 #include "ps_vm.h"
 #include "ps_so.h"      /* o proprio executavel, pro `-o` */
@@ -42,6 +47,10 @@ static void ajuda(void)
 "  jinga arquivo.pr           Roda um arquivo\n"
 "  jinga -o nome arquivo.pr   Gera um executavel que roda sozinho (sem o fonte\n"
 "                             e sem a jinga instalada)\n"
+"  jinga -o nome --include:lib.so[:outra.so] arq.pr\n"
+"                             Gera o executavel levando as bibliotecas dadas e\n"
+"                             as de que ele e elas dependem (glibc e ld-linux\n"
+"                             inclusive): roda em outra maquina sem instalar .so\n"
 "  jinga -e \"<codigo>\"        Roda codigo inline (uma linha)\n"
 "  jinga build                Roda todos os " PS_EXT " da pasta atual\n"
 "  jinga --check [arq" PS_EXT "]     So analisa (nao roda); JSON com o erro. Sem\n"
@@ -522,8 +531,623 @@ static int mesmo_caminho(const char *a, const char *b)
 #endif
 }
 
-/* `jinga -o saida fonte.pr` */
-static int cmd_compila(const char *fonte_arq, const char *saida)
+/* ── `--include:lib.so:outra.so` ─────────────────────────────────────────────
+ *
+ * Separa a lista de nomes de bibliotecas de um `--include:` (cada nome pode
+ * ser um soname que o ldconfig conhece ou um caminho). Devolve 0, ou -1 com a
+ * mensagem ja escrita; o que entrou fica em `nomes` e o chamador o libera com
+ * `ps_incluir_solta`. */
+static int ps_incluir_poe(const char *lista, char ***nomes, int *n, int *cap)
+{
+    const char *p = lista;
+    if (!p[0]) {
+        fprintf(stderr, "jinga: --include: sem nenhuma biblioteca (use --include:lib.so[:outra.so])\n");
+        return -1;
+    }
+    for (;;) {
+        const char *fim = strchr(p, ':');
+        size_t len = fim ? (size_t)(fim - p) : strlen(p);
+        if (len == 0) {
+            fprintf(stderr, "jinga: --include: nome de biblioteca vazio\n");
+            return -1;
+        }
+        if (*n == *cap) {
+            int nc = *cap ? *cap * 2 : 4;
+            char **novo = realloc(*nomes, sizeof(char *) * (size_t)nc);
+            if (!novo) { fprintf(stderr, "jinga: sem memoria\n"); return -1; }
+            *nomes = novo; *cap = nc;
+        }
+        char *nome = malloc(len + 1);
+        if (!nome) { fprintf(stderr, "jinga: sem memoria\n"); return -1; }
+        memcpy(nome, p, len);
+        nome[len] = '\0';
+        (*nomes)[(*n)++] = nome;
+        if (!fim) break;
+        p = fim + 1;
+    }
+    return 0;
+}
+
+static void ps_incluir_solta(char **nomes, int n)
+{
+    for (int i = 0; i < n; i++) free(nomes[i]);
+    free(nomes);
+}
+
+/* Grava em `destino` o proprio `meu` (sem o payload antigo, que termina em
+ * `base`) seguido do payload v2 com os fontes/modulos embutidos. */
+static int ps_grava_executavel(const char *meu, long base, PSEmbutido *deps,
+                               int32_t ndeps, const char *libs, const char *destino)
+{
+    FILE *in = fopen(meu, "rb");
+    if (!in) { fprintf(stderr, "jinga: nao consegui ler %s\n", meu); return 70; }
+    FILE *out = fopen(destino, "wb");
+    if (!out) {
+        fprintf(stderr, "jinga: nao consegui escrever %s\n", destino);
+        fclose(in); return 73;
+    }
+    char buf[65536];
+    long resta = base;
+    while (resta > 0) {
+        size_t quer = (size_t)(resta < (long)sizeof(buf) ? resta : (long)sizeof(buf));
+        size_t lidos = fread(buf, 1, quer, in);
+        if (lidos == 0) break;
+        if (fwrite(buf, 1, lidos, out) != lidos) {
+            fprintf(stderr, "jinga: escrita incompleta em %s\n", destino);
+            fclose(in); fclose(out); return 73;
+        }
+        resta -= (long)lidos;
+    }
+    fclose(in);
+    if (resta > 0) {
+        /* o laco saia calado num `fread` curto: o executavel nascia pela metade */
+        fprintf(stderr, "jinga: leitura incompleta de %s\n", meu);
+        fclose(out); return 70;
+    }
+
+    /* payload v2: cabecalho + o principal + os modulos (ver o formato acima) */
+    size_t total = PS_DIG_TAM
+                 + 3 * PS_DIG_TAM + strlen(deps[0].textual) + strlen(deps[0].real) + strlen(libs);
+    for (int32_t i = 0; i < ndeps; i++)
+        total += 3 * PS_DIG_TAM + strlen(deps[i].textual) + strlen(deps[i].real) + deps[i].tam;
+    char dig[PS_DIG_TAM + 1];
+    snprintf(dig, sizeof(dig), "%0*zu", PS_DIG_TAM, (size_t)ndeps + 1);
+    int ok = fwrite(dig, 1, PS_DIG_TAM, out) == PS_DIG_TAM
+          && escreve_campo(out, deps[0].textual, strlen(deps[0].textual))
+          && escreve_campo(out, deps[0].real, strlen(deps[0].real))
+          && escreve_campo(out, libs, strlen(libs));
+    for (int32_t i = 0; ok && i < ndeps; i++)
+        ok = escreve_campo(out, deps[i].textual, strlen(deps[i].textual))
+          && escreve_campo(out, deps[i].real, strlen(deps[i].real))
+          && escreve_campo(out, deps[i].fonte, deps[i].tam);
+    char rodape[PS_RODAPE_TAM + 1];
+    snprintf(rodape, sizeof(rodape), "%0*zu%s", PS_DIG_TAM, total, PS_MAGIA_EMB2);
+    if (!ok || fwrite(rodape, 1, PS_RODAPE_TAM, out) != PS_RODAPE_TAM) {
+        fprintf(stderr, "jinga: escrita incompleta em %s\n", destino);
+        fclose(out); return 73;
+    }
+    if (fclose(out) != 0) {
+        fprintf(stderr, "jinga: escrita incompleta em %s\n", destino);
+        return 73;
+    }
+    return 0;
+}
+
+#if defined(__linux__)
+/* Uma biblioteca que vai junto no executavel gerado por `--include:`. */
+typedef struct {
+    char nome[256];       /* basename, vira lib/<nome> no pacote */
+    char caminho[4096];   /* de onde ela e copiada na compilacao */
+} PSLibEmb;
+
+typedef struct {
+    PSLibEmb *itens;
+    int n, cap;
+} PSLibLista;
+
+static void ps_libs_solta(PSLibLista *L)
+{
+    free(L->itens);
+    L->itens = NULL;
+    L->n = L->cap = 0;
+}
+
+static int ps_libs_add(PSLibLista *L, const char *caminho)
+{
+    const char *barra = strrchr(caminho, '/');
+    const char *nome = barra ? barra + 1 : caminho;
+    if (!nome[0] || strstr(nome, "linux-vdso") || strcmp(nome, "linux-gate.so.1") == 0) return 0;
+    if (strlen(nome) >= sizeof(L->itens[0].nome) || strlen(caminho) >= sizeof(L->itens[0].caminho))
+        return -1;
+    for (int i = 0; i < L->n; i++)
+        if (strcmp(L->itens[i].nome, nome) == 0) return 0;
+    if (L->n == L->cap) {
+        int nc = L->cap ? L->cap * 2 : 16;
+        PSLibEmb *novo = realloc(L->itens, sizeof(PSLibEmb) * (size_t)nc);
+        if (!novo) return -1;
+        L->itens = novo; L->cap = nc;
+    }
+    snprintf(L->itens[L->n].nome, sizeof(L->itens[L->n].nome), "%s", nome);
+    snprintf(L->itens[L->n].caminho, sizeof(L->itens[L->n].caminho), "%s", caminho);
+    L->n++;
+    return 0;
+}
+
+/* Roda um programa sem shell (o caminho pode ter espaco) e devolve o stdout
+ * em `*saida` (malloc). 0 = saiu 0; -1 = erro de execucao/saida != 0. */
+static int ps_captura(char *const argv[], char **saida)
+{
+    *saida = NULL;
+    int fd[2];
+    if (pipe(fd) != 0) return -1;
+    pid_t pid = fork();
+    if (pid < 0) { close(fd[0]); close(fd[1]); return -1; }
+    if (pid == 0) {
+        close(fd[0]);
+        dup2(fd[1], STDOUT_FILENO);
+        close(fd[1]);
+        int dn = open("/dev/null", O_WRONLY);
+        if (dn >= 0) { dup2(dn, STDERR_FILENO); close(dn); }
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    close(fd[1]);
+    size_t cap = 8192, n = 0;
+    char *buf = malloc(cap);
+    if (!buf) { close(fd[0]); waitpid(pid, NULL, 0); return -1; }
+    for (;;) {
+        if (n + 4096 + 1 > cap) {
+            size_t nc = cap * 2;
+            char *nb = realloc(buf, nc);
+            if (!nb) { free(buf); close(fd[0]); waitpid(pid, NULL, 0); return -1; }
+            buf = nb; cap = nc;
+        }
+        ssize_t r = read(fd[0], buf + n, cap - n - 1);
+        if (r < 0) { if (errno == EINTR) continue; break; }
+        if (r == 0) break;
+        n += (size_t)r;
+    }
+    close(fd[0]);
+    int st = 0;
+    while (waitpid(pid, &st, 0) < 0) if (errno != EINTR) { free(buf); return -1; }
+    buf[n] = '\0';
+    *saida = buf;
+    return (WIFEXITED(st) && WEXITSTATUS(st) == 0) ? 0 : -1;
+}
+
+static int ps_exec_espera(char *const argv[])
+{
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    int st = 0;
+    while (waitpid(pid, &st, 0) < 0) if (errno != EINTR) return -1;
+    return (WIFEXITED(st) && WEXITSTATUS(st) == 0) ? 0 : -1;
+}
+
+static int ps_eh_elf64(const char *p)
+{
+    unsigned char m[5];
+    FILE *f = fopen(p, "rb");
+    if (!f) return 0;
+    size_t r = fread(m, 1, 5, f);
+    fclose(f);
+    return r == 5 && m[0] == 0x7f && m[1] == 'E' && m[2] == 'L' && m[3] == 'F' && m[4] == 2;
+}
+
+/* `ldconfig -p`: o cache de bibliotecas do sistema, sem precisar de
+ * /sbin/ldconfig no PATH (no Debian ele mora em /usr/sbin). */
+static int ps_ldcache_texto(char **out)
+{
+    static const char *const CMDS[][2] = {
+        { "ldconfig", "-p" }, { "/sbin/ldconfig", "-p" }, { "/usr/sbin/ldconfig", "-p" },
+    };
+    *out = NULL;
+    for (size_t i = 0; i < sizeof(CMDS) / sizeof(CMDS[0]); i++) {
+        char *argv[3] = { (char *)CMDS[i][0], (char *)CMDS[i][1], NULL };
+        if (ps_captura(argv, out) == 0 && *out && (*out)[0]) return 0;
+        free(*out); *out = NULL;
+    }
+    return -1;
+}
+
+/* Uma linha do `ldconfig -p`: "libfoo.so.1 (libc6,x86-64) => /caminho". */
+static int ps_ldcache_linha(char *linha, char *nome, size_t ncap, char *caminho, size_t ccap)
+{
+    char *p = linha;
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+    char *sp = p;
+    while (*sp && *sp != ' ' && *sp != '\t' && *sp != '\n' && *sp != '\r') sp++;
+    if (sp == p) return -1;
+    char *seta = strstr(sp, "=>");
+    if (!seta) return -1;
+    char *c = seta + 2;
+    while (*c == ' ' || *c == '\t') c++;
+    char *fim = c;
+    while (*fim && *fim != '\n' && *fim != '\r') fim++;
+    while (fim > c && (fim[-1] == ' ' || fim[-1] == '\t')) fim--;
+    *fim = '\0';
+    if ((size_t)(sp - p) >= ncap || strlen(c) >= ccap) return -1;
+    memcpy(nome, p, (size_t)(sp - p)); nome[sp - p] = '\0';
+    memcpy(caminho, c, strlen(c) + 1);
+    return 0;
+}
+
+static int ps_ldcache_acha(const char *texto, const char *nome, char *caminho, size_t cap)
+{
+    char *copia = strdup(texto ? texto : "");
+    if (!copia) return -1;
+    int achou = -1;
+    char *save = NULL;
+    for (char *linha = strtok_r(copia, "\n", &save); linha; linha = strtok_r(NULL, "\n", &save)) {
+        char n[256], c[4096];
+        if (ps_ldcache_linha(linha, n, sizeof(n), c, sizeof(c)) != 0) continue;
+        if (strcmp(n, nome) != 0) continue;
+        if (!ps_eh_elf64(c)) continue;
+        if (strlen(c) >= cap) continue;
+        snprintf(caminho, cap, "%s", c);
+        achou = 0;
+        break;
+    }
+    free(copia);
+    return achou;
+}
+
+/* Roda `ldd caminho` e junta cada dependencia na lista; a linha do loader
+ * (ex.: /lib64/ld-linux-x86-64.so.2) vai pra `loader` quando pedida. */
+static int ps_libs_ldd(PSLibLista *L, const char *caminho, char *loader, size_t lcap)
+{
+    char *argv[3] = { (char *)"ldd", (char *)caminho, NULL };
+    char *out = NULL;
+    if (ps_captura(argv, &out) != 0 || !out) { free(out); return -1; }
+    int rc = 0;
+    char *save = NULL;
+    for (char *linha = strtok_r(out, "\n", &save); linha; linha = strtok_r(NULL, "\n", &save)) {
+        char *p = linha;
+        while (*p == ' ' || *p == '\t') p++;
+        char *seta = strstr(p, "=>");
+        if (seta) {
+            char *dep = seta + 2;
+            while (*dep == ' ' || *dep == '\t') dep++;
+            if (strncmp(dep, "not found", 9) == 0) { rc = -1; break; }
+            char *fim = dep;
+            while (*fim && *fim != ' ' && *fim != '\t') fim++;
+            *fim = '\0';
+            if (dep[0] == '/' && ps_libs_add(L, dep) != 0) { rc = -1; break; }
+        } else if (p[0] == '/' && loader && loader[0] == '\0' && strstr(p, "ld-linux")) {
+            char *fim = p;
+            while (*fim && *fim != ' ' && *fim != '\t') fim++;
+            *fim = '\0';
+            if (strlen(p) < lcap) snprintf(loader, lcap, "%s", p);
+        }
+    }
+    free(out);
+    return rc;
+}
+
+static int ps_lib_por_nome(const char *ldcache, const char *nome, PSLibLista *L)
+{
+    char caminho[4096];
+    if (ps_ldcache_acha(ldcache, nome, caminho, sizeof(caminho)) != 0) return 0;
+    if (ps_libs_add(L, caminho) != 0) return -1;
+    return ps_libs_ldd(L, caminho, NULL, 0);
+}
+
+static int ps_ldcache_nss(const char *texto, PSLibLista *L)
+{
+    char *copia = strdup(texto ? texto : "");
+    if (!copia) return -1;
+    int rc = 0;
+    char *save = NULL;
+    for (char *linha = strtok_r(copia, "\n", &save); linha; linha = strtok_r(NULL, "\n", &save)) {
+        char n[256], c[4096];
+        if (ps_ldcache_linha(linha, n, sizeof(n), c, sizeof(c)) != 0) continue;
+        if (strncmp(n, "libnss_", 7) != 0 || !ps_eh_elf64(c)) continue;
+        if (ps_libs_add(L, c) != 0) { rc = -1; break; }
+        if (ps_libs_ldd(L, c, NULL, 0) != 0) continue;   /* modulo de terceiro sem deps achaveis */
+    }
+    free(copia);
+    return rc;
+}
+
+static int ps_copia_arquivo(const char *origem, const char *destino, int exec)
+{
+    FILE *in = fopen(origem, "rb");
+    if (!in) return -1;
+    FILE *out = fopen(destino, "wb");
+    if (!out) { fclose(in); return -1; }
+    char buf[65536];
+    int ok = 1;
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), in)) > 0)
+        if (fwrite(buf, 1, n, out) != n) { ok = 0; break; }
+    if (ferror(in)) ok = 0;
+    if (fclose(out) != 0) ok = 0;
+    fclose(in);
+    if (!ok) { remove(destino); return -1; }
+    if (chmod(destino, exec ? 0755 : 0644) != 0) return -1;
+    return 0;
+}
+
+static void ps_rm_arvore(const char *caminho)
+{
+    struct stat st;
+    if (lstat(caminho, &st) != 0) return;
+    if (S_ISDIR(st.st_mode)) {
+        DIR *d = opendir(caminho);
+        if (d) {
+            struct dirent *e;
+            while ((e = readdir(d)) != NULL) {
+                if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+                char filho[8192];
+                snprintf(filho, sizeof(filho), "%s/%s", caminho, e->d_name);
+                ps_rm_arvore(filho);
+            }
+            closedir(d);
+        }
+        rmdir(caminho);
+    } else {
+        unlink(caminho);
+    }
+}
+
+static int ps_arquivo_hash(const char *caminho, unsigned long long *hash_out)
+{
+    FILE *f = fopen(caminho, "rb");
+    if (!f) return -1;
+    unsigned long long h = 1469598103934665603ULL;
+    unsigned char buf[65536];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0)
+        for (size_t i = 0; i < n; i++) { h ^= buf[i]; h *= 1099511628211ULL; }
+    int erro = ferror(f);
+    if (fclose(f) != 0) erro = 1;
+    if (erro) return -1;
+    *hash_out = h;
+    return 0;
+}
+
+/* O script que abre o executavel gerado por `--include:`. Ele extrai o
+ * tar.gz que vem depois do cabecalho para o cache do usuario (nada no
+ * sistema) e executa o jinga.bin com o ld-linux e as .so embutidas. */
+static char *ps_cabecalho_include(unsigned long long hash, unsigned long long off, const char *loader)
+{
+    static const char *const FMT =
+"#!/bin/sh\n"
+"# Jinga — executavel com bibliotecas embutidas (--include).\n"
+"# Leva junto o runtime, as bibliotecas pedidas e as de que ele depende\n"
+"# (glibc e ld-linux inclusive): roda em outra maquina sem instalar .so.\n"
+"# Na primeira execucao extrai para o cache do usuario (nada no sistema).\n"
+"HASH=%016llx\n"
+"OFF=%010llu\n"
+"SELF=$0\n"
+"case \"$SELF\" in\n"
+"    */*) ;;\n"
+"    *) SELF=$(command -v \"$SELF\" 2>/dev/null || printf '%%s' \"$SELF\") ;;\n"
+"esac\n"
+"SELF=$(readlink -f \"$SELF\" 2>/dev/null || printf '%%s' \"$SELF\")\n"
+"prep() {\n"
+"    B=$1\n"
+"    DIR=$B/$HASH\n"
+"    [ -f \"$DIR/.ok\" ] && return 0\n"
+"    umask 077\n"
+"    mkdir -p \"$B\" 2>/dev/null || return 1\n"
+"    TMP=\"$DIR.tmp.$$\"\n"
+"    rm -rf \"$TMP\"\n"
+"    mkdir \"$TMP\" 2>/dev/null || return 1\n"
+"    if tail -c +$OFF -- \"$SELF\" | tar -xzf - -C \"$TMP\" 2>/dev/null; then\n"
+"        : > \"$TMP/.ok\"\n"
+"        if [ -e \"$DIR\" ] && [ ! -f \"$DIR/.ok\" ]; then rm -rf \"$DIR\"; fi\n"
+"        if [ ! -e \"$DIR\" ] && mv \"$TMP\" \"$DIR\" 2>/dev/null; then return 0; fi\n"
+"        rm -rf \"$TMP\"\n"
+"        [ -f \"$DIR/.ok\" ]\n"
+"        return $?\n"
+"    fi\n"
+"    rm -rf \"$TMP\"\n"
+"    return 1\n"
+"}\n"
+"BASE=${XDG_CACHE_HOME:-${HOME:+$HOME/.cache}}\n"
+"if [ -n \"$BASE\" ] && prep \"$BASE/jinga/exe\"; then :\n"
+"else prep \"${TMPDIR:-/tmp}/jinga-exe-$(id -u 2>/dev/null || printf x)\" || {\n"
+"    echo \"jinga: nao consegui extrair o runtime embutido\" >&2\n"
+"    exit 73\n"
+"}\n"
+"fi\n"
+"export JINGA_EXE_NOME=\"$SELF\"\n"
+"exec \"$DIR/%s\" --library-path \"$DIR/lib\" \"$DIR/jinga.bin\" \"$@\"\n";
+    int need = snprintf(NULL, 0, FMT, hash, off, loader);
+    if (need < 0) return NULL;
+    char *s = malloc((size_t)need + 1);
+    if (!s) return NULL;
+    snprintf(s, (size_t)need + 1, FMT, hash, off, loader);
+    return s;
+}
+
+/* Monta `saida` como script autoextraivel (Linux): cabecalho + tar.gz com
+ * jinga.bin (ELF+payload), ld-linux e as .so em lib/ (as pedidas no
+ * --include:, as do proprio jinga e as de que todas dependem). `nlibs` =
+ * quantas .so foram. */
+static int ps_cria_portatil(const char *meu, long base, PSEmbutido *deps, int32_t ndeps,
+                            const char *libs, const char *saida,
+                            char **incluir, int nincluir, int *nlibs)
+{
+    int rc = 73;
+    *nlibs = 0;
+    char *ldcache = NULL;
+    PSLibLista L;
+    memset(&L, 0, sizeof(L));
+    char tdir[4096];
+    tdir[0] = '\0';
+    char archive[4200];
+    archive[0] = '\0';
+
+    const char *tmpbase = getenv("TMPDIR");
+    if (!tmpbase || !tmpbase[0]) tmpbase = "/tmp";
+    if (snprintf(tdir, sizeof(tdir), "%s/jinga_emb_XXXXXX", tmpbase) >= (int)sizeof(tdir)) {
+        fprintf(stderr, "jinga: TMPDIR muito longo\n");
+        return 73;
+    }
+    if (!mkdtemp(tdir)) {
+        fprintf(stderr, "jinga: nao consegui criar pasta temporaria em %s\n", tmpbase);
+        return 73;
+    }
+    snprintf(archive, sizeof(archive), "%s.tgz", tdir);
+    char libdir[4200], caminho_bin[4200];
+    snprintf(libdir, sizeof(libdir), "%s/lib", tdir);
+    snprintf(caminho_bin, sizeof(caminho_bin), "%s/jinga.bin", tdir);
+    if (mkdir(libdir, 0755) != 0) {
+        fprintf(stderr, "jinga: nao consegui criar %s\n", libdir);
+        goto fim;
+    }
+    if (ps_grava_executavel(meu, base, deps, ndeps, libs, caminho_bin) != 0) goto fim;
+    if (chmod(caminho_bin, 0755) != 0) goto fim;
+
+    /* As dependencias do proprio jinga (libc, libm, libgmp...) e o ld-linux. */
+    char loader[4096] = "";
+    if (ps_libs_ldd(&L, meu, loader, sizeof(loader)) != 0) {
+        fprintf(stderr, "jinga: nao consegui listar as bibliotecas de %s (ldd)\n", meu);
+        goto fim;
+    }
+    if (!loader[0]) {
+        static const char *const CAND[] = {
+            "/lib64/ld-linux-x86-64.so.2", "/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+            "/lib/ld-linux-x86-64.so.2",
+        };
+        for (size_t i = 0; i < sizeof(CAND) / sizeof(CAND[0]); i++) {
+            if (access(CAND[i], R_OK) == 0) { snprintf(loader, sizeof(loader), "%s", CAND[i]); break; }
+        }
+    }
+    if (!loader[0]) {
+        fprintf(stderr, "jinga: nao achei o ld-linux para embutir\n");
+        goto fim;
+    }
+    const char *barra = strrchr(loader, '/');
+    const char *lnome = barra ? barra + 1 : loader;
+    if (!lnome[0]) { fprintf(stderr, "jinga: caminho de loader invalido: %s\n", loader); goto fim; }
+    for (const char *q = lnome; *q; q++)
+        if (!((*q >= 'a' && *q <= 'z') || (*q >= 'A' && *q <= 'Z') || (*q >= '0' && *q <= '9')
+              || *q == '.' || *q == '-' || *q == '_')) {
+            fprintf(stderr, "jinga: nome de loader estranho: %s\n", lnome);
+            goto fim;
+        }
+
+    if (ps_ldcache_texto(&ldcache) != 0) {
+        fprintf(stderr, "jinga: nao consegui rodar ldconfig -p para achar as bibliotecas\n");
+        goto fim;
+    }
+
+    for (int i = 0; i < nincluir; i++) {
+        char caminho[4096];
+        if (strchr(incluir[i], '/')) {
+            if (strlen(incluir[i]) >= sizeof(caminho) || access(incluir[i], R_OK) != 0
+                    || !ps_eh_elf64(incluir[i])) {
+                fprintf(stderr, "jinga: biblioteca '%s' nao encontrada ou nao e ELF 64-bit (--include:)\n", incluir[i]);
+                goto fim;
+            }
+            snprintf(caminho, sizeof(caminho), "%s", incluir[i]);
+        } else if (ps_ldcache_acha(ldcache, incluir[i], caminho, sizeof(caminho)) != 0) {
+            fprintf(stderr, "jinga: biblioteca '%s' nao encontrada (--include:)\n", incluir[i]);
+            goto fim;
+        }
+        if (ps_libs_add(&L, caminho) != 0 || ps_libs_ldd(&L, caminho, NULL, 0) != 0) {
+            fprintf(stderr, "jinga: nao consegui ler as dependencias de '%s'\n", caminho);
+            goto fim;
+        }
+    }
+
+    /* O resto do nucleo do glibc (em 2.34+ virou quase tudo libc, mas os
+     * nomes antigos ainda sao pedidos por binarios e DSOs) e os modulos NSS
+     * desta glibc, para a resolucao de nomes nao depender da glibc do alvo. */
+    static const char *const EXTRAS[] = {
+        "libpthread.so.0", "libdl.so.2", "librt.so.1", "libresolv.so.2", "libutil.so.1",
+        "libnss_files.so.2", "libnss_dns.so.2", "libnss_compat.so.2",
+    };
+    for (size_t i = 0; i < sizeof(EXTRAS) / sizeof(EXTRAS[0]); i++) {
+        if (ps_lib_por_nome(ldcache, EXTRAS[i], &L) != 0) {
+            fprintf(stderr, "jinga: nao consegui ler as dependencias de %s\n", EXTRAS[i]);
+            goto fim;
+        }
+    }
+    if (ps_ldcache_nss(ldcache, &L) != 0) {
+        fprintf(stderr, "jinga: nao consegui listar os modulos NSS\n");
+        goto fim;
+    }
+
+    char caminho_loader[sizeof(tdir) + 260];
+    if (snprintf(caminho_loader, sizeof(caminho_loader), "%s/%s", tdir, lnome) >= (int)sizeof(caminho_loader)
+            || ps_copia_arquivo(loader, caminho_loader, 1) != 0) {
+        fprintf(stderr, "jinga: nao consegui copiar o loader %s\n", loader);
+        goto fim;
+    }
+    for (int i = 0; i < L.n; i++) {
+        char destino[sizeof(libdir) + sizeof(L.itens[0].nome) + 2];
+        if (snprintf(destino, sizeof(destino), "%s/%s", libdir, L.itens[i].nome) >= (int)sizeof(destino)
+                || ps_copia_arquivo(L.itens[i].caminho, destino, 0) != 0) {
+            fprintf(stderr, "jinga: nao consegui copiar a biblioteca %s (%s)\n",
+                    L.itens[i].nome, L.itens[i].caminho);
+            goto fim;
+        }
+    }
+
+    char *targv[7] = { (char *)"tar", (char *)"-czf", archive, (char *)"-C", tdir, (char *)".", NULL };
+    if (ps_exec_espera(targv) != 0) {
+        fprintf(stderr, "jinga: falhou o tar do pacote embutido\n");
+        goto fim;
+    }
+    unsigned long long hash = 0;
+    if (ps_arquivo_hash(archive, &hash) != 0) {
+        fprintf(stderr, "jinga: nao consegui ler o pacote embutido\n");
+        goto fim;
+    }
+    char *hdr0 = ps_cabecalho_include(hash, 0, lnome);
+    if (!hdr0) { fprintf(stderr, "jinga: sem memoria\n"); goto fim; }
+    size_t hlen = strlen(hdr0);
+    free(hdr0);
+    char *hdr = ps_cabecalho_include(hash, (unsigned long long)hlen + 1, lnome);
+    if (!hdr || strlen(hdr) != hlen) { free(hdr); fprintf(stderr, "jinga: sem memoria\n"); goto fim; }
+
+    FILE *in = fopen(archive, "rb");
+    if (!in) { free(hdr); fprintf(stderr, "jinga: nao consegui abrir o pacote temporario\n"); goto fim; }
+    FILE *out = fopen(saida, "wb");
+    if (!out) {
+        fprintf(stderr, "jinga: nao consegui escrever %s\n", saida);
+        fclose(in); free(hdr); goto fim;
+    }
+    int ok = fwrite(hdr, 1, hlen, out) == hlen;
+    char buf[65536];
+    size_t n;
+    while (ok && (n = fread(buf, 1, sizeof(buf), in)) > 0)
+        if (fwrite(buf, 1, n, out) != n) ok = 0;
+    if (ferror(in)) ok = 0;
+    fclose(in);
+    if (fclose(out) != 0) ok = 0;
+    free(hdr);
+    if (!ok) {
+        remove(saida);
+        fprintf(stderr, "jinga: escrita incompleta em %s\n", saida);
+        goto fim;
+    }
+    if (chmod(saida, 0755) != 0) {
+        fprintf(stderr, "jinga: gerado, mas nao consegui dar permissao de execucao a %s\n", saida);
+        goto fim;
+    }
+    *nlibs = L.n;
+    rc = 0;
+fim:
+    if (tdir[0]) ps_rm_arvore(tdir);
+    if (archive[0]) unlink(archive);
+    free(ldcache);
+    ps_libs_solta(&L);
+    return rc;
+}
+#endif /* __linux__ */
+
+/* `jinga -o saida fonte.pr` (e `--include:lib.so[:outra.so]` junto) */
+static int cmd_compila(const char *fonte_arq, const char *saida,
+                       char **incluir, int nincluir)
 {
     size_t tam = 0;
     char *fonte = le_arquivo(fonte_arq, &tam);
@@ -583,63 +1207,41 @@ static int cmd_compila(const char *fonte_arq, const char *saida)
     char *velho = ps_payload(meu, NULL, &base, NULL);   /* corta payload anterior */
     free(velho);
 
-    FILE *in = fopen(meu, "rb");
-    if (!in) { fprintf(stderr, "jinga: nao consegui ler %s\n", meu); ps_embutidos_solta(deps, ndeps); free(fonte); return 70; }
-    FILE *out = fopen(saida, "wb");
-    if (!out) {
-        fprintf(stderr, "jinga: nao consegui escrever %s\n", saida);
-        fclose(in); ps_embutidos_solta(deps, ndeps); free(fonte); return 73;
-    }
-    char buf[65536];
-    long resta = base;
-    while (resta > 0) {
-        size_t quer = (size_t)(resta < (long)sizeof(buf) ? resta : (long)sizeof(buf));
-        size_t lidos = fread(buf, 1, quer, in);
-        if (lidos == 0) break;
-        if (fwrite(buf, 1, lidos, out) != lidos) {
-            fprintf(stderr, "jinga: escrita incompleta em %s\n", saida);
-            fclose(in); fclose(out); ps_embutidos_solta(deps, ndeps); free(fonte); return 73;
+    int nlibs = 0;
+#if defined(__linux__)
+    if (nincluir > 0) {
+        int rc = ps_cria_portatil(meu, base, deps, ndeps, libs, saida, incluir, nincluir, &nlibs);
+        if (rc != 0) { ps_embutidos_solta(deps, ndeps); free(fonte); return rc; }
+    } else
+#endif
+    {
+        if (nincluir > 0) {
+            fprintf(stderr, "jinga: --include: so funciona no Linux (embute .so e o ld-linux)\n");
+            ps_embutidos_solta(deps, ndeps); free(fonte); return 64;
         }
-        resta -= (long)lidos;
+        int rc = ps_grava_executavel(meu, base, deps, ndeps, libs, saida);
+        if (rc != 0) { ps_embutidos_solta(deps, ndeps); free(fonte); return rc; }
+        if (chmod(saida, 0755) != 0) {
+            fprintf(stderr, "jinga: gerado, mas nao consegui dar permissao de execucao a %s\n", saida);
+            ps_embutidos_solta(deps, ndeps); free(fonte); return 73;
+        }
     }
-    fclose(in);
-    if (resta > 0) {
-        /* o laco saia calado num `fread` curto: o executavel nascia pela metade */
-        fprintf(stderr, "jinga: leitura incompleta de %s\n", meu);
-        fclose(out); ps_embutidos_solta(deps, ndeps); free(fonte); return 70;
-    }
-
-    /* payload v2: cabecalho + o principal + os modulos (ver o formato acima) */
-    size_t total = PS_DIG_TAM
-                 + 3 * PS_DIG_TAM + strlen(deps[0].textual) + strlen(deps[0].real) + strlen(libs);
-    for (int32_t i = 0; i < ndeps; i++)
-        total += 3 * PS_DIG_TAM + strlen(deps[i].textual) + strlen(deps[i].real) + deps[i].tam;
-    char dig[PS_DIG_TAM + 1];
-    snprintf(dig, sizeof(dig), "%0*zu", PS_DIG_TAM, (size_t)ndeps + 1);
-    int ok = fwrite(dig, 1, PS_DIG_TAM, out) == PS_DIG_TAM
-          && escreve_campo(out, deps[0].textual, strlen(deps[0].textual))
-          && escreve_campo(out, deps[0].real, strlen(deps[0].real))
-          && escreve_campo(out, libs, strlen(libs));
-    for (int32_t i = 0; ok && i < ndeps; i++)
-        ok = escreve_campo(out, deps[i].textual, strlen(deps[i].textual))
-          && escreve_campo(out, deps[i].real, strlen(deps[i].real))
-          && escreve_campo(out, deps[i].fonte, deps[i].tam);
-    char rodape[PS_RODAPE_TAM + 1];
-    snprintf(rodape, sizeof(rodape), "%0*zu%s", PS_DIG_TAM, total, PS_MAGIA_EMB2);
-    if (!ok || fwrite(rodape, 1, PS_RODAPE_TAM, out) != PS_RODAPE_TAM) {
-        fprintf(stderr, "jinga: escrita incompleta em %s\n", saida);
-        fclose(out); ps_embutidos_solta(deps, ndeps); free(fonte); return 73;
-    }
-    fclose(out);
     int32_t nmod = ndeps - 1;
     ps_embutidos_solta(deps, ndeps);
     free(fonte);
-    if (chmod(saida, 0755) != 0) {
-        fprintf(stderr, "jinga: gerado, mas nao consegui dar permissao de execucao a %s\n", saida);
-        return 73;
+    if (nincluir > 0) {
+        if (nmod > 0)
+            printf("gerado: %s (%d modulo%s embutido%s, %d biblioteca%s embutida%s)\n", saida,
+                   nmod, nmod == 1 ? "" : "s", nmod == 1 ? "" : "s",
+                   nlibs, nlibs == 1 ? "" : "s", nlibs == 1 ? "" : "s");
+        else
+            printf("gerado: %s (%d biblioteca%s embutida%s)\n", saida,
+                   nlibs, nlibs == 1 ? "" : "s", nlibs == 1 ? "" : "s");
+    } else if (nmod > 0) {
+        printf("gerado: %s (%d modulo%s embutido%s)\n", saida, nmod, nmod == 1 ? "" : "s", nmod == 1 ? "" : "s");
+    } else {
+        printf("gerado: %s\n", saida);
     }
-    if (nmod > 0) printf("gerado: %s (%d modulo%s embutido%s)\n", saida, nmod, nmod == 1 ? "" : "s", nmod == 1 ? "" : "s");
-    else          printf("gerado: %s\n", saida);
     return 0;
 }
 
@@ -1887,17 +2489,39 @@ int main(int argc, char **argv)
     {
         char meu[4096];
         if (ps_meu_caminho(meu, sizeof(meu)) == 0) {
+            /* `--include:` roda o jinga.bin extraido no cache, com o
+             * ld-linux e as .so embutidas. Pelo loader, /proc/self/exe é o
+             * ld-linux, então o wrapper passa em JINGA_EXE_NOME o caminho do
+             * executável gerado — de onde sai o payload e o nome do programa
+             * (sys.argv[0], traceback, recarga). O env some logo aqui para
+             * não vazar para filhos do programa. */
+            char nome_env[4096] = "";
+            const char *ev = getenv("JINGA_EXE_NOME");
+            if (ev && ev[0]) {
+                snprintf(nome_env, sizeof(nome_env), "%s", ev);
+                unsetenv("JINGA_EXE_NOME");
+            }
             size_t tam_emb = 0;
             int versao = 0;
             char *emb = ps_payload(meu, &tam_emb, NULL, &versao);
+            /* Pelo ld-linux embutido, /proc/self/exe é o loader e o runtime
+             * extraído chegou em argv[0] (o wrapper executa loader ... jinga.bin). */
+            if (!emb && nome_env[0] && argv[0]) {
+                emb = ps_payload(argv[0], &tam_emb, NULL, &versao);
+                /* o executável que o usuário rodou é o wrapper, não o loader
+                 * nem o jinga.bin do cache: sys.executable e a recarga usam ele */
+                if (emb) ps_def_meu_executavel(nome_env);
+            }
             if (emb) {
                 PSErroExec ee;
                 ps_set_argv(argc - 1, argv + 1);
+                if (!nome_env[0]) snprintf(nome_env, sizeof(nome_env), "%s", meu);
+                const char *nome_exe = nome_env;
                 /* `meu` segue sendo o nome do programa (sys.argv[0], recarga
                  * do jinker); a pasta do script, os modulos e o quadro do
                  * traceback vem do que foi embutido — o traceback dizia
                  * "em psp-pool, linha 6" e mostrava a linha 6 do ELF. */
-                const char *origem = meu, *fonte = emb;
+                const char *origem = nome_exe, *fonte = emb;
                 size_t tam = tam_emb;
                 char main_textual[1024] = "";
                 if (versao == 2) {
@@ -1910,9 +2534,9 @@ int main(int argc, char **argv)
                 } else {
                     /* v1 (gerado antes): um fonte so, com a pasta do ELF como
                      * raiz, como sempre foi; o quadro le o embutido */
-                    ps_emb_poe(meu, meu, emb, tam_emb);
+                    ps_emb_poe(nome_exe, nome_exe, emb, tam_emb);
                 }
-                int rc = ps_roda_fonte(fonte, tam, meu, &ee);
+                int rc = ps_roda_fonte(fonte, tam, nome_exe, &ee);
                 free(emb);
                 if (rc != 0) return reporta(&ee, origem);
                 return 0;
@@ -2036,11 +2660,27 @@ int main(int argc, char **argv)
     }
     if (!strcmp(cmd, "build")) return cmd_build();
     if (!strcmp(cmd, "compile")) {
-        if (argc < 4) { fprintf(stderr, "uso: jinga compile <arquivo.pr> -o <saida>\n"); return 64; }
-        if (strcmp(argv[3], "-o") != 0 || argc < 5) {
-            fprintf(stderr, "uso: jinga compile <arquivo.pr> -o <saida>\n"); return 64;
+        const char *arq = NULL, *saida = NULL;
+        char **incluir = NULL; int nincluir = 0, capincl = 0, erro_uso = 0;
+        for (int i = 2; i < argc && !erro_uso; i++) {
+            if (!strncmp(argv[i], "--include:", 10)) {
+                if (ps_incluir_poe(argv[i] + 10, &incluir, &nincluir, &capincl) != 0) erro_uso = 1;
+            } else if (!strcmp(argv[i], "-o") && !saida && i + 1 < argc) {
+                saida = argv[++i];
+            } else if (!arq) {
+                arq = argv[i];
+            } else {
+                erro_uso = 1;
+            }
         }
-        return cmd_compila(argv[2], argv[4]);
+        if (erro_uso || !arq || !saida) {
+            fprintf(stderr, "uso: jinga compile <arquivo.pr> -o <saida> [--include:lib.so[:outra.so]...]\n");
+            ps_incluir_solta(incluir, nincluir);
+            return 64;
+        }
+        int rc = cmd_compila(arq, saida, incluir, nincluir);
+        ps_incluir_solta(incluir, nincluir);
+        return rc;
     }
     /* ── pacotes (só .pr: lib/comando) ──────────────────────────────── */
     if (!strcmp(cmd, "install")) {
@@ -2075,14 +2715,36 @@ int main(int argc, char **argv)
         return 0;
     }
 
-    /* `jinga -o saida programa.pr` — gera o executavel. O `-o` DEPOIS do
-     * arquivo vai pro programa, como no Python (`sys.argv`). */
+    /* `jinga -o saida [--include:lib.so[:outra.so]] programa.pr` — gera o
+     * executavel. O `-o` DEPOIS do arquivo vai pro programa, como no Python
+     * (`sys.argv`); o `--include:` aqui vale antes ou depois do arquivo, do
+     * mesmo jeito que o `compile` aceita. */
     if (!strcmp(cmd, "-o")) {
-        if (argc != 4) {
-            fprintf(stderr, "uso: jinga -o <saida> <arquivo.pr>\n");
+        const char *saida = NULL, *arq = NULL;
+        char **incluir = NULL; int nincluir = 0, capincl = 0, erro_uso = 0;
+        for (int i = 2; i < argc && !erro_uso; i++) {
+            if (!strncmp(argv[i], "--include:", 10)) {
+                if (ps_incluir_poe(argv[i] + 10, &incluir, &nincluir, &capincl) != 0) erro_uso = 1;
+            } else if (!saida) {
+                saida = argv[i];
+            } else if (!arq) {
+                arq = argv[i];
+            } else {
+                erro_uso = 1;
+            }
+        }
+        if (erro_uso || !arq) {
+            fprintf(stderr, "uso: jinga -o <saida> [--include:lib.so[:outra.so]] <arquivo.pr>\n");
+            ps_incluir_solta(incluir, nincluir);
             return 64;
         }
-        return cmd_compila(argv[3], argv[2]);
+        int rc = cmd_compila(arq, saida, incluir, nincluir);
+        ps_incluir_solta(incluir, nincluir);
+        return rc;
+    }
+    if (!strncmp(cmd, "--include:", 10)) {
+        fprintf(stderr, "jinga: --include: so vale com -o ou compile (ex.: jinga -o saida --include:lib.so arquivo.pr)\n");
+        return 64;
     }
 
     /* Opção que não existe (`--chek`, `-c`): virava nome de arquivo, e saía

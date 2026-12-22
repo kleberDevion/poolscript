@@ -14,6 +14,19 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Caminho do executavel quando o processo roda pelo ld-linux de `--include:`
+ * (ou outro wrapper): nesse caso /proc/self/exe aponta pro loader. */
+static char g_exec_passado[4096];
+
+void ps_def_meu_executavel(const char *caminho)
+{
+    if (!caminho || !caminho[0]) { g_exec_passado[0] = '\0'; return; }
+    size_t n = strlen(caminho);
+    if (n >= sizeof(g_exec_passado)) n = sizeof(g_exec_passado) - 1;
+    memcpy(g_exec_passado, caminho, n);
+    g_exec_passado[n] = '\0';
+}
+
 #if defined(PS_SO_WINDOWS)
 
 #include "ps_win.h"
@@ -945,6 +958,12 @@ int ps_w_jk_supervisiona(void)
 int ps_meu_executavel(char *buf, size_t cap)
 {
     if (!buf || cap < 2) return -1;
+    if (g_exec_passado[0]) {
+        size_t n = strlen(g_exec_passado);
+        if (n + 1 > cap) return -1;
+        memcpy(buf, g_exec_passado, n + 1);
+        return 0;
+    }
     DWORD n = GetModuleFileNameA(NULL, buf, (DWORD)cap);
     if (n == 0 || n >= cap) return -1;
     return 0;
@@ -1286,6 +1305,12 @@ struct hostent *ps_host_por_ip4(const void *v4, struct hostent *he,
 int ps_meu_executavel(char *buf, size_t cap)
 {
     if (!buf || cap < 2) return -1;
+    if (g_exec_passado[0]) {
+        size_t n = strlen(g_exec_passado);
+        if (n + 1 > cap) return -1;
+        memcpy(buf, g_exec_passado, n + 1);
+        return 0;
+    }
 #if defined(PS_SO_LINUX)
     ssize_t n = readlink("/proc/self/exe", buf, cap - 1);
     if (n <= 0) return -1;
