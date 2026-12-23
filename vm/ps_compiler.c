@@ -1447,6 +1447,7 @@ static int tp_decorador_embutido(PSNode *dec);
 static SimInfo *tp_sim_mod_pr(C *c, Unidade *u, PSNode *n);
 static PSNode *modulo_decl(const PSModuloAst *ma, const char *nome, int *decorado);
 static const PSFuncSig *modulo_sig(const PSModuloAst *ma, const char *nome, int *decorado);
+static int modulo_submodulo(C *c, const PSModuloAst *ma, const char *vis, const char *nome);
 static const char *tp_ret_sig(const PSFuncSig *fs);
 static int tp_classe_importada(C *c, PSNode *d);
 static int mesmo_no(const PSNode *a, const PSNode *b);
@@ -4805,7 +4806,9 @@ static const char *tp_de(C *c, Unidade *u, PSNode *n)
                     const PSFuncSig *fs = modulo_sig(sm->mod_pr, n->texto, &deco);
                     if (fs) return deco ? NULL : "funct";
                     PSNode *d = modulo_decl(sm->mod_pr, n->texto, &deco);
-                    return (d && d->kind == N_FUNCT_DECL && !deco) ? "funct" : NULL;
+                    if (d && d->kind == N_FUNCT_DECL && !deco) return "funct";
+                    if (modulo_submodulo(c, sm->mod_pr, sm->mod_pr_nome, n->texto)) return "module";
+                    return NULL;
                 }
             }
             /* `Enum.MEMBRO` vale o TIPO do enum (motor-17): o membro é um
@@ -4975,6 +4978,34 @@ static int modulo_exporta(const PSModuloAst *ma, const char *nome)
     for (int32_t i = 0; i < ma->nexportados; i++)
         if (ma->exportados[i] && !strcmp(ma->exportados[i], nome)) return 1;
     return 0;
+}
+
+/* `from pkg import sub` / `pkg.sub`: `sub` é arquivo irmão ou subpacote do
+ * `__init__.pr` — resolve como módulo relativo à pasta do pacote, a mesma
+ * regra do `membro_de_modulo` rodando. 1 = existe (e compila). */
+static int modulo_submodulo(C *c, const PSModuloAst *ma, const char *vis, const char *nome)
+{
+    if (!c->resolve || !c->resolve->modulo_de || !ma || !ma->caminho || !nome) return 0;
+    const char *suf = "/__init__" PS_EXT;
+    size_t lc = strlen(ma->caminho), ls = strlen(suf);
+    if (!(lc > ls && strcmp(ma->caminho + lc - ls, suf) == 0)) return 0;
+    char submod[512];
+    snprintf(submod, sizeof(submod), "%s.%s", vis ? vis : "", nome);
+    const PSModuloAst *sa = NULL;
+    return c->resolve->modulo_de(c->resolve->ctx, submod, &sa) == 1 && sa;
+}
+
+/* O mesmo, devolvendo a AST do submódulo (NULL = não existe / não compila). */
+static const PSModuloAst *modulo_submodulo_ast(C *c, const PSModuloAst *ma, const char *vis, const char *nome)
+{
+    if (!c->resolve || !c->resolve->modulo_de || !ma || !ma->caminho || !nome) return NULL;
+    const char *suf = "/__init__" PS_EXT;
+    size_t lc = strlen(ma->caminho), ls = strlen(suf);
+    if (!(lc > ls && strcmp(ma->caminho + lc - ls, suf) == 0)) return NULL;
+    char submod[512];
+    snprintf(submod, sizeof(submod), "%s.%s", vis ? vis : "", nome);
+    const PSModuloAst *sa = NULL;
+    return c->resolve->modulo_de(c->resolve->ctx, submod, &sa) == 1 && sa ? sa : NULL;
 }
 
 /* O nome `nome` esta declarado `private` no topo do modulo `ma` (funct, class,
@@ -5206,6 +5237,21 @@ static void tp_grava_import(C *c, PSNode *n, const char *mod, const char *membro
     }
     PSNode *d = modulo_decl(ma, membro, &deco);
     if (!d) {
+        /* `from pkg import sub`: o membro é um arquivo irmão ou subpacote do
+         * `__init__.pr`, relativo à pasta do pacote — resolve como módulo
+         * (a mesma regra do `membro_de_modulo` rodando). */
+        {
+            const PSModuloAst *sa = modulo_submodulo_ast(c, ma, vis, membro);
+            if (sa) {
+                c->grava.tem_valor = 1;
+                c->grava.tipo = "module";
+                c->grava.mod_pr = sa;
+                char submod[512];
+                snprintf(submod, sizeof(submod), "%s.%s", vis, membro);
+                c->grava.mod_pr_nome = tp_guarda(c, submod);
+                return;
+            }
+        }
         /* variável do módulo (tipo só rodando), ou nome que ele não tem —
          * a mesma frase do ImportError de runtime, antes de rodar */
         if (!ma->incompleto && !modulo_exporta(ma, membro))
@@ -5564,7 +5610,8 @@ static void tp_confere_membro(C *c, Unidade *u, PSNode *n)
             if (modulo_privado(ma, n->texto, &priv_l, &priv_c))
                 terro_privado(c, n, ma, sm->mod_pr_nome ? sm->mod_pr_nome : "?", n->texto, priv_l, priv_c);
             else if (!ma->incompleto && !modulo_decl(ma, n->texto, NULL)
-                     && !modulo_sig(ma, n->texto, NULL) && !modulo_exporta(ma, n->texto))
+                     && !modulo_sig(ma, n->texto, NULL) && !modulo_exporta(ma, n->texto)
+                     && !modulo_submodulo(c, ma, sm->mod_pr_nome, n->texto))
                 terro(c, n, "AttributeError", "module '%s' has no attribute '%s'",
                       sm->mod_pr_nome ? sm->mod_pr_nome : "?", n->texto);
             return;

@@ -18115,6 +18115,7 @@ static const char *causa_campo_ausente(Value alvo, const char *nome, char *buf, 
 }
 
 enum { MEMBRO_ACHOU = 0, MEMBRO_PRIVADO = 1, MEMBRO_AUSENTE = 2 };
+static int carrega_submodulo_ps(VM *vm, const char *pacote_caminho, const char *nome, Value *out);
 
 /* O membro `nome` de um módulo, pela regra do import — a MESMA pra `from m
  * import x`, `m.x` e `from m import *`. Devolve MEMBRO_ACHOU com o valor em
@@ -18136,6 +18137,23 @@ static int membro_de_modulo(VM *vm, Value alvo, const char *nome, Value *out)
             if (!m->exporta || !m->exporta[k]) return MEMBRO_AUSENTE;
             *out = v;
             return MEMBRO_ACHOU;
+        }
+        /* Pasta-pacote: `from pkg import sub` / `pkg.sub` — o membro pode ser
+         * um arquivo irmão (`pkg/sub.pr`) ou subpacote (`pkg/sub/__init__.pr`),
+         * relativo à pasta do `__init__.pr`, como o Python faz. Só quando o
+         * módulo é mesmo o `__init__` de um pacote (o caminho termina em
+         * `/__init__.pr`); um módulo solto não ganha submódulos. */
+        if (m->caminho) {
+            const char *suf = "/__init__" PS_EXT;
+            size_t lc = strlen(m->caminho), ls = strlen(suf);
+            if (lc > ls && strcmp(m->caminho + lc - ls, suf) == 0) {
+                Value sub;
+                if (carrega_submodulo_ps(vm, m->caminho, nome, &sub) == 0) {
+                    *out = sub;
+                    return MEMBRO_ACHOU;
+                }
+                if (vm->erro_tipo[0]) return -1;   /* o submódulo existe mas falhou (erro posto) */
+            }
         }
         return MEMBRO_AUSENTE;
     }
@@ -23539,6 +23557,20 @@ static void pasta_libs(char *out, size_t cap)
  * (`dir_modulo`) e a do arquivo executado (`dir_script`). Não depende da VM:
  * a expansão do `import *` resolve ANTES de a VM existir, e tem que achar o
  * MESMO arquivo que o import vai carregar em runtime. */
+/* Tenta `local/rel.pr` e, se não houver, a pasta como pacote: `local/rel/__init__.pr`.
+ * Pacote é diretório com `__init__.pr` — `import menu` acha `menu/__init__.pr`
+ * quando não existe `menu.pr` ao lado. A pasta em si (`menu/`) continua podendo
+ * ter módulos irmãos: `from menu import Cores` acha `menu/__init__.pr` (o
+ * `from` puxa o `Cores` de dentro do pacote) e `from menu.cores import X`
+ * acha `menu/cores.pr`. */
+static int fonte_ou_pacote(const char *local, const char *rel, char *saida, size_t cap)
+{
+    int ns = snprintf(saida, cap, "%s/%s%s", local, rel, PS_EXT);
+    if (ns >= 0 && (size_t)ns < cap && fonte_existe(saida)) return 0;
+    ns = snprintf(saida, cap, "%s/%s/__init__%s", local, rel, PS_EXT);
+    if (ns >= 0 && (size_t)ns < cap && fonte_existe(saida)) return 0;
+    return -1;
+}
 static int acha_modulo_ps_em(const char *dir_modulo, const char *dir_script,
                              const char *nome, char *saida, size_t cap)
 {
@@ -23598,6 +23630,9 @@ static int acha_modulo_ps_em(const char *dir_modulo, const char *dir_script,
             if (ns < 0 || (size_t)ns >= cap) continue;    /* cortado não é o arquivo */
             if (fonte_existe(saida)) return 0;
         }
+        /* relativo a pacote: `from .html import X` dentro de `pacote/__init__.pr`
+         * ou de irmão — o ponto sobe e `rel` pode ser pasta */
+        if (fonte_ou_pacote(base, rel, saida, cap) == 0) return 0;
         return -1;                              /* relativo não cai pras libs */
     }
 
@@ -23626,6 +23661,7 @@ static int acha_modulo_ps_em(const char *dir_modulo, const char *dir_script,
             if (ns < 0 || (size_t)ns >= cap) continue;
             if (fonte_existe(saida)) return 0;
         }
+        if (fonte_ou_pacote(libdir, nome_lib, saida, cap) == 0) return 0;
     }
     /* depois: a pasta do ARQUIVO que esta importando. `import smtp` dentro de
      * `acesso/controller.pr` (ele mesmo importado por `api/rotas.pr`) tem que
@@ -23637,6 +23673,7 @@ static int acha_modulo_ps_em(const char *dir_modulo, const char *dir_script,
             if (ns < 0 || (size_t)ns >= cap) continue;
             if (fonte_existe(saida)) return 0;
         }
+        if (fonte_ou_pacote(dir_modulo, rel, saida, cap) == 0) return 0;
     }
     /* depois: arquivo do projeto (raiz = dir do entry) */
     if (dir_script[0]) {
@@ -23645,6 +23682,7 @@ static int acha_modulo_ps_em(const char *dir_modulo, const char *dir_script,
             if (ns < 0 || (size_t)ns >= cap) continue;
             if (fonte_existe(saida)) return 0;
         }
+        if (fonte_ou_pacote(dir_script, rel, saida, cap) == 0) return 0;
     }
     return -1;
 }
@@ -24058,8 +24096,38 @@ static int estrela_modulo_de(void *vctx, const char *mod, const PSModuloAst **ou
 static int estrela_modulo_de_em(EstrelaCtx *ctx, const char *mod, const PSModuloAst **out, CaminhosImport *cb)
 {
     char *caminho = cb->caminho;
-    if (acha_modulo_ps_em(ctx->dir_modulo, ctx->dir_script, mod, caminho, PS_CAMINHO_MAX) != 0)
-        return ctx->so_checa ? 3 : 0;
+    if (acha_modulo_ps_em(ctx->dir_modulo, ctx->dir_script, mod, caminho, PS_CAMINHO_MAX) != 0) {
+        /* `pkg.sub`: o submódulo mora na pasta do pacote (`pkg/sub.pr` ou
+         * `pkg/sub/__init__.pr`), ao lado do `__init__.pr` de `pkg` — que
+         * passa a estar em `caminho`. */
+        const char *ponto = strrchr(mod, '.');
+        while (ponto && ponto > mod && ponto[-1] == '.') ponto--;
+        if (ponto && ponto > mod) {
+            char pkg[512], sub[512];
+            size_t lp = (size_t)(ponto - mod);
+            if (lp < sizeof(pkg)) {
+                memcpy(pkg, mod, lp); pkg[lp] = '\0';
+                snprintf(sub, sizeof(sub), "%s", ponto + 1);
+                if (acha_modulo_ps_em(ctx->dir_modulo, ctx->dir_script, pkg, caminho, PS_CAMINHO_MAX) == 0) {
+                    const char *suf = "/__init__" PS_EXT;
+                    size_t lc = strlen(caminho), ls = strlen(suf);
+                    if (lc > ls && strcmp(caminho + lc - ls, suf) == 0) {
+                        char pasta[PS_CAMINHO_MAX];
+                        snprintf(pasta, sizeof(pasta), "%s", caminho);
+                        char *b = ps_ultimo_sep(pasta); if (b) *b = '\0';
+                        char rel[512];
+                        snprintf(rel, sizeof(rel), "%s", sub);
+                        for (char *q = rel; *q; q++) if (*q == '.') *q = '/';
+                        int ns = snprintf(caminho, PS_CAMINHO_MAX, "%s/%s%s", pasta, rel, PS_EXT);
+                        if (ns < 0 || (size_t)ns >= PS_CAMINHO_MAX || !fonte_existe(caminho))
+                            ns = snprintf(caminho, PS_CAMINHO_MAX, "%s/%s/__init__%s", pasta, rel, PS_EXT);
+                        if (ns < 0 || (size_t)ns >= PS_CAMINHO_MAX || !fonte_existe(caminho))
+                            return ctx->so_checa ? 3 : 0;
+                    } else return ctx->so_checa ? 3 : 0;
+                } else return ctx->so_checa ? 3 : 0;
+            } else return ctx->so_checa ? 3 : 0;
+        } else return ctx->so_checa ? 3 : 0;
+    }
     char *abspath = cb->abspath;
     {
         char *rp = realpath(caminho, NULL);
@@ -24193,6 +24261,40 @@ int ps_caminho_do_migrador(char *buf, size_t cap)
 }
 
 static int carrega_modulo_ps_em(VM *vm, const char *nome, Value *out, CaminhosImport *cb);
+static int carrega_modulo_ps(VM *vm, const char *nome, Value *out);
+
+/* Submódulo `sub` de um pacote `.pr` (`from pkg import sub`, `pkg.sub`): o
+ * arquivo é procurado RELATIVO à pasta DELE — `pkg/sub.pr` ou
+ * `pkg/sub/__init__.pr`. `nome` é o nome lógico que o erro cita
+ * (`pkg.sub`), sem os pontos de nível relativo que o caminho do pacote já
+ * resolve. Devolve 0 com o módulo em `*out`, ou -1 (módulo ausente: quem
+ * chama decide se é ImportError ou MEMBRO_AUSENTE). */
+static int carrega_submodulo_ps(VM *vm, const char *pacote_caminho, const char *nome, Value *out)
+{
+    char pasta[PS_CAMINHO_MAX];
+    snprintf(pasta, sizeof(pasta), "%s", pacote_caminho ? pacote_caminho : "");
+    char *barra = ps_ultimo_sep(pasta);
+    if (barra) *barra = '\0'; else snprintf(pasta, sizeof(pasta), "%s", ".");
+    const char *p = nome;
+    while (*p == '.') p++;                      /* pontos de nível: o caminho já resolveu */
+    char rel[PS_CAMINHO_MAX];
+    snprintf(rel, sizeof(rel), "%s", p);
+    for (char *q = rel; *q; q++) if (*q == '.') *q = '/';
+    char caminho[PS_CAMINHO_MAX];
+    int ns = snprintf(caminho, sizeof(caminho), "%s/%s%s", pasta, rel, PS_EXT);
+    if (ns < 0 || (size_t)ns >= sizeof(caminho) || !fonte_existe(caminho))
+        ns = snprintf(caminho, sizeof(caminho), "%s/%s/__init__%s", pasta, rel, PS_EXT);
+    if (ns < 0 || (size_t)ns >= sizeof(caminho) || !fonte_existe(caminho)) return -1;
+    /* o carregador comum precisa da chave: o caminho do arquivo basta. O
+     * marcador \x01 diz que já é caminho (não nome lógico); o `carrega_modulo_ps`
+     * o descarta do `__name__`. */
+    char chave[PS_CAMINHO_MAX + 2];
+    snprintf(chave, sizeof(chave), "\x01%s", caminho);
+    char nome_vis[256];
+    nome_visivel_modulo(nome, nome_vis, sizeof(nome_vis));
+    (void)nome_vis;
+    return carrega_modulo_ps(vm, chave, out);
+}
 
 static int carrega_modulo_ps(VM *vm, const char *nome, Value *out)
 {

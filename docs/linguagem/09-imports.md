@@ -330,10 +330,11 @@ casar vence:
 3. **arquivo ao lado de quem importa** — a pasta do arquivo que contém o
    `import`. É o que faz `import smtp` dentro de `acesso/controller.pr` achar
    `acesso/smtp.pr`, mesmo com `controller` tendo sido importado por um
-   arquivo de outra pasta.
+   arquivo de outra pasta. Se não houver `nome.pr`, vale a **pasta-pacote**:
+   `nome/__init__.pr` (ver 9.5.3).
 4. **arquivo `.pr` do projeto** — resolvido a partir da raiz do projeto, a
    pasta do arquivo executado (ex.: `from services.smtp import x` →
-   `<raiz>/services/smtp.pr`).
+   `<raiz>/services/smtp.pr`, ou `<raiz>/services/smtp/__init__.pr`).
 
 Um nome que não casa com nenhum dos quatro é `ImportError`.
 
@@ -344,6 +345,39 @@ ordem.
 > (`from .x import …`) **não** entram nessa ordem — são resolvidos direto contra
 > o sistema de arquivos, a partir da pasta do arquivo atual, e nunca caem nas
 > libs.
+
+## 9.5.3. Pacote — pasta com `__init__.pr`
+
+Uma **pasta** pode ser importada como um módulo: basta ter `__init__.pr`
+dentro. O nome da pasta é o nome do módulo, e o `__init__.pr` é o corpo dele —
+as funções e variáveis declaradas ali viram os atributos do pacote.
+
+```ps
+# menu/__init__.pr
+funct Ola() { return "oi" }
+str Cor = "azul"
+
+# menu/cores.pr
+funct Dois() { return "2" }
+
+# app.pr
+import menu                 # acha menu/__init__.pr
+from menu import Ola, Cor   # nomes do __init__.pr
+from menu.cores import Dois # arquivo irmão dentro da pasta
+post(menu.Ola(), menu.Cor, Dois())
+```
+
+A regra é: ao procurar `nome`, tenta primeiro `nome.pr`; se não houver, tenta
+`nome/__init__.pr`. Vale nos itens 3 e 4 da ordem de resolução (ao lado de
+quem importa e na raiz do projeto) e nas libs instaladas (`~/.jinga/libs`).
+
+- Pasta **sem** `__init__.pr` não é pacote: `from pasta import X` continua
+  `ImportError: No module named 'pasta'`.
+- O `__init__.pr` enxerga os irmãos com relativo (`from .cores import Dois`),
+  porque o arquivo mora na própria pasta do pacote.
+- Pacote aninhado funciona igual: `import a.b` acha `a/b.pr` ou `a/b/__init__.pr`.
+
+---
 
 ### Nome qualificado da lib instalada
 

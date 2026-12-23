@@ -68,6 +68,14 @@ a página do módulo (`docs/psodbc.md`). Um nome velho num deles passa por
 
 ## Ambiente e verificações
 
+- **Sempre compile os bins depois de mexer no motor**: `make pool` (e
+  `make testar`/`make jinga` quando o que já está no executável importa).
+  Não use um binário velho do PATH (`/usr/local/bin/jinga` pode ser antigo)
+  para rodar scripts — rode com `./bin/pool` do repo, recompilado.
+- **Todos os bins, não só o `pool`**: após qualquer mudança no motor/libs
+  recompile `make pool testar unidade pool-asan pool-debug pool-fuzz pool-oom`
+  (os quatro últimos passam de 120 s — rode destacado com `setsid`). Um
+  binário velho em `bin/` mascara defeito novo nas checagens que o usam.
 - `make pool` gera `bin/pool` (compila pra `bin/.pool.tmp` e move — não
   escreva direto em `bin/pool`). Em máquina com mongoc 2.x:
   `MONGO2_INC="$(pkg-config --cflags-only-I mongoc2 2>/dev/null)" make pool`

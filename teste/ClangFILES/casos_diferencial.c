@@ -5459,5 +5459,11 @@ const Caso CASOS_DIFERENCIAL[] = {
 { "dif #1810",
   "post(sorted([[2],[1]]))\n",
   "[[1], [2]]", NULL, 0 },
+{ "dif #1811: pacote = pasta com __init__.pr",
+  "import os\nimport sys\nos.mkdir(\"pk\")\nos.mkdir(\"pk/sub\")\nos.writeFile(\"pk/__init__.pr\", \"funct Dois() { return 2 }\\nstr Cor = \\\"azul\\\"\\n\")\nos.writeFile(\"pk/sub/__init__.pr\", \"funct T() { return \\\"t\\\" }\\n\")\nos.writeFile(\"pk/extra.pr\", \"funct E() { return 9 }\\n\")\nos.writeFile(\"usa.pr\", \"import pk\\nfrom pk import Dois, Cor\\nfrom pk.sub import T\\nfrom pk.extra import E\\npost(pk.Dois(), Cor, T(), E())\\n\")\npost(os.run([sys.executable, \"usa.pr\"], capture=True).strip())\n",
+  "2 azul t 9", NULL, 0 },
+{ "dif #1812: pasta sem __init__.pr nao e pacote",
+  "import os\nimport sys\nos.mkdir(\"sv\")\nos.writeFile(\"sinc.pr\", \"from sv import X\\n\")\nlist L = os.run([sys.executable, \"sinc.pr\"], capture=True).split(\"\\n\")\npost(L[0])\n",
+  "ImportError: No module named 'sv'", NULL, 0 },
 };
 const int NC_DIFERENCIAL = N_CASOS(CASOS_DIFERENCIAL);
