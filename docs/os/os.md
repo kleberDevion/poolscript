@@ -44,6 +44,7 @@ outras — `exists`, `isfile`, `isdir`, `size`, `readFile`, `writeFile`, `ls`,
 | `isdir(caminho)` | é uma pasta? | [isdir/isdir.md](isdir/isdir.md) |
 | `size(caminho)` | tamanho do arquivo em bytes | [size/size.md](size/size.md) |
 | `ls(caminho)` | lista arquivos/pastas com detalhes | [ls/ls.md](ls/ls.md) |
+| `glob(padrao)` | caminhos que casam um padrão glob (`*`, `?`, `[...]`, `{a,b}`) | [glob/glob.md](glob/glob.md) |
 | `cwd()` | diretório atual | [cwd/cwd.md](cwd/cwd.md) |
 | `chdir(caminho)` | muda o diretório atual | [chdir/chdir.md](chdir/chdir.md) |
 

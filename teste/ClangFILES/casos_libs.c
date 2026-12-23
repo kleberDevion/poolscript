@@ -1989,6 +1989,32 @@ const Caso CASOS_LIBS[] = {
 { "lote 8: apelido String usado como valor e NameError antes de rodar",
   "post(String.upper(\"a\"))\n",
   "", "NameError: name 'String' is not defined", 2 },
+/* funcoes novas (2026-12-23): substr, is_eof, glob, html, send(content_type) e request.query */
+{ "str.substr: inicio/tamanho em code point, negativo e Null",
+  "post(\"abcdef\".substr(1, 3))\npost(\"abcdef\".substr(-2))\npost(\"abcdef\".substr(2))\n"
+  "post(\"caf\xc3\xa9\".substr(3, 1))\npost(\"ab\".substr(0, -1))\npost(\"abc\".substr(99))\n"
+  "try { post(\"abc\".substr(\"x\")) } catch (TypeError e) { post(e) }\n",
+  "bcd\nef\ncdef\n\xc3\xa9\n\n\nsubstr() argument 1 must be int, not str (linha 7)", NULL, 0 },
+{ "sys.stdin.is_eof: True depois de ler tudo (stdin fechado)",
+  "import sys\npost(sys.stdin.read())\npost(sys.stdin.is_eof())\n",
+  "Null\nTrue", NULL, 0 },
+{ "os.glob: padrao casa e devolve ordenado; sem casa -> []",
+  "import os\nos.writeFile(\"g1.txt\", \"1\")\nos.writeFile(\"g2.txt\", \"2\")\n"
+  "post(os.glob(\"g?.txt\"))\npost(os.glob(\"naoexiste_*.txt\"))\n"
+  "try { post(os.glob(1)) } catch (TypeError e) { post(e) }\n",
+  "['g1.txt', 'g2.txt']\n[]\nglob() argument 1 must be str, not int (linha 6)", NULL, 0 },
+{ "JinkerResponse.html e send(content_type): tipo do corpo",
+  "from jinker import JinkerResponse\n"
+  "post(JinkerResponse().html(\"<h1>x</h1>\").status_code)\n"
+  "post(JinkerResponse().send(\"a,b\", 200, \"text/csv\").status_code)\n"
+  "try { JinkerResponse().send(\"x\", 200, 1) } catch (TypeError e) { post(e) }\n"
+  "try { JinkerResponse().send(\"x\", 200, \"\") } catch (ValueError e) { post(e) }\n",
+  "200\n200\nsend() argument 3 must be str, not int (linha 4)\nsend(): content_type vazio (linha 5)", NULL, 0 },
+{ "request.query: fora de handler -> Null; chave nao-str -> TypeError",
+  "from jinker import request\n"
+  "post(request.query())\npost(request.query(\"q\"))\n"
+  "try { post(request.query(1)) } catch (TypeError e) { post(e) }\n",
+  "Null\nNull\nquery() argument 1 must be str, not int (linha 4)", NULL, 0 },
 };
 
 const int NC_LIBS = N_CASOS(CASOS_LIBS);
