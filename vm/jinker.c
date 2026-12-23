@@ -159,10 +159,12 @@ static int met_jcors_permiser(VM *vm, Value alvo, Value *args, int n, Value *out
 static int met_jcors_local(VM *vm, Value alvo, Value *args, int n, Value *out);
 static int met_jreg_register(VM *vm, Value alvo, Value *args, int n, Value *out);
 static int met_jresp_send(VM *vm, Value alvo, Value *args, int n, Value *out);
+static int met_jresp_html(VM *vm, Value alvo, Value *args, int n, Value *out);
 static int met_jresp_json(VM *vm, Value alvo, Value *args, int n, Value *out);
 int ps_jk_met_jresp_status(VM *vm, Value alvo, Value *args, int n, Value *out);
 static int met_jresp_header(VM *vm, Value alvo, Value *args, int n, Value *out);
 static int met_jpx_get_json(VM *vm, Value alvo, Value *args, int n, Value *out);
+static int met_jpx_query(VM *vm, Value alvo, Value *args, int n, Value *out);
 static int met_jpx_get(VM *vm, Value alvo, Value *args, int n, Value *out);
 static int met_jpx_text(VM *vm, Value alvo, Value *args, int n, Value *out);
 static int met_jpx_path_param(VM *vm, Value alvo, Value *args, int n, Value *out);
@@ -194,7 +196,8 @@ const MetodoNat METODOS_JREG[] = {
     { "register", met_jreg_register, "handler" },
 };
 const MetodoNat METODOS_JRESP[] = {
-    { "send", met_jresp_send, "text,status=Null" },
+    { "send", met_jresp_send, "text,status=Null,content_type=Null" },
+    { "html", met_jresp_html, "text,status=Null" },
     { "json", met_jresp_json, "data,status=Null" },
     { "status", ps_jk_met_jresp_status, "code" },
     { "header", met_jresp_header, "key,value" },
@@ -204,6 +207,7 @@ const MetodoNat METODOS_JRESP[] = {
 const MetodoNat METODOS_JPROXY[] = {
     { "get_json", met_jpx_get_json, NULL },
     { "json", met_jpx_get_json, NULL },       /* alias, como no proxy */
+    { "query", met_jpx_query, "key=Null" },
     { "get", met_jpx_get, "key" },
     { "text", met_jpx_text, NULL },
     { "path_param", met_jpx_path_param, "key" },
@@ -520,24 +524,45 @@ static int jk_status_de(VM *vm, Value v, const char *quem, int *code)
     *code = (int)st;
     return 0;
 }
-static int met_jresp_send(VM *vm, Value alvo, Value *args, int n, Value *out)
+/* `send(texto, status=Null, content_type=Null)` e `html(texto, status=Null)`.
+ * O content-type é o que o chamador declara — o motor não adivinha tipo pelo
+ * corpo (`"<h1>"` continua text/plain até alguém dizer que é text/html).
+ * `send()` sem content_type e `html()` mantêm o padrão de cada um. */
+static int jk_resp_texto_ctype(VM *vm, Value alvo, Value *args, int n, Value *out,
+                               const char *nome, const char *padrao, int tem_ctype)
 {
-    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "send", 1, 2, n);
+    int min = 1, max = tem_ctype ? 3 : 2;
+    if (n < min || n > max) return ps_vm_erro_aridade(vm, nome, min, max, n);
     PSJResp *r = COMO_JRESP(alvo);
     /* Só mexe no status se ele veio no argumento: `status(418).send(x)`
      * perdia o 418 porque o send() reescrevia 200 por cima. O objeto já
-     * nasce com 200, então não pôr nada aqui mantém o padrão. Conferido
-     * antes de mexer no corpo. */
+     * nasce com 200, então não pôr nada aqui mantém o padrão. */
     int code = r->status;
-    if (n == 2 && args[1].t != V_NULL && args[1].t != V_UNSET
-        && jk_status_de(vm, args[1], "send()", &code) != 0) return -1;
+    if (n >= 2 && args[1].t != V_NULL && args[1].t != V_UNSET
+        && jk_status_de(vm, args[1], nome, &code) != 0) return -1;
+    const char *ct = padrao;
+    if (tem_ctype && n == 3 && args[2].t != V_NULL && args[2].t != V_UNSET) {
+        if (!EH_STRING(args[2]))
+            MERRO(vm, "TypeError", "send() argument 3 must be str, not %s",
+                  ps_vm_nome_do_tipo_valor(args[2]));
+        ct = COMO_STRING(args[2])->chars;
+        if (!*ct) MERRO(vm, "ValueError", "send(): content_type vazio");
+    }
     TXTBUF_AUTO t = {0};
     if (ps_vm_valor_para_texto(&t, &args[0], 0) != 0) { MERRO(vm, "MemoryError", "sem memoria"); }
     r->corpo = jk_str_val(vm, t.b ? t.b : "");
     r->status = code;
-    snprintf(r->ctype, sizeof(r->ctype), "text/plain; charset=utf-8");
+    snprintf(r->ctype, sizeof(r->ctype), "%s", ct);
     *out = alvo;
     return 0;
+}
+static int met_jresp_send(VM *vm, Value alvo, Value *args, int n, Value *out)
+{
+    return jk_resp_texto_ctype(vm, alvo, args, n, out, "send()", "text/plain; charset=utf-8", 1);
+}
+static int met_jresp_html(VM *vm, Value alvo, Value *args, int n, Value *out)
+{
+    return jk_resp_texto_ctype(vm, alvo, args, n, out, "html()", "text/html; charset=utf-8", 0);
 }
 static int met_jresp_json(VM *vm, Value alvo, Value *args, int n, Value *out)
 {
@@ -959,6 +984,31 @@ static int met_jpx_text(VM *vm, Value alvo, Value *args, int n, Value *out)
     PSJReq *r = jk_req_corrente(vm);
     if (!r) { *out = MK_NULL(); return 0; }
     *out = jk_str_val(vm, EH_BYTES(r->corpo) ? COMO_BYTES(r->corpo)->chars : "");
+    return 0;
+}
+/* `request.query` (dict completo, com lista nas chaves repetidas, como o
+ * parse do jinker) e `request.query("q")` (um valor, ou lista se repetiu).
+ * Antes não havia como LISTAR as chaves da query string: só o `.get(chave)`
+ * sob demanda. Fora de handler: Null, como `headers`/`method`. */
+static int met_jpx_query(VM *vm, Value alvo, Value *args, int n, Value *out)
+{
+    (void)alvo;
+    if (n > 1) return ps_vm_erro_aridade(vm, "query", 0, 1, n);
+    PSJReq *r = jk_req_corrente(vm);
+    if (n == 0) { *out = (r && EH_DICT(r->query)) ? r->query : MK_NULL(); return 0; }
+    if (!EH_STRING(args[0]))
+        MERRO(vm, "TypeError", "query() argument 1 must be str, not %s",
+              ps_vm_nome_do_tipo_valor(args[0]));
+    if (!r || !EH_DICT(r->query)) { *out = MK_NULL(); return 0; }
+    Value v;
+    if (dict_get(COMO_DICT(r->query), &args[0], &v) == 0) {
+        if (EH_SEQ(v)) {
+            PSList *l = COMO_LIST(v);
+            *out = l->len == 1 ? l->itens[0] : v;
+        } else *out = v;
+        return 0;
+    }
+    *out = MK_NULL();
     return 0;
 }
 static int met_jpx_get(VM *vm, Value alvo, Value *args, int n, Value *out)
@@ -1431,7 +1481,32 @@ static int jk_casa(VM *vm, const char *pat, const char *path, PSDict *params)
 {
     const char *pp = pat, *sp = path;
     while (*pp) {
-        if (*pp == ':') {
+        if (*pp == '/') {
+            /* A barra do padrão tem que ser a barra do path. Antes o laço
+             * tratava `*pp == '/'` como literal e um `<`/`:` seguido de `/`
+             * caía no `<`: `/<*resto>` virava captura de segmento. */
+            if (*sp != '/') return 0;
+            pp++; sp++;
+        } else if (*pp == '<' && pp[1] == '*') {
+            /* Catch-all: `/<*resto>` (a barra anterior já foi casada) ou
+             * a forma colada (barra antes da barra do `*`) captura o resto do path, INCLUSIVE
+             * as barras, e tem que ser o fim do padrão.
+             * `/a/<*resto>` casa `/a`, `/a/`, `/a/b` e `/a/b/c/d`; o valor de
+             * `resto` é `""` em `/a` e `"b/c/d"` em `/a/b/c/d`.
+             * É o que faltava ao router file-system: antes era preciso
+             * registrar um fallback por profundidade (`/<a1>`…`/<a8>`). */
+            const char *fim = strchr(pp + 2, '>');
+            if (!fim || fim[1] != '\0') return 0;
+            char nome[64]; int ni = 0;
+            for (const char *q = pp + 2; q < fim && ni < 63; q++) nome[ni++] = *q;
+            nome[ni] = '\0';
+            if (params) {
+                PSString *o = ps_vm_nova_string(vm, sp, (int)strlen(sp));
+                if (!o || jk_dict_set_str(vm, params, nome, MK_OBJ(o)) != 0) return 0;
+            }
+            sp += strlen(sp);
+            pp = fim + 1;
+        } else if (*pp == ':') {
             /* `:nome` é um SEGMENTO do caminho: `/user:id` casa `/user/42`,
              * igual a `/user/<id>` e a `/user/:id`. Era colado — `/user:id`
              * só casava `/user42` — e a doc registrava isso como
@@ -1468,16 +1543,11 @@ static int jk_casa(VM *vm, const char *pat, const char *path, PSDict *params)
              * `<nome>` SEM a barra na frente é o segundo parâmetro do mesmo
              * segmento (`/y/<a>-<b>`): captura sem consumir barra. Um `<`
              * solto no padrão, sem `>`, é literal. */
-            int com_barra = (pp[0] == '/');
-            const char *fim = strchr(pp + 1 + com_barra, '>');
+            const char *fim = strchr(pp + 1, '>');
             if (!fim) { if (*pp != *sp) return 0; pp++; sp++; continue; }
             char nome[64]; int ni = 0;
-            for (const char *q = pp + 1 + com_barra; q < fim && ni < 63; q++) nome[ni++] = *q;
+            for (const char *q = pp + 1; q < fim && ni < 63; q++) nome[ni++] = *q;
             nome[ni] = '\0';
-            if (com_barra) {
-                if (*sp != '/') return 0;
-                sp++;   /* consome a barra literal */
-            }
             if (!jk_captura_param(vm, params, nome, &sp, fim[1])) return 0;
             pp = fim + 1;
         } else {
@@ -1944,34 +2014,158 @@ int ps_jk_serve_uma(VM *vm, PSJinker *j, PhJkConn *c, PhJkReq *hr, const char *i
         return hr->keep_alive;
     }
 
-    /* Tier 1: rota de API */
-    /* Caminho rapido pra rota LITERAL (sem `:param` nem `<param>`): strcmp
-     * direto, SEM dict. O dict de params era criado + enraizado + limpo por
-     * TENTATIVA de rota — alocacao e varredura de hash por requisicao no
-     * caminho quente (gprof: novo_dict, dict_set, acha_slot no top). So
-     * existe quando uma rota COM parametro casa; rota literal entrega
-     * params NULL e o jk_monta_req trata (params ? MK_OBJ : MK_NULL). */
+    /* Fase 1 da ordem: rota LITERAL (sem `:param` nem `<param>`) ganha do
+     * estático — caminho fixo é contrato explícito do autor. */
     PSDict *params = NULL;
     Value pv = MK_NULL();
     JkRota *rota = NULL;
-    /* HEAD é atendido pela rota de GET (RFC 9110: mesmos headers, sem corpo).
-     * Uma rota que declare HEAD explicitamente casa na 1ª volta. */
+    {
+        const char *met = hr->metodo;
+        for (int i = 0; i < j->nrotas; i++) {
+            const char *pat = j->rotas[i].path;
+            if (strchr(pat, ':') || strchr(pat, '<')) continue;
+            if (strcmp(pat, hr->path) != 0) continue;
+            /* HEAD é atendido pela rota de GET (RFC 9110: mesmos headers, sem
+             * corpo). Uma rota que declare HEAD explicitamente casa uma vez. */
+            int mok = 0;
+            for (int k = 0; k < j->rotas[i].nmetodos; k++)
+                if (strcasecmp(j->rotas[i].metodos[k], met) == 0) { mok = 1; break; }
+            if (!mok && strcmp(met, "HEAD") == 0)
+                for (int k = 0; k < j->rotas[i].nmetodos; k++)
+                    if (strcasecmp(j->rotas[i].metodos[k], "GET") == 0) { mok = 1; break; }
+            if (mok) { rota = &j->rotas[i]; break; }
+        }
+    }
+
+    /* Fase 2: arquivo físico estático — `/static/` e o `static_folder` (SPA).
+     * Vem ANTES da rota com parâmetro para um catch-all (`/<a1>`...) não
+     * engolir os assets; e depois da rota literal, que continua vencendo.
+     * O SPA só responde se o arquivo físico existe (o `index.html` do fallback
+     * fica pro fim, como a doc diz). */
+    if (!rota) {
+        /* /static/ físico.
+         *
+         * A raiz é a pasta `static/` AO LADO DO `.pr`, não a do diretório de
+         * onde o servidor foi chamado. Era o `getcwd`, e isso publicava a
+         * `static/` de quem chamou: `cd /qualquer/lugar && pool app.pr`
+         * servia `/qualquer/lugar/static/` — pasta que o autor do app nunca
+         * viu. O `static_folder` (Tier 2b) já resolvia pelo diretório do
+         * script; este era o único que não.
+         *
+         * Quem roda de dentro da pasta do app (o caso normal) não vê
+         * diferença: lá os dois diretórios são o mesmo. */
+        if (strncmp(hr->path, "/static/", 8) == 0) {
+            char cam[PS_CAMINHO_MAX];
+            char base[PS_CAMINHO_MAX];
+            if (vm->dir_script[0]) snprintf(base, sizeof(base), "%s", vm->dir_script);
+            else if (!getcwd(base, sizeof(base))) snprintf(base, sizeof(base), ".");
+            /* o caminho que não cabe não é o arquivo pedido: 404 */
+            int ncam = snprintf(cam, sizeof(cam), "%s/%s", base, hr->path + 1);
+            /* E o caminho tem que TERMINAR dentro dela — ver `jk_sob_a_raiz`.
+             * Sem isto o `..` no path saía da pasta. */
+            char raiz[PS_CAMINHO_MAX];
+            int nraiz = snprintf(raiz, sizeof(raiz), "%s/static", base);
+            char seguro[PS_CAMINHO_MAX];
+            char idx_pasta[PS_CAMINHO_MAX];
+            struct stat st;
+            const char *serve = NULL;
+            if (ncam >= 0 && (size_t)ncam < sizeof(cam) && nraiz >= 0 && (size_t)nraiz < sizeof(raiz)
+                && jk_sob_a_raiz(raiz, cam, seguro, sizeof(seguro))
+                && stat(seguro, &st) == 0) {
+                if (S_ISREG(st.st_mode)) serve = seguro;
+                else if (S_ISDIR(st.st_mode) && jk_index_da_pasta(raiz, seguro, idx_pasta, sizeof(idx_pasta))) {
+                    if (!jk_termina_em_barra(hr->path)) {
+                        jk_redireciona_pasta(c, hr);
+                        return hr->keep_alive;
+                    }
+                    serve = idx_pasta;
+                }
+            }
+            if (serve) {
+                char extra[128]; snprintf(extra, sizeof(extra), "Access-Control-Allow-Origin: *\r\n");
+                int rs = ph_jk_serve_arquivo(c, hr, serve, ph_jk_mime(serve), extra, hr->keep_alive);
+                if (rs != -2) return rs == 0 ? hr->keep_alive : 0;
+            }
+            char m404[700]; snprintf(m404, sizeof(m404), "arquivo não encontrado: %s", hr->path);
+            jk_erro_json(c, 404, m404, hr->keep_alive, "*");
+            return hr->keep_alive;
+        }
+        /* SPA static_folder: só arquivo físico (ou pasta com index.html dele) */
+        if (j->static_folder) {
+            /* static_url = prefixo de montagem. Default "/" (vazio) = raiz, como
+             * sempre foi (não obrigatório). "/app" monta os arquivos só sob ele;
+             * fora do prefixo, o static_folder não responde (cai no 404). */
+            const char *su = j->static_url ? j->static_url : "/";
+            char prefixo[256]; size_t pl = 0;
+            for (const char *q = su; *q && pl < sizeof(prefixo) - 1; q++) prefixo[pl++] = *q;
+            while (pl > 0 && prefixo[pl - 1] == '/') pl--;   /* rstrip '/' */
+            prefixo[pl] = '\0';
+            const char *rel = NULL;
+            if (pl == 0)                                       rel = hr->path + (hr->path[0] == '/' ? 1 : 0);
+            else if (strcmp(hr->path, prefixo) == 0)           rel = "";
+            else if (strncmp(hr->path, prefixo, pl) == 0 && hr->path[pl] == '/') rel = hr->path + pl + 1;
+
+            char base[PS_CAMINHO_MAX]; int achou_base = 0;
+            /* caminho ABSOLUTO vale como está: `acha_em` sempre junta com uma
+             * raiz, e "/dir/x" + "/tmp/front" nunca existe — antes um
+             * static_folder absoluto caía calado no 404. */
+            if (rel && ps_caminho_absoluto(j->static_folder)) {
+                struct stat sb;
+                if (stat(j->static_folder, &sb) == 0 && S_ISDIR(sb.st_mode)) {
+                    snprintf(base, sizeof(base), "%s", j->static_folder);
+                    achou_base = 1;
+                }
+            }
+            if (!achou_base && rel) {
+                if (vm->dir_script[0] && acha_em(vm->dir_script, j->static_folder, 1, base, sizeof(base), 0) == 0) achou_base = 1;
+                else { char cwd[PS_CAMINHO_MAX]; if (getcwd(cwd, sizeof(cwd)) && acha_em(cwd, j->static_folder, 1, base, sizeof(base), 0) == 0) achou_base = 1; }
+            }
+            if (achou_base) {
+                /* cortado, o pedido resolveria OUTRO arquivo da pasta: o que
+                 * não cabe é URL desconhecida */
+                char cam[PS_CAMINHO_MAX];
+                int cabe = ps_vm_junta_caminho(cam, sizeof(cam), base, rel) == 0;
+                struct stat st;
+                const char *serve = NULL; char seguro[PS_CAMINHO_MAX];
+                /* mesma trava do `/static/`: o pedido tem que RESOLVER dentro
+                 * do static_folder. */
+                char idx_pasta[PS_CAMINHO_MAX];
+                if (cabe && jk_sob_a_raiz(base, cam, seguro, sizeof(seguro)) && stat(seguro, &st) == 0) {
+                    if (S_ISREG(st.st_mode)) serve = seguro;
+                    else if (S_ISDIR(st.st_mode) && jk_index_da_pasta(base, seguro, idx_pasta, sizeof(idx_pasta))) {
+                        /* a raiz da montagem (`/app` com static_url="/app", ou
+                         * `/`) serve o index.html sem redirecionar, como o
+                         * static_url.md promete; o 301 é pra pasta de dentro */
+                        if (rel[0] && !jk_termina_em_barra(hr->path)) {
+                            jk_redireciona_pasta(c, hr);
+                            return hr->keep_alive;
+                        }
+                        serve = idx_pasta;
+                    }
+                }
+                if (serve) {
+                    char extra[128]; snprintf(extra, sizeof(extra), "Access-Control-Allow-Origin: *\r\n");
+                    int rs = ph_jk_serve_arquivo(c, hr, serve, ph_jk_mime(serve), extra, hr->keep_alive);
+                    if (rs != -2) return rs == 0 ? hr->keep_alive : 0;
+                }
+            }
+        }
+    }
+
+    /* Fase 3: rota com parâmetro (`:id`, `<id>`) — o catch-all e as dinâmicas. */
     const char *metodos_tenta[2] = { hr->metodo, NULL };
     if (strcmp(hr->metodo, "HEAD") == 0) metodos_tenta[1] = "GET";
     for (int t = 0; t < 2 && !rota; t++) {
         const char *met = metodos_tenta[t];
         if (!met) break;
         for (int i = 0; i < j->nrotas; i++) {
+            const char *pat = j->rotas[i].path;
+            if (!strchr(pat, ':') && !strchr(pat, '<')) continue;
             /* método tem que casar (como o _find_route) */
             int mok = 0;
             for (int k = 0; k < j->rotas[i].nmetodos; k++)
                 if (strcasecmp(j->rotas[i].metodos[k], met) == 0) { mok = 1; break; }
             if (!mok) continue;
-            const char *pat = j->rotas[i].path;
-            if (!strchr(pat, ':') && !strchr(pat, '<')) {
-                if (strcmp(pat, hr->path) == 0) { rota = &j->rotas[i]; break; }
-                continue;
-            }
             if (!params) {
                 params = ps_vm_novo_dict(vm, 2);
                 pv = params ? MK_OBJ(params) : MK_NULL();
@@ -2033,127 +2227,39 @@ int ps_jk_serve_uma(VM *vm, PSJinker *j, PhJkConn *c, PhJkReq *hr, const char *i
         }
     }
 
-    /* Tier 2/2b/3: arquivos estáticos e SPA */
-    if (!rota) {
-        char acao[512]; snprintf(acao, sizeof(acao), "*");
-        /* /static/ físico.
-         *
-         * A raiz é a pasta `static/` AO LADO DO `.pr`, não a do diretório de
-         * onde o servidor foi chamado. Era o `getcwd`, e isso publicava a
-         * `static/` de quem chamou: `cd /qualquer/lugar && pool app.pr`
-         * servia `/qualquer/lugar/static/` — pasta que o autor do app nunca
-         * viu. O `static_folder` (Tier 2b) já resolvia pelo diretório do
-         * script; este era o único que não.
-         *
-         * Quem roda de dentro da pasta do app (o caso normal) não vê
-         * diferença: lá os dois diretórios são o mesmo. */
-        if (strncmp(hr->path, "/static/", 8) == 0) {
-            char cam[PS_CAMINHO_MAX];
-            char base[PS_CAMINHO_MAX];
-            if (vm->dir_script[0]) snprintf(base, sizeof(base), "%s", vm->dir_script);
-            else if (!getcwd(base, sizeof(base))) snprintf(base, sizeof(base), ".");
-            /* o caminho que não cabe não é o arquivo pedido: 404 */
-            int ncam = snprintf(cam, sizeof(cam), "%s/%s", base, hr->path + 1);
-            /* E o caminho tem que TERMINAR dentro dela — ver `jk_sob_a_raiz`.
-             * Sem isto o `..` no path saía da pasta. */
-            char raiz[PS_CAMINHO_MAX];
-            int nraiz = snprintf(raiz, sizeof(raiz), "%s/static", base);
-            char seguro[PS_CAMINHO_MAX];
-            char idx_pasta[PS_CAMINHO_MAX];
-            struct stat st;
-            const char *serve = NULL;
-            if (ncam >= 0 && (size_t)ncam < sizeof(cam) && nraiz >= 0 && (size_t)nraiz < sizeof(raiz)
-                && jk_sob_a_raiz(raiz, cam, seguro, sizeof(seguro))
-                && stat(seguro, &st) == 0) {
-                if (S_ISREG(st.st_mode)) serve = seguro;
-                else if (S_ISDIR(st.st_mode) && jk_index_da_pasta(raiz, seguro, idx_pasta, sizeof(idx_pasta))) {
-                    if (!jk_termina_em_barra(hr->path)) {
-                        jk_redireciona_pasta(c, hr);
-                        if (params) vm->sp--;
-                        return hr->keep_alive;
-                    }
-                    serve = idx_pasta;
-                }
-            }
-            if (serve) {
-                char extra[128]; snprintf(extra, sizeof(extra), "Access-Control-Allow-Origin: *\r\n");
-                int rs = ph_jk_serve_arquivo(c, hr, serve, ph_jk_mime(serve), extra, hr->keep_alive);
-                if (rs != -2) {
-                    if (params) vm->sp--;
-                    return rs == 0 ? hr->keep_alive : 0;
-                }
-            }
-            if (params) vm->sp--;
-            char m404[700]; snprintf(m404, sizeof(m404), "arquivo não encontrado: %s", hr->path);
-            jk_erro_json(c, 404, m404, hr->keep_alive, "*");
-            return hr->keep_alive;
-        }
-        /* SPA static_folder */
-        if (j->static_folder) {
-            /* static_url = prefixo de montagem. Default "/" (vazio) = raiz, como
-             * sempre foi (não obrigatório). "/app" monta os arquivos só sob ele;
-             * fora do prefixo, o static_folder não responde (cai no 404). */
-            const char *su = j->static_url ? j->static_url : "/";
-            char prefixo[256]; size_t pl = 0;
-            for (const char *q = su; *q && pl < sizeof(prefixo) - 1; q++) prefixo[pl++] = *q;
-            while (pl > 0 && prefixo[pl - 1] == '/') pl--;   /* rstrip '/' */
-            prefixo[pl] = '\0';
-            const char *rel = NULL;
-            if (pl == 0)                                       rel = hr->path + (hr->path[0] == '/' ? 1 : 0);
-            else if (strcmp(hr->path, prefixo) == 0)           rel = "";
-            else if (strncmp(hr->path, prefixo, pl) == 0 && hr->path[pl] == '/') rel = hr->path + pl + 1;
-
-            char base[PS_CAMINHO_MAX]; int achou_base = 0;
-            /* caminho ABSOLUTO vale como está: `acha_em` sempre junta com uma
-             * raiz, e "/dir/x" + "/tmp/front" nunca existe — antes um
-             * static_folder absoluto caía calado no 404. */
-            if (rel && ps_caminho_absoluto(j->static_folder)) {
+    /* Fase 4: fallback SPA — URL desconhecida do `static_folder` vira o
+     * `index.html` da raiz (só com static_folder), antes do 404. */
+    if (!rota && j->static_folder) {
+        char base[PS_CAMINHO_MAX]; int achou_base = 0;
+        const char *su = j->static_url ? j->static_url : "/";
+        char prefixo[256]; size_t pl = 0;
+        for (const char *q = su; *q && pl < sizeof(prefixo) - 1; q++) prefixo[pl++] = *q;
+        while (pl > 0 && prefixo[pl - 1] == '/') pl--;
+        prefixo[pl] = '\0';
+        int sob = (pl == 0) || (strcmp(hr->path, prefixo) == 0)
+                  || (strncmp(hr->path, prefixo, pl) == 0 && hr->path[pl] == '/');
+        if (sob) {
+            if (ps_caminho_absoluto(j->static_folder)) {
                 struct stat sb;
                 if (stat(j->static_folder, &sb) == 0 && S_ISDIR(sb.st_mode)) {
                     snprintf(base, sizeof(base), "%s", j->static_folder);
                     achou_base = 1;
                 }
             }
-            if (!achou_base && rel) {
-                if (vm->dir_script[0] && acha_em(vm->dir_script, j->static_folder, 1, base, sizeof(base), 0) == 0) achou_base = 1;
-                else { char cwd[PS_CAMINHO_MAX]; if (getcwd(cwd, sizeof(cwd)) && acha_em(cwd, j->static_folder, 1, base, sizeof(base), 0) == 0) achou_base = 1; }
-            }
-            if (achou_base) {
-                /* cortado, o pedido resolveria OUTRO arquivo da pasta: o que
-                 * não cabe é URL desconhecida */
-                char cam[PS_CAMINHO_MAX];
-                int cabe = ps_vm_junta_caminho(cam, sizeof(cam), base, rel) == 0;
-                struct stat st;
-                const char *serve = NULL; char idx[PS_CAMINHO_MAX]; char seguro[PS_CAMINHO_MAX];
-                /* mesma trava do `/static/`: o pedido tem que RESOLVER dentro
-                 * do static_folder. Fora dele, cai no index.html do SPA — que
-                 * é o que a URL desconhecida já devolvia. */
-                char idx_pasta[PS_CAMINHO_MAX];
-                if (cabe && jk_sob_a_raiz(base, cam, seguro, sizeof(seguro)) && stat(seguro, &st) == 0) {
-                    if (S_ISREG(st.st_mode)) serve = seguro;
-                    else if (S_ISDIR(st.st_mode) && jk_index_da_pasta(base, seguro, idx_pasta, sizeof(idx_pasta))) {
-                        /* a raiz da montagem (`/app` com static_url="/app", ou
-                         * `/`) serve o index.html sem redirecionar, como o
-                         * static_url.md promete; o 301 é pra pasta de dentro */
-                        if (rel[0] && !jk_termina_em_barra(hr->path)) {
-                            jk_redireciona_pasta(c, hr);
-                            if (params) vm->sp--;
-                            return hr->keep_alive;
-                        }
-                        serve = idx_pasta;
-                    }
-                }
-                if (!serve && ps_vm_junta_caminho(idx, sizeof(idx), base, "index.html") == 0 && stat(idx, &st) == 0) serve = idx;
-                if (serve) {
-                    char extra[128]; snprintf(extra, sizeof(extra), "Access-Control-Allow-Origin: *\r\n");
-                    int rs = ph_jk_serve_arquivo(c, hr, serve, ph_jk_mime(serve), extra, hr->keep_alive);
-                    if (rs != -2) {
-                        if (params) vm->sp--;
-                        return rs == 0 ? hr->keep_alive : 0;
-                    }
-                }
+            if (!achou_base && vm->dir_script[0] && acha_em(vm->dir_script, j->static_folder, 1, base, sizeof(base), 0) == 0) achou_base = 1;
+            if (!achou_base) { char cwd[PS_CAMINHO_MAX]; if (getcwd(cwd, sizeof(cwd)) && acha_em(cwd, j->static_folder, 1, base, sizeof(base), 0) == 0) achou_base = 1; }
+        }
+        if (achou_base) {
+            char idx[PS_CAMINHO_MAX]; struct stat st;
+            if (ps_vm_junta_caminho(idx, sizeof(idx), base, "index.html") == 0 && stat(idx, &st) == 0) {
+                char extra[128]; snprintf(extra, sizeof(extra), "Access-Control-Allow-Origin: *\r\n");
+                int rs = ph_jk_serve_arquivo(c, hr, idx, ph_jk_mime(idx), extra, hr->keep_alive);
+                if (rs != -2) return rs == 0 ? hr->keep_alive : 0;
             }
         }
+    }
+
+    if (!rota) {
         if (params) vm->sp--;
         char msg[600]; snprintf(msg, sizeof(msg), "rota não encontrada: %s %s", hr->metodo, hr->path);
         jk_erro_json(c, 404, msg, hr->keep_alive, "*");

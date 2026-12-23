@@ -1668,7 +1668,7 @@ int       ps_vm_os_procura(VM *vm, Value *args, int n, Value *out,
 
 /* ── Fase 4: o driver jinker e a ponte com as fibras do núcleo ───────────── */
 extern const MetodoNat METODOS_JINKER[7], METODOS_JCORS[4], METODOS_JREG[1];
-extern const MetodoNat METODOS_JRESP[5], METODOS_JPROXY[9], METODOS_JUPLOAD[3];
+extern const MetodoNat METODOS_JRESP[6], METODOS_JPROXY[10], METODOS_JUPLOAD[3];
 extern const MembroMod MOD_JINKER[7];
 void ps_jk_fin_jinker(VM *vm, Obj *o);
 void ps_jk_fin_jcors(VM *vm, Obj *o);

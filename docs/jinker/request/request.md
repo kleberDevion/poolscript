@@ -39,6 +39,7 @@ funct receber() {
 | Método | O que devolve | Página |
 |---|---|---|
 | `.get(chave)` | um valor da query string **ou** do JSON; chave repetida na query devolve lista | [get/get.md](get/get.md) |
+| `.query(chave=Null)` | a query string parseada (dict inteiro, ou um valor com `chave`) | [query/query.md](query/query.md) |
 | `.get_json()` | o corpo inteiro como dict/lista | [get_json/get_json.md](get_json/get_json.md) |
 | `.path_param(chave)` | valor de parâmetro dinâmico da URL (`/user/<id>`) | [path_param/path_param.md](path_param/path_param.md) |
 | `.header(nome)` | **um** cabeçalho pelo nome (case-insensitive), `Null` se faltar | [header/header.md](header/header.md) |

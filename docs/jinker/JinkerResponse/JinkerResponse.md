@@ -51,7 +51,8 @@ inteiro de 100 a 999 (a regra do [`.status()`](status/status.md)). Ver a
 | Método | O que faz | Doc |
 |---|---|---|
 | `.json(dados, status=200)` | corpo JSON (`application/json`) | [json/json.md](json/json.md) |
-| `.send(texto, status=200)` | corpo texto puro (`text/plain`) | [send/send.md](send/send.md) |
+| `.send(texto, status=Null, content_type=Null)` | corpo texto; tipo padrão `text/plain` ou declarado | [send/send.md](send/send.md) |
+| `.html(texto, status=Null)` | corpo HTML (`text/html; charset=utf-8`) | [html/html.md](html/html.md) |
 | `.status(codigo)` | troca só o status | [status/status.md](status/status.md) |
 | `.header(chave, valor)` | adiciona um cabeçalho HTTP | [header/header.md](header/header.md) |
 | `.cookie(nome, valor, ...)` | acrescenta um `Set-Cookie` (um por chamada) | [cookie/cookie.md](cookie/cookie.md) |

@@ -1,16 +1,18 @@
-# `JinkerResponse.send(text, status=200)`
+# `JinkerResponse.send(text, status=Null, content_type=Null)`
 
-Define o corpo da resposta como **texto puro** e o `Content-Type` como
-`text/plain`. Devolve o próprio `JinkerResponse` (encadeável).
+Define o corpo da resposta como **texto** e o `Content-Type` como o que for
+passado (padrão `text/plain; charset=utf-8`). Devolve o próprio
+`JinkerResponse` (encadeável).
 
 ```assinatura
-send(text: str, status: int = 200) -> JinkerResponse
+send(text: str, status: int = Null, content_type: str = Null) -> JinkerResponse
 ```
 
 | Parâmetro | Tipo | Padrão | O que é |
 |---|---|---|---|
 | `text` | `str` | — | conteúdo textual do corpo |
-| `status` | `int` | `200` | código HTTP da resposta |
+| `status` | `int` | `Null` | código HTTP da resposta; `Null` mantém o atual (200) |
+| `content_type` | `str` | `Null` | `Content-Type` completo; `Null` usa `text/plain; charset=utf-8` |
 
 Os exemplos desta página pressupõem:
 
@@ -42,16 +44,18 @@ como texto puro automaticamente).
 
 ## Trocando o Content-Type
 
-`.send()` marca `text/plain`. Se o texto for outro formato (CSV, HTML, XML),
-sobrescreva o header depois:
+`.send()` marca `text/plain; charset=utf-8`. Se o texto for outro formato (CSV,
+HTML, XML), passe o tipo no **terceiro argumento** — o motor não adivinha o
+tipo pelo corpo nem precisa de `.header()` depois:
 
 ```ps
 funct pagina() {
-    return JinkerResponse()
-        .send("<h1>Olá</h1>", 200)
-        .header("Content-Type", "text/html; charset=utf-8")
+    return JinkerResponse().send("<h1>Olá</h1>", 200, "text/html; charset=utf-8")
 }
 ```
+
+Para HTML existe o atalho [`.html()`](../html/html.md). `.header()` depois do
+`send` ainda funciona, mas o argumento é o caminho direto.
 
 ---
 
@@ -127,6 +131,7 @@ Use a forma longa quando precisar encadear `.status()`/`.header()`.
 
 ## Relacionados
 
+- [`.html(texto, status)`](../html/html.md) — `text/html; charset=utf-8`
 - [`.json(dados, status)`](../json/json.md) — corpo JSON
 - [`.header(chave, valor)`](../header/header.md) — adiciona cabeçalhos
 - [`.status(codigo)`](../status/status.md) — muda só o status

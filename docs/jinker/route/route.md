@@ -221,6 +221,37 @@ O valor de um parâmetro **não tem limite de tamanho** — um JWT de 800
 caracteres no path casa e chega inteiro em `request.path_param`. E `%00` no
 path (byte nulo codificado) é requisição inválida: `400`, nenhuma rota
 responde por ele.
+---
+## Catch-all: `/<*resto>`
+Um parâmetro com `*` depois do `<` captura **o resto do path, inclusive as
+barras** — precisa ser o último pedaço do padrão:
+```ps
+@app.route("/arquivos/<*resto>")
+funct arquivo() {
+    resto = request.path_param("resto")
+    return jsonify({"resto": resto})
+}
+```
+| URL | `resto` |
+|---|---|
+| `/arquivos` | `""` |
+| `/arquivos/` | `""` |
+| `/arquivos/a/b/c` | `"a/b/c"` |
+
+É o que permite um router file-system: uma rota só recebe qualquer
+profundidade, sem registrar fallback por segmento. `<*resto>` sozinho como
+padrão (`@app.route("/<*resto>")`) pega qualquer URL.
+---
+## Ordem de atendimento
+1. **Rota literal** (`/api/status`) — ganha de tudo.
+2. **Arquivo estático físico** — `/static/...` e o `static_folder` (só se o
+   arquivo existe; ver [static_folder](../static_folder/static_folder.md)).
+3. **Rota com parâmetro** (`:id`, `<id>`, `<*resto>`), na ordem de registro.
+4. **`index.html` do `static_folder`** (SPA) — URL desconhecida.
+5. **404** (ou `405` se o path existe com outro método).
+
+O estático vem antes do parâmetro justamente para um catch-all não engolir os
+assets; a rota literal continua vencendo o estático.
 
 ---
 

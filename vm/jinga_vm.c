@@ -67,6 +67,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <dirent.h>
+#include <glob.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #if !defined(_WIN32)
@@ -4752,6 +4753,39 @@ static int met_busca(VM *vm, Value alvo, Value *args, int n, Value *out,
     return 0;
 }
 
+/* `s.substr(inicio, tamanho=Null)` — corte por posição de caractere (UTF-8:
+ * `inicio` e `tamanho` contam code points, não bytes, como o slice `s[a:b]`).
+ * Antes só havia slice `s[a:b]`; quem chegava do Python/JS perguntava por
+ * `substr` e levava AttributeError. `inicio` negativo conta do fim; `tamanho`
+ * negativo vale 0 (como `s.substr(i, -1)` não pode invadir); ausente ou Null
+ * é "até o fim". */
+static int met_substr(VM *vm, Value alvo, Value *args, int n, Value *out)
+{
+    if (n < 1 || n > 2) return ps_vm_erro_aridade(vm, "substr", 1, 2, n);
+    PSString *s = COMO_STRING(alvo);
+    int64_t total = str_ncp(s);
+    int64_t ini;
+    if (!ps_vm_arg_inteiro(args[0], &ini))
+        MERRO(vm, "TypeError", "substr() argument 1 must be int, not %s",
+              ps_vm_nome_do_tipo_valor(args[0]));
+    if (ini < 0) ini = ini < -total ? 0 : ini + total;
+    if (ini > total) ini = total;
+    int64_t tam = total - ini;
+    if (n == 2 && args[1].t != V_NULL) {
+        if (!ps_vm_arg_inteiro(args[1], &tam))
+            MERRO(vm, "TypeError", "substr() argument 2 must be int or Null, not %s",
+                  ps_vm_nome_do_tipo_valor(args[1]));
+        if (tam < 0) tam = 0;
+        if (tam > total - ini) tam = total - ini;
+    }
+    int b0 = str_byte_de(s, ini);
+    int b1 = str_byte_de(s, ini + tam);
+    if (b1 < b0) b1 = b0;
+    PSString *r = ps_vm_nova_string(vm, s->chars + b0, b1 - b0);
+    if (!r) MERRO(vm, "MemoryError", "sem memoria");
+    *out = MK_OBJ(r);
+    return 0;
+}
 static int met_find(VM *v, Value a, Value *g, int n, Value *o)   { return met_busca(v, a, g, n, o, "find", 0, 0); }
 static int met_rfind(VM *v, Value a, Value *g, int n, Value *o)  { return met_busca(v, a, g, n, o, "rfind", 1, 0); }
 static int met_index(VM *v, Value a, Value *g, int n, Value *o)  { return met_busca(v, a, g, n, o, "index", 0, 1); }
@@ -5736,7 +5770,7 @@ static const MetodoNat METODOS_STR[] = {
     { "strip", met_strip, "chars=Null" }, { "lstrip", met_lstrip, "chars=Null" }, { "rstrip", met_rstrip, "chars=Null" },
     { "startswith", met_startswith, "prefixo" }, { "endswith", met_endswith, "sufixo" },
     { "contains", met_contains, "sub" }, { "has", met_contains, "sub" },
-    { "find", met_find, "sub,inicio=0,fim=Null" }, { "rfind", met_rfind, "sub,inicio=0,fim=Null" }, { "index", met_index, "sub,inicio=0,fim=Null" }, { "rindex", met_rindex, "sub,inicio=0,fim=Null" },
+    { "substr", met_substr, "inicio,tamanho=Null" }, { "find", met_find, "sub,inicio=0,fim=Null" }, { "rfind", met_rfind, "sub,inicio=0,fim=Null" }, { "index", met_index, "sub,inicio=0,fim=Null" }, { "rindex", met_rindex, "sub,inicio=0,fim=Null" },
     { "count", met_count, "sub,inicio=0,fim=Null" }, { "len", met_len, NULL },
     { "get_json", met_get_json, "chave=Null" }, { "get", met_get_json, "chave=Null" },
     { "isalpha", met_isalpha, NULL }, { "isdigit", met_isdigit, NULL }, { "isnumeric", met_isnumeric, NULL },
@@ -12403,9 +12437,22 @@ static int mod_in_raw(VM *vm, Value *a, int n, Value *o)
 }
 #endif
 
+/* `sys.stdin.is_eof()` — True quando a entrada acabou.
+ * `readline()` devolve `Null` nos dois casos, linha vazia E fim, como o
+ * Python. Quem quer distinguir (protocolo por stdio, LSP) antes tinha que
+ * decidir pela contagem de bytes; aqui é só a flag: EOF já foi encontrado no
+ * `fgetc` (atoi), e `feof` cobre o que veio de um `read` curto. */
+static int mod_in_is_eof(VM *vm, Value *a, int n, Value *o)
+{
+    (void)a; EXIGE_ARGS(vm, "is_eof", 0);
+    *o = MK_BOOL(feof(stdin) != 0);
+    return 0;
+}
+
 static const MembroMod MOD_STDIN[] = {
     { "read", mod_in_read, 0, "tamanho=Null" },
     { "readline", mod_in_readline, 0, NULL },
+    { "is_eof", mod_in_is_eof, 0, NULL },
     { "raw", mod_in_raw, 0, "ligar" },
 };
 
@@ -13452,6 +13499,40 @@ static int mod_os_ls(VM *vm, Value *args, int n, Value *out)
         l->itens[l->len++] = iv;
     }
     closedir(d);
+    vm->sp--;
+    *out = MK_OBJ(l);
+    return 0;
+}
+
+/* `os.glob(padrao)` — lista de caminhos que casam o glob (`*`, `?`, `[...]`,
+ * `{a,b}`), em ordem estável (strcmp). Era o que faltava no `os`: caminhar
+ * uma árvore por padrão era `os.ls` + recursão à mão. */
+static int cmp_str_ptr(const void *a, const void *b)
+{
+    return strcmp(*(const char *const *)a, *(const char *const *)b);
+}
+
+static int mod_os_glob(VM *vm, Value *args, int n, Value *out)
+{
+    EXIGE_ARGS(vm, "glob", 1);
+    PSString *p;
+    if (os_caminho(vm, args[0], "glob", "o padrão", &p) != 0) return -1;
+    PSList *l = ps_vm_lista_com_cap(vm, 8, OBJ_LIST);
+    if (!l) BERRO(vm, "MemoryError", "sem memoria");
+    if (ps_vm_fixa_raiz(vm, MK_OBJ(l)) != 0) BERRO(vm, "RuntimeError", "estouro");
+    glob_t g;
+    memset(&g, 0, sizeof(g));
+    int rc = glob(p->chars, GLOB_BRACE, NULL, &g);
+    if (rc == 0) {
+        qsort(g.gl_pathv, g.gl_pathc, sizeof(char *), cmp_str_ptr);
+        for (size_t i = 0; i < g.gl_pathc; i++) {
+            PSString *v = ps_vm_nova_string(vm, g.gl_pathv[i], (int)strlen(g.gl_pathv[i]));
+            if (!v) { globfree(&g); vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
+            if (l->len >= l->cap && ps_vm_cresce_lista(vm, l) != 0) { globfree(&g); vm->sp--; BERRO(vm, "MemoryError", "sem memoria"); }
+            l->itens[l->len++] = MK_OBJ(v);
+        }
+    }
+    globfree(&g);
     vm->sp--;
     *out = MK_OBJ(l);
     return 0;
@@ -14687,7 +14768,7 @@ static const MembroMod MOD_OS[] = {
     { "loadFile", mod_os_loadfile, 0, "path,mode=Null" }, { "getenv", mod_os_getenv, 0, "key,default=Null" },
     { "readFile", mod_os_readfile, 0, "path,encoding=Null" }, { "writeFile", mod_os_writefile, 0, "path,content,encoding=Null" },
     { "warn", mod_os_warn, 0, "text=Null,color=Null" }, { "ipmach", mod_os_ipmach, 0, NULL },
-    { "mkdir", mod_os_mkdir, 0, "path,exist_ok=Null" }, { "rmdir", mod_os_rmdir, 0, "path,force=Null" }, { "ls", mod_os_ls, 0, "path=Null" },
+    { "mkdir", mod_os_mkdir, 0, "path,exist_ok=Null" }, { "rmdir", mod_os_rmdir, 0, "path,force=Null" }, { "ls", mod_os_ls, 0, "path=Null" }, { "glob", mod_os_glob, 0, "pattern" },
     { "cmd", mod_os_cmd, 0, "command,capture=False" },
     { "run", mod_os_run, 0, "args,capture=False,pty=False" },
     { "exists", mod_os_exists, 0, "path" }, { "isfile", mod_os_isfile, 0, "path" }, { "isdir", mod_os_isdir, 0, "path" },

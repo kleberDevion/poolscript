@@ -56,6 +56,7 @@ A lista sai da tabela `METODOS_STR` de `vm/jinga_vm.c`, publicada por `jinga --m
 | [`startswith`](startswith/startswith.md) | `s.startswith(prefixo)` | True se começa com o prefixo. |
 | [`strip`](strip/strip.md) | `s.strip(chars=Null)` | Remove espaços (ou os chars dados) das duas pontas. |
 | [`sub`](sub/sub.md) | `s.sub(pattern, repl)` | Substitui as ocorrências do padrão regex. |
+| [`substr`](substr/substr.md) | `s.substr(inicio, tamanho=Null)` | Corte por posição de caractere (por code point). |
 | [`swapcase`](swapcase/swapcase.md) | `s.swapcase()` | Inverte a caixa de cada letra. |
 | [`title`](title/title.md) | `s.title()` | Primeira letra de cada palavra em maiúscula. |
 | [`translate`](translate/translate.md) | `s.translate(tabela)` | Troca caracteres segundo a tabela do maketrans (de→para, caractere a caractere). |
