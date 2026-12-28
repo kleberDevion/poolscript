@@ -9,10 +9,10 @@ exemplos e realce no mesmo lote. Ver `notas/MEDICAO-APELIDOS-2026-12-09.md`
 
 # A fazer — tipos, decoradores e `void` (pedido do Kleber, 2026-12-09)
 
-Anotado literalmente do pedido. **O item 1 já está feito** (ver topo). O item 3
-foi cancelado por ele. Os itens 2, 4 e 5 seguem abertos. A ordem
-de execução é a de baixo para cima? Não: a ordem é a listada, e cada item é um
-lote próprio, com plano aprovado antes do código (regra de `.claude/CLAUDE.md`).
+Anotado literalmente do pedido. **Todos os itens estão fechados**: 1, 2, 4 e 5
+foram feitos (cada um na seção correspondente) e o item 3 foi cancelado pelo
+Kleber. Fica como registro histórico; a fila atual está em
+`notas/PENDENCIAS.md`.
 
 ## 1. Remover apelidos dos tipos primitivos
 

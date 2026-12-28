@@ -1,5 +1,9 @@
 # Estado — tokens com símbolos (`obra/tokens-tipados`)
 
+> **Histórico (checkpoint de 2026-11-29, ramo `obra/tokens-tipados`).**
+> Não é a fila ativa de pendências: a fila priorizada fica em
+> `notas/PENDENCIAS.md`; ver P2.8 para decidir o que ainda vale deste plano.
+
 Atualizado em 2026-11-29. Base: `fdbd59bc` (`main`). Plano e decisões:
 `notas/PLANO-TOKENS-SIMBOLOS.md`. Este arquivo é o checkpoint do que já está no
 ramo: o que foi aplicado, o que está planejado e como seguir.

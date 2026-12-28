@@ -10,7 +10,18 @@ Data: 2026-12-22 — testado com `jinga` (vm/jinga_vm.c, vm/jinker.c).
 
 ---
 
-## 1. Parser: JSX (`<Tag>`) não é aceito
+## Estado em 2026-12-28
+
+Fila priorizada e estado consolidado: `notas/PENDENCIAS.md`.
+Resolvidos no motor depois deste levantamento (`00a7e977`, `d77f932c`,
+`5ad0b907`): 3 (catch-all), 4 (`request.query`), 5 (`html`/`send` com
+`content_type`), 10 (`str.substr`), 14 (estático antes de parâmetro), 16
+(`os.glob`) e a parte de `sys.stdin` do 18 (`is_eof`). Também feito:
+pacote `__init__.pr` (`5ad0b907`), que atende parte do 2. Continuam
+pendentes de motor: 1, 2 (import dinâmico), 7, 8, 13, 17 e 19; o 9 é
+esclarecimento de documentação; o 12 e o 15 não são lacunas do motor.
+
+## 1. Parser: JSX (`<Tag>`) não é aceito **— PENDENTE**
 
 - **Falha**: `<Div class="x">{nome}</Div>` e `<>...</>` dão *SyntaxError* no
   parser (docs/linguagem não definem JSX; `vm/ps_parser.c` não tem token `<`
@@ -26,7 +37,7 @@ Data: 2026-12-22 — testado com `jinga` (vm/jinga_vm.c, vm/jinker.c).
 - **Ideal**: suporte nativo a JSX/FHX no parser (ou um hook de
   pré-processamento por extensão), ou um `import` de transpilador.
 
-## 2. Import é estático e só no nível de módulo
+## 2. Import é estático e só no nível de módulo **— PARCIAL (pacotes `__init__.pr` feitos em `5ad0b907`; import dinâmico pendente)**
 
 - **Falha**: `import` dentro de `funct` é rejeitado pelo parser (import
   deve estar no nível de módulo).  Não existe `import (variavel)` nem
@@ -38,7 +49,7 @@ Data: 2026-12-22 — testado com `jinga` (vm/jinga_vm.c, vm/jinker.c).
 - **Ideal**: `import` dinâmico `import Arquivo as Nome` (`import(caminho)`)
   para roteadores file-system nativos sem codegen.
 
-## 3. Jinker não tem catch-all (e só casa 1 path param por segmento)
+## 3. Jinker não tem catch-all (e só casa 1 path param por segmento) **— FEITO em `00a7e977` (`/<*resto>`)**
 
 - **Falha**: `/a/<resto>` só casa UM segmento (comportamento de `<x>`);
   não existe `/a/<*resto>` para pegar `a/b/c/d`.
@@ -50,7 +61,7 @@ Data: 2026-12-22 — testado com `jinga` (vm/jinga_vm.c, vm/jinker.c).
 - **Ideal**: catch-all nativo no jinker (ex.: `/<*resto>`), ou um
   `app.fallback(handler)` global.
 
-## 4. `RequestProxy` não expõe a lista de chaves da query string
+## 4. `RequestProxy` não expõe a lista de chaves da query string **— FEITO em `00a7e977` (`request.query()`; teste `d77f932c`)**
 
 - **Falha**: `request` tem `.get(chave)`, `.path_param(nome)`,
   `.header(nome)`, `.cookie(nome)`, `.get_json()`, `.text()`, `.headers`
@@ -61,7 +72,7 @@ Data: 2026-12-22 — testado com `jinga` (vm/jinga_vm.c, vm/jinker.c).
   `Ctx["req"]` guarda o RequestProxy.
 - **Ideal**: `request.query` (dict) ou `request.get_query()`.
 
-## 5. `JinkerResponse.send()` força `Content-Type: text/plain`
+## 5. `JinkerResponse.send()` força `Content-Type: text/plain` **— FEITO em `00a7e977` (`send(..., content_type)` e `.html()`)**
 
 - **Falha**: `.send(corpo, status)` define `ctype = text/plain` por
   padrão; para HTML precisa `.header("Content-Type", "text/html; charset=utf-8")`
@@ -71,13 +82,13 @@ Data: 2026-12-22 — testado com `jinga` (vm/jinga_vm.c, vm/jinker.c).
 - **Ideal**: `.send(corpo, status, content_type)` / `.html()` no
   JinkerResponse.
 
-## 6. `JinkerResponse.header()` + Set-Cookie
+## 6. `JinkerResponse.header()` + Set-Cookie **— NÃO É PENDÊNCIA: `JinkerResponse.cookie()` existe**
 
 - `.header("Set-Cookie", ...)` funciona; para múltiplos cookies é preciso
   chamar `header` várias vezes no mesmo objeto.  Não há `.cookie()`
   específico no Response.  Documentado em `AplicarCabecalhos`.
 
-## 7. `Object` (e tipos em geral) não aceita `Null` — e `Null` não é tipo
+## 7. `Object` (e tipos em geral) não aceita `Null` — e `Null` não é tipo **— PENDENTE (decisão de linguagem: Nullable/T?)**
 
 - **Falha**: `Object X = Null` é *erro de compilador* ("atribuicao
   incompativel"); variável tipada (`str X = Null`, etc.) não aceita Null.
@@ -89,7 +100,7 @@ Data: 2026-12-22 — testado com `jinga` (vm/jinga_vm.c, vm/jinker.c).
   `Extra`, etc.
 - **Ideal**: tipo `Nullable<T>` / `T?`, ou uma variante oficial (`Talvez`).
 
-## 8. Não existe `import * as` (namespace)
+## 8. Não existe `import * as` (namespace) **— PENDENTE (recusa explícita; ver `docs/linguagem/09-imports.md`)**
 
 - **Falha**: `from './x' import * as NS` é rejeitado (só
   `import x`/`from x import nome as alias` por nome).
@@ -97,7 +108,7 @@ Data: 2026-12-22 — testado com `jinga` (vm/jinga_vm.c, vm/jinker.c).
   (`Render as R_3`, `Handle as H_7`, `Get as V_2_Get`).
 - **Ideal**: `import * as NS` (módulos como objeto).
 
-## 9. `catch` precisa de tipo + nome (e o tipo precisa existir)
+## 9. `catch` precisa de tipo + nome (e o tipo precisa existir) **— DOC: `catch (e)` minúsculo funciona; `catch (E)` maiúsculo é lido como tipo**
 
 - **Falha**: `try { ... } catch (E) { }` deixa `E` não declarada.  É preciso
   declarar antes: `E = ""` → `catch (E)`, ou usar tipo: `catch (Exception E)`,
@@ -108,20 +119,20 @@ Data: 2026-12-22 — testado com `jinga` (vm/jinga_vm.c, vm/jinker.c).
   `E` sempre usada no bloco (ou `catch (Exception E) { }`).
 - **Ideal**: `catch (E)` que declara automaticamente (como Python/JS).
 
-## 10. `str` não tem `.substr()`
+## 10. `str` não tem `.substr()` **— FEITO em `00a7e977`**
 
 - **Falha**: `s.substr(1, 3)` não existe (erro).  O corte é por slice
   `s[1:]`, `s[a:b]`, `s[:n]`.
 - **Contorno**: slices em todo o framework (router, parsing de cookie, etc.).
 
-## 11. `str.replace` tem assinatura inesperada
+## 11. `str.replace` tem assinatura inesperada **— RESOLVIDO na doc: omitir/negativo troca tudo; `count=0` não troca**
 
 - **Falha**: `s.replace("a", "b", 0)` não "troca todas"; o 3º argumento é
   contagem (0 = 0 trocas).  `s.replace("a", "b")` (2 args) troca tudo.
 - **Contorno**: `replace("route.", "", 1)` (1 ocorrência) ou 2 args.
   Vale revisar o doc de `replace` (contagem com default 0 é confusa).
 
-## 12. Não há funções variádicas (`...args`) nem sobrecarga
+## 12. Não há funções variádicas (`...args`) nem sobrecarga **— PARCIAL/NÃO BLOQUEANTE: o motor tem `*args`/`**kwarg`; `...args` não é sintaxe e não há sobrecarga**
 
 - **Falha**: `funct Tag(nome, ...filhos)` não existe; não dá para
   `Div({...}, filho1, filho2)`.
@@ -130,7 +141,7 @@ Data: 2026-12-22 — testado com `jinga` (vm/jinga_vm.c, vm/jinker.c).
   dict com "html", funct), sem o usuário precisar testar tipo.
 - **Ideal**: variáddicos (`*args`) — simplificaria o JSX.
 
-## 13. Sem classes para componentes
+## 13. Sem classes para componentes **— PENDENTE (Flast é SSR; SPA/estado é outro projeto)**
 
 - **Falha**: componentes são `funct` (não há classe com estado/hooks).
 - **Contorno**: componente = `funct(Props: dict) -> str`, com
@@ -138,7 +149,7 @@ Data: 2026-12-22 — testado com `jinga` (vm/jinga_vm.c, vm/jinker.c).
   (helpers em `framework/component.pr` e `framework/jsx.pr`).
 - **Ideal**: classes/estado/reatividade (SPA) — o Flast é SSR.
 
-## 14. Jinker não serve `static/` se houver rota catch-all
+## 14. Jinker não serve `static/` se houver rota catch-all **— FEITO em `00a7e977` (estático antes de parâmetro; literal antes de tudo)**
 
 - **Falha**: o jinker serve `/static/*` da pasta `static/` sozinho, mas um
   catch-all registrado (`/<a1>`) pega `/static/app.css` antes.
@@ -148,12 +159,12 @@ Data: 2026-12-22 — testado com `jinga` (vm/jinga_vm.c, vm/jinker.c).
 - **Ideal**: precedência de estáticos sobre rotas, ou API explícita
   `app.static("/static", "static")`.
 
-## 15. Sem `print` — a saída é `post(...)`
+## 15. Sem `print` — a saída é `post(...)` **— NÃO É PENDÊNCIA (decisão da linguagem)**
 
 - **Falha**: `print(...)` não é builtin (erro de nome).
 - **Contorno**: `post(...)` para logs (ex.: `_AnotaErro`).
 
-## 16. Sem `os.glob` / listagem recursiva
+## 16. Sem `os.glob` / listagem recursiva **— FEITO em `00a7e977`/`d77f932c` (`os.glob(padrao)`)**
 
 - **Falha**: só `os.ls(dir)` (não recursivo) e `os.isdir`/`os.isfile`/
   `os.exists`.  Não há glob.
@@ -163,7 +174,7 @@ Data: 2026-12-22 — testado com `jinga` (vm/jinga_vm.c, vm/jinker.c).
   `route.<NNN>.pr`).
 - **Ideal**: `os.glob("**/*.pr")` ou callback de walk.
 
-## 17. Diretório base do script (`sys.argv[0]`)
+## 17. Diretório base do script (`sys.argv[0]`) **— PENDENTE (`__file__`/`sys.script_dir`)**
 
 - O `Create()` descobre a pasta do projeto via `os.pathFolder(sys.argv[0])`
   com try/catch.  Funcionou, mas `argv[0]` pode ser relativo ao **cwd** —
@@ -171,7 +182,7 @@ Data: 2026-12-22 — testado com `jinga` (vm/jinga_vm.c, vm/jinker.c).
   (e `_DefineAppDir`).
 - **Ideal**: `__file__` / `sys.script_dir`.
 
-## 18. LSP para `.fhx`
+## 18. LSP para `.fhx` **— PARCIAL: `sys.stdin.is_eof` FEITO (`d77f932c`); LSP é do lado do Flast**
 
 - O editor não entende `.fhx` (nem deve: a extensão evita conflito com
   LSP de JS/TS e com o parser Jinga, que não aceita `<`).
@@ -191,7 +202,7 @@ Data: 2026-12-22 — testado com `jinga` (vm/jinga_vm.c, vm/jinker.c).
   exemplo`), o que permitiu portar build/transpilador/LSP para Jinga sem
   Python.
 
-## 19. Tipos literais do JSX / f-strings
+## 19. Tipos literais do JSX / f-strings **— PENDENTE (escape automático é do Flast/JSX)**
 
 - No `.fhx` o texto entre tags é literal; `{expr}` vira expressao Jinga.  Usei
   `H(x)` (`Esc(x)`) para escapar.  Não há interpolação automática.
