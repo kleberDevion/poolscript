@@ -312,22 +312,39 @@ casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
   `pool-fuzz`, `pool-oom`, rc=0).
 - Gate completo no codespace novo `poolscript-fase6-v699grx5wx5xh6ww6`
   (Linux x86-64, 4 vCPUs/16 GB), commit `e8dccf85` (código idêntico ao HEAD
-  `c34cd20f`, que só acrescenta a página de doc): `PASS make pool`, suíte
-  10442/10442 em JIT=1 e JIT=0 com contagem igual, `PASS make check-asan`,
-  `PASS depurador (pool --debug)`: **GATE PASS** (rc=0). O `make check
-  ANALISA_MB=6000` completo roda depois em `c34cd20f` (resultado na seção
-  abaixo).
+  `6fa23ff0`, que só acrescenta docs): `PASS make pool`, suíte 10442/10442 em
+  JIT=1 e JIT=0 com contagem igual, `PASS make check-asan`, `PASS depurador
+  (pool --debug)`: **GATE PASS** (rc=0).
+- `make check ANALISA_MB=6000` completo no mesmo codespace em `6fa23ff0`:
+  **rc=0** — suíte 10442/10442 em JIT=1 e JIT=0, unidade 249/249,
+  `audita_doc` 274/274, `confere_cobertura_doc` 522/522 (385 com página),
+  `//` na doc, `cobre_stdlib` 109, `audita_c`, `audita_exemplos_doc`, P1
+  (blocos com `saida`/`erro`), P2 (553 membros, 8072 chamadas), P3
+  (`confere_editor`: 1478 blocos, 11812 hovers, 3092 completions, 770 s),
+  P4 gramática (10.363 aceitos / 333 recusados iguais, 120/120 regras),
+  P4 suíte (10.405 conferidos de 10.442) e P4 programas gerados (150/150,
+  120/120 regras), `fuzz_replay` (nada a replayar), depurador (26
+  checagens), `leis` (24.900), `cli/jpkg` 377, `sockets` 29, `jinker` 218,
+  exemplos (17 rodaram, 3 propostas), LSP 292 (4 pulos), realce ok,
+  `analisa` (`-fanalyzer`: nada nos analisados; `vm/ps_compiler.c` não
+  terminou no teto de 6.000 MB; `vm/jinga_vm.c` fica fora por padrão),
+  `avisos` extra nenhum, `check-debug` 10442/10442 e `check-e2e-local` ok.
+  Pulam por ambiente: mongo (sem `mongod`), Neovim (sem `nvim`) e IntelliJ
+  (sem IDEA). O codespace precisou de `libmariadb-dev libmongoc-dev
+  libpq-dev libsqlite3-dev libssl-dev libpng-dev zlib1g-dev libzstd-dev
+  libgmp-dev`, de `npm ci --omit=dev` em `editor/vscode` (para o P3) e do
+  comando `jinga` no PATH (para o P1).
 - Correções separadas do movimento: `c34cd20f` adiciona a página
   `docs/objetos-internos/RequestProxy/query/query.md` (título
   `RequestProxy.query(key=Null)`), que faltava desde `00a7e977` na main; o
   `audita_doc.pr` acusava `RequestProxy.query` sem página (item doc-23).
-  o commit seguinte da branch corrige o exemplo de `docs/sys/stdin/stdin.md`
-  (adicionado em `d77f932c`): `str Linha = sys.stdin.readline()` falhava no
-  P1 quando o stdin vinha vazio/EOF; o bloco agora usa `Linha` sem tipo e
-  ganhou um bloco `entrada`. Ambos são doc-only, fora dos commits de
-  movimento; depois deles os portões de doc (`audita_doc`,
-  `confere_cobertura_doc`, `audita_exemplos_doc`, `conserta_barra_doc
-  --portao` e o P1 das três páginas afetadas) saem 0.
+  `6fa23ff0` corrige o exemplo de `docs/sys/stdin/stdin.md` (adicionado em
+  `d77f932c`): `str Linha = sys.stdin.readline()` falhava no P1 quando o
+  stdin vinha vazio/EOF; o bloco agora usa `Linha` sem tipo e ganhou um
+  bloco `entrada`. Ambos são doc-only, fora dos commits de movimento; depois
+  deles os portões de doc (`audita_doc`, `confere_cobertura_doc`,
+  `audita_exemplos_doc`, `conserta_barra_doc --portao` e o P1 das três
+  páginas afetadas) saem 0.
 
 ## P4 — a gramática contra o parser (fechado em 2026-12-22)
 
