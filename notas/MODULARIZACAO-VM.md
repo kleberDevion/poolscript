@@ -34,8 +34,11 @@ roda o `make check-asan` e, quando existe, o programa do depurador.
 | 3e | O driver do módulo `request`: HTTP/HTTPS (libhttp.c), o Response e seus métodos, `request_comum`/multipart, WebSocket cliente (`ws_connect`), `METODOS_RESP`/`METODOS_WSCONN`/`MOD_REQUEST` e finalizers | `vm/drv_http.c` | (este commit) |
 | 4 | O servidor `jinker`: objetos, CORS, rotas, responses, proxy/uploads, estáticos, loop HTTP/epoll, `MOD_JINKER`, objetos chamáveis, tabelas e finalizers | `vm/jinker.c` | (ver git log) |
 | 5 | Tabela/hierarquia de exceções, casamento de `catch`, mensagens de erro de sistema e guarda de quadros do traceback | `vm/vm_excecoes.c` | (este commit) |
+| 6a | Fibras/futuros/escalonador async, thread pool de I/O, `fut_resolve`, `fut_espera_resto`, `fib_marca_gc`, `avisa_futures_com_erro` | `vm/vm_async.c` | `33535b24` |
+| 6b | Geradores (`novo_gerador`, `ger_aberto_*`, `ger_retoma`, `ger_fecha`, `fecha_donos_*`) | `vm/vm_async.c` | `947b0fb4` |
+| 6c | `roda_processo` (fork/exec/poll/waitpid e Windows `CreateProcess`) | `vm/vm_async.c` | `913f787a` |
 
-Próximas, na ordem do plano (D3): 6 async, 7 JIT-bridge, 8 núcleo final.
+Próximas, na ordem do plano (D3): 7 JIT-bridge, 8 núcleo final.
 
 ## O que a Fase 3a leva e o que deixa
 
@@ -259,6 +262,89 @@ casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
   falha no sandbox read-only; o defeito já existia na main e derrubava os 41
   membros servidos do P2) e `0a4295e` (`PoolFile.readline` binário declara
   `byte`, fechando o completion do P3).
+
+## O que a Fase 6 leva e o que deixa
+
+- **6a — fibras/futuros/escalonador** (`33535b24`): o pool dinâmico de fibras
+  (`FIB_STACK`/`FIB_LOCALS`/`FIB_FRAMES`, pilhas com guarda, vetores sob ASan),
+  os transportes de gerador e do principal, `fib_trampolim`, o future e a
+  criação/retomada/liberação de fibras, o thread pool de I/O (`PoolJob`),
+  `fib_offload`/`ps_vm_fib_offload`, `ps_vm_fib_espera_ms`, `sched_roda`,
+  `async_roda_ate`, `fut_resolve`, `fut_passa_traceback`, `fib_marca_gc`,
+  `avisa_futures_com_erro` e `fut_espera_resto`. `ps_vm_fibs`, `ps_vm_nfibs` e
+  `ps_vm_jk_epfd` passam a ter definição única neste TU. `g_futs_erro`/`g_nfuts_erro`
+  também migram para o TU novo.
+- **6b — geradores** (`947b0fb4`): `novo_gerador`, `ger_aberto_poe/tira`,
+  `ger_retoma`, `ger_fecha`, `fecha_donos_na_faixa` e `fecha_donos_ao_sair`.
+  `ger_aberto_tira` atravessa a fronteira porque o orquestrador
+  `fecha_geradores_no_fim` continua no núcleo.
+- **6c — processo** (`913f787a`): `proc_nao_disparou`, `devolve_saida`,
+  `checa_exec_erro`, `DrenaProc`/`EsperaProc` e as duas variantes de
+  `roda_processo` (Linux `fork`/`exec`/`poll`/`waitpid`; Windows
+  `CreateProcess` e drenagem por thread). `proc_filho_limpa` fica no núcleo,
+  também usado por `os_run_dispara` e pelo processo vivo, e atravessa como
+  `ps_vm_proc_filho_limpa`.
+- Continua em `jinga_vm.c`: o dispatch (`ITER_NEXT`, `ITER_DONO`, `DONO_SAI`,
+  `AWAIT`), `chamada_sem_frame`, `nativa_gather`, `nativa_sleep`/
+  `dorme_principal`, `fecha_geradores_no_fim`, `sai_agora`, `vm_executa_base`,
+  `executa_alvo_c`, os tracers/finalizers do GC e o processo vivo.
+- Fronteira nova no `jinga_vm_interno.h`: `ps_vm_fib_marca_gc`,
+  `ps_vm_fib_pool_solta`, `ps_vm_fib_e_de_rota`, `ps_vm_fib_pega_async`,
+  `ps_vm_fib_async_vivas`, `ps_vm_sched_roda`, `ps_vm_fut_resolve`,
+  `ps_vm_fut_passa_traceback`, `ps_vm_fut_espera_resto`,
+  `ps_vm_avisa_futures_com_erro`, `ps_vm_novo_gerador`, `ps_vm_ger_retoma`,
+  `ps_vm_ger_fecha`, `ps_vm_ger_aberto_tira`, `ps_vm_fecha_donos_na_faixa`,
+  `ps_vm_fecha_donos_ao_sair`, `ps_vm_roda_processo`,
+  `ps_vm_proc_filho_limpa`; do núcleo para o TU novo,
+  `ps_vm_executa_alvo_c`, `ps_vm_executa_base` (camada fina sobre o laço
+  `static`), `ps_vm_sai_agora`, `ps_vm_marca_obj` e `ps_vm_marca_valor`.
+  `ps_vm_fib_volta_ctx` ficou `static inline __attribute__((always_inline))`
+  no header (`e8dccf85`), para o `sleep` do núcleo ceder pela mesma volta sem
+  criar chamada no caminho quente.
+- Linhas: `vm/jinga_vm.c` 25.710 → 24.172; `vm/vm_async.c` 1.628;
+  `vm/jinga_vm_interno.h` 1.719 → 1.767. O `Makefile` ganha `vm_async.c` em
+  `FONTES`.
+- Portão específico: `diferencial` 1815/1815 em `JINGA_JIT=1` e `JINGA_JIT=0`
+  após cada subfase; smoke de `gather`/`yield`/`finally` e de
+  `os.cmd`/`os.run`; `unidade` 249/249; `--metadata` idêntico ao binário
+  anterior. Todos os binários exigidos pelo `AGENTS.md` recompilados
+  localmente (`pool`, `testar`, `unidade`, `pool-asan`, `pool-debug`,
+  `pool-fuzz`, `pool-oom`, rc=0).
+- Gate completo no codespace novo `poolscript-fase6-v699grx5wx5xh6ww6`
+  (Linux x86-64, 4 vCPUs/16 GB), commit `e8dccf85` (código idêntico ao HEAD
+  `6fa23ff0`, que só acrescenta docs): `PASS make pool`, suíte 10442/10442 em
+  JIT=1 e JIT=0 com contagem igual, `PASS make check-asan`, `PASS depurador
+  (pool --debug)`: **GATE PASS** (rc=0).
+- `make check ANALISA_MB=6000` completo no mesmo codespace em `6fa23ff0`:
+  **rc=0** — suíte 10442/10442 em JIT=1 e JIT=0, unidade 249/249,
+  `audita_doc` 274/274, `confere_cobertura_doc` 522/522 (385 com página),
+  `//` na doc, `cobre_stdlib` 109, `audita_c`, `audita_exemplos_doc`, P1
+  (blocos com `saida`/`erro`), P2 (553 membros, 8072 chamadas), P3
+  (`confere_editor`: 1478 blocos, 11812 hovers, 3092 completions, 770 s),
+  P4 gramática (10.363 aceitos / 333 recusados iguais, 120/120 regras),
+  P4 suíte (10.405 conferidos de 10.442) e P4 programas gerados (150/150,
+  120/120 regras), `fuzz_replay` (nada a replayar), depurador (26
+  checagens), `leis` (24.900), `cli/jpkg` 377, `sockets` 29, `jinker` 218,
+  exemplos (17 rodaram, 3 propostas), LSP 292 (4 pulos), realce ok,
+  `analisa` (`-fanalyzer`: nada nos analisados; `vm/ps_compiler.c` não
+  terminou no teto de 6.000 MB; `vm/jinga_vm.c` fica fora por padrão),
+  `avisos` extra nenhum, `check-debug` 10442/10442 e `check-e2e-local` ok.
+  Pulam por ambiente: mongo (sem `mongod`), Neovim (sem `nvim`) e IntelliJ
+  (sem IDEA). O codespace precisou de `libmariadb-dev libmongoc-dev
+  libpq-dev libsqlite3-dev libssl-dev libpng-dev zlib1g-dev libzstd-dev
+  libgmp-dev`, de `npm ci --omit=dev` em `editor/vscode` (para o P3) e do
+  comando `jinga` no PATH (para o P1).
+- Correções separadas do movimento: `c34cd20f` adiciona a página
+  `docs/objetos-internos/RequestProxy/query/query.md` (título
+  `RequestProxy.query(key=Null)`), que faltava desde `00a7e977` na main; o
+  `audita_doc.pr` acusava `RequestProxy.query` sem página (item doc-23).
+  `6fa23ff0` corrige o exemplo de `docs/sys/stdin/stdin.md` (adicionado em
+  `d77f932c`): `str Linha = sys.stdin.readline()` falhava no P1 quando o
+  stdin vinha vazio/EOF; o bloco agora usa `Linha` sem tipo e ganhou um
+  bloco `entrada`. Ambos são doc-only, fora dos commits de movimento; depois
+  deles os portões de doc (`audita_doc`, `confere_cobertura_doc`,
+  `audita_exemplos_doc`, `conserta_barra_doc --portao` e o P1 das três
+  páginas afetadas) saem 0.
 
 ## P4 — a gramática contra o parser (fechado em 2026-12-22)
 

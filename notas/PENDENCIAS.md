@@ -1,6 +1,7 @@
 # Pendências em ordem de prioridade
 
-Estado após sync com `origin/main` em **2026-12-28** (`5ad0b907`).
+Estado após sync com `origin/main` em **2026-12-28** (`30bc2e57`; antes,
+`5ad0b907`).
 
 Esta é a fila única de pendências do projeto. As fontes de detalhe continuam
 sendo `notas/MODULARIZACAO-VM.md`, `notas/LIMITAÇÕES-JINGA-PARA-NEXT.md`,
@@ -11,21 +12,29 @@ esta ordem.
 
 ## P0 — fechar agora
 
-### P0.1 — Validar e registrar os gates da `main` sincronizada
+### P0.1 — Validar e registrar os gates da `main` sincronizada (FEITO 2026-12-28)
 
 Os últimos commits funcionais de 2026-12-23 (`00a7e977`, `d77f932c`,
 `5ad0b907`) acrescentaram catch-all no jinker, `request.query`,
 `JinkerResponse.html`/`send(..., content_type)`, `str.substr`, `os.glob`,
 `sys.stdin.is_eof` e pacote `__init__.pr`. O último registro completo de gate
-em notas é anterior a esses commits (`6f7acf3b`/`533f48e`, P4 e Fase 5).
+em notas era anterior a esses commits (`6f7acf3b`/`533f48e`, P4 e Fase 5).
+Fechado junto com a Fase 6:
 
-- [ ] compilar todos os bins: `make pool testar unidade pool-asan pool-debug
-      pool-fuzz pool-oom`;
-- [ ] rodar `scripts/verifica_extracao.sh` completo;
-- [ ] rodar `make check` (P1–P4) e registrar o resultado em
-      `notas/MODULARIZACAO-VM.md`/`EXECUCAO.md`;
-- [ ] se algo falhar, abrir item de correção separado do próximo movimento
-      (D2) e registrar o commit de origem.
+- [x] compilar todos os bins: `make pool testar unidade pool-asan pool-debug
+      pool-fuzz pool-oom` (rc=0; `pool-debug` tem dois `-Wformat-truncation`
+      pré-existentes em GCC 16);
+- [x] rodar `scripts/verifica_extracao.sh` completo no codespace: **GATE
+      PASS** (10.442/10.442 em JIT=1 e JIT=0, `make check-asan`, depurador);
+- [x] rodar `make check ANALISA_MB=6000` no codespace: **rc=0** em
+      `6fa23ff0`, com P1–P4 verdes (P3: 1478 blocos/11812 hovers); pulam
+      por ambiente mongo/Neovim/IntelliJ; `analisa` deixa
+      `vm/ps_compiler.c` não terminar no teto de 6.000 MB (Fase 8);
+      registrado em `notas/MODULARIZACAO-VM.md`/`EXECUCAO.md`;
+- [x] falhas de doc na main corrigidas em commits próprios: `c34cd20f`
+      (`docs/objetos-internos/RequestProxy/query/query.md`) e `6fa23ff0`
+      (`docs/sys/stdin/stdin.md`); `ps_pkg.c`/`jinga_vm.c` locais não
+      entraram nos commits da fase.
 
 ### P0.2 — Concluir os ajustes do Flast (framework web)
 
@@ -58,22 +67,26 @@ em `notas/LIMITAÇÕES-JINGA-PARA-NEXT.md` foram atendidos por
   `obra/tokens-tipados`; não é fila ativa. Fica marcado como histórico até
   alguém decidir retomar ou arquivar (P3.1).
 
-## P1 — modularização da VM (próxima fase pelo D3)
+## P1 — modularização da VM (próxima é a Fase 7 pelo D3)
 
 O plano manda uma fase por PR, com um TU novo, gate completo verde, diff de
 movimento (D2) e registro em `notas/MODULARIZACAO-VM.md` e `EXECUCAO.md`.
 
-### P1.1 — Fase 6: `vm/vm_async.c`
+### P1.1 — Fase 6: `vm/vm_async.c` (FEITO 2026-12-28)
 
-- mover `sched_roda` (as duas variantes), `PSFuturo`, await, `fib_offload`,
-  estados `GER_*`, `ITER_DONO`/`DONO_SAI` e `roda_processo` (as duas);
-- manter no núcleo o dispatch, `erro_runtime` e o que o goto do laço exige
-  (D1);
-- gate: suíte 10.435/10.435 em JIT=1 e JIT=0, `scripts/verifica_extracao.sh`
-  completo (ASan + depurador), casos de tarefas/geradores e bench de tarefas;
-- **risco:** médio-alto (dono de gerador na pilha e finally/using abertos).
+- branch `obra/vm-modular-fase-6` (`33535b24`, `947b0fb4`, `913f787a`,
+  `e8dccf85`): `vm/vm_async.c` com 1.628 linhas;
+- saíram fibras/futuros/escalonador, geradores e `roda_processo`; ficaram no
+  núcleo (D1) o dispatch (`ITER_NEXT`/`ITER_DONO`/`DONO_SAI`/`AWAIT`),
+  `nativa_gather`, `nativa_sleep`, `fecha_geradores_no_fim` e o processo
+  vivo;
+- gate: suíte 10.442/10.442 em JIT=1 e JIT=0, `scripts/verifica_extracao.sh`
+  completo (ASan + depurador) = **GATE PASS**, `diferencial` 1815/1815,
+  smoke de tarefas/geradores/`finally`, `unidade` 249/249, `--metadata`
+  idêntico e `make check ANALISA_MB=6000` rc=0. Detalhes em
+  `notas/MODULARIZACAO-VM.md` e no `EXECUCAO.md`.
 
-### P1.2 — Fase 7: `vm/vm_jit.c`
+### P1.2 — Fase 7: `vm/vm_jit.c` (PRÓXIMA)
 
 - mover a ponte de compilação x64 inline no fim de `jinga_vm.c` para
   `vm/vm_jit.c` usando `ps_jit_x64.h`; o opcode de entrada fica no dispatch;
@@ -82,9 +95,10 @@ movimento (D2) e registro em `notas/MODULARIZACAO-VM.md` e `EXECUCAO.md`.
 
 ### P1.3 — Fase 8: núcleo final e consolidação
 
-- alvo de tamanho: `vm/jinga_vm.c` ≤ ~15.000 linhas (estado atual:
-  25.710 linhas em `vm/jinga_vm.c`, 3.136 em `vm/jinker.c`, 390 em
-  `vm/vm_excecoes.c`, medido em 2026-12-28);
+- alvo de tamanho: `vm/jinga_vm.c` ~≤24.000 linhas após as Fases 6–7
+  (alvo revisado no `PLANO-VM-MODULAR.md`; estado após a Fase 6: 24.172
+  linhas em `vm/jinga_vm.c`, 3.137 em `vm/jinker.c`, 1.628 em
+  `vm/vm_async.c`, 390 em `vm/vm_excecoes.c`, medido em 2026-12-28);
 - `make analisa` (`-fanalyzer`) limpo em `vm/` arquivo por arquivo;
 - cobertura por TU novo, com relatório lcov e catraca atualizada;
 - benchmark final (keep-alive + close + RSS) na mesma máquina, comparado ao

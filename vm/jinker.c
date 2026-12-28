@@ -3,8 +3,9 @@
  * uploads, arquivos estaticos e o loop HTTP.
  *
  * Fase 4 do PLANO-VM-MODULAR.md: este codigo morava em `jinga_vm.c` e veio
- * para ca como MOVIMENTO — nenhuma linha de logica mudou. O pool de fibras,
- * o escalonador async e ps_vm_jk_str_val continuam no nucleo ate a Fase 6.
+ * para ca como MOVIMENTO — nenhuma linha de logica mudou. O pool de fibras e
+ * o escalonador async moram em vm/vm_async.c desde a Fase 6a; ps_vm_jk_str_val
+ * continua no nucleo.
  */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE 1

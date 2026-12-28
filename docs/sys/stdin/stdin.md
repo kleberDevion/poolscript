@@ -26,12 +26,17 @@ str texto = "oi"
 
 ```ps
 import sys
-str Linha = sys.stdin.readline()
+Linha = sys.stdin.readline()
 while Linha != Null {
     post("linha:", Linha)
     Linha = sys.stdin.readline()
 }
 post("fim:", sys.stdin.is_eof())
+```
+
+```entrada
+primeira linha
+segunda linha
 ```
 
 `readline()` devolve `Null` no fim da entrada (e `""` para uma linha vazia).

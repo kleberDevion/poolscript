@@ -1157,8 +1157,9 @@ typedef struct {
 } GerTransp;
 
 /* ── Fase 4: futures e fibras compartilhados com vm/jinker.c ─────────
- * O pool e o escalonador ficam no nucleo ate a Fase 6; os tipos atravessam
- * porque o loop HTTP do driver percorre as fibras e espera seus futures. */
+ * O pool e o escalonador moram em vm/vm_async.c desde a Fase 6a; os tipos
+ * atravessam porque o loop HTTP do driver percorre as fibras e espera seus
+ * futures. */
 /* Caixa de uma variável capturada. Quem declara e quem captura apontam pra
  * MESMA célula, então uma escrita de dentro da funct aninhada é vista de fora
  * (e vice-versa) — é o que separa closure de cópia. */
@@ -1716,5 +1717,52 @@ void    ps_vm_tb_guarda_pego(VM *vm, int proto, int linha, int col,
 void    ps_vm_relanca_marca(VM *vm, Value msg);
 int     ps_vm_tb_dentro_consome(VM *vm);
 void    ps_vm_engole_avisa(VM *vm, Proto *pf, int tipo_ret);
+
+/* ── Fase 6a: fibras/futuros/escalonador (vm/vm_async.c) ──────────────────
+ * O nucleo chama a retomada de tarefa e o fecho do pool; o TU novo chama de
+ * volta a execucao de um alvo, a saida imediata e a marcacao do GC. */
+int      ps_vm_executa_alvo_c(VM *vm, const Alvo *a, const Value *pos, int npos,
+                              const Value *kwn, const Value *kwv, int nkw, Value *out);
+void     ps_vm_sai_agora(VM *vm, int codigo);
+void     ps_vm_marca_obj(VM *vm, Obj *o);
+void     ps_vm_marca_valor(VM *vm, const Value *v);
+void     ps_vm_fib_marca_gc(VM *vm);
+void     ps_vm_fib_pool_solta(void);
+int      ps_vm_fib_e_de_rota(VM *vm);
+PSFuturo *ps_vm_fib_pega_async(VM *vm, const Alvo *a, const Value *pos, int npos,
+                               const Value *kwn, const Value *kwv, int nkw);
+int      ps_vm_fib_async_vivas(void);
+void     ps_vm_sched_roda(VM *vm, PSFuturo **alvos, int nalvos,
+                          const struct timespec *prazo, int efd);
+int      ps_vm_fut_resolve(VM *vm, PSFuturo *fu);
+void     ps_vm_fut_passa_traceback(VM *vm, PSFuturo *fu);
+int      ps_vm_fut_espera_resto(VM *vm, Value *vals, int n, int tuplas,
+                                int i0, int k0, PSFuturo *primeiro, const char *quem);
+int      ps_vm_avisa_futures_com_erro(VM *vm);
+/* O `sleep` do nucleo tambem cede pela mesma volta da fibra. Inline como era
+ * no bloco: nao vira chamada no caminho quente do escalonador. */
+static inline __attribute__((always_inline)) PS_CTX *ps_vm_fib_volta_ctx(VM *vm, Fiber *f)
+{
+    return f->volta ? &f->volta->ctx : &vm->sched_ctx;
+}
+
+/* ── Fase 6b: geradores (vm/vm_async.c) ─────────────────────────────────── */
+int       ps_vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nargs_in,
+                             const Value *kw_nomes, const Value *kw_vals, int nkw,
+                             const Value *self0, int desloca0, int ignora_kw0,
+                             int fp0, int sp0, int locals0, PSClosure *cl0, Value *resultado);
+PSGerador *ps_vm_novo_gerador(VM *vm, int32_t proto);
+int       ps_vm_ger_retoma(VM *vm, PSGerador *g, Value *out);
+int       ps_vm_ger_fecha(VM *vm, PSGerador *g);
+int       ps_vm_fecha_donos_na_faixa(VM *vm, Value *pilha, int de, int ate,
+                                     int fp, PSClosure *cl);
+void      ps_vm_fecha_donos_ao_sair(VM *vm, int de, int ate);
+void      ps_vm_ger_aberto_tira(VM *vm, PSGerador *g);
+/* ── Fase 6c: processo (`os.cmd`/`os.run`) em vm/vm_async.c ─────────────── */
+int       ps_vm_roda_processo(VM *vm, const char *cmd_sh, char *const *argv_,
+                              int capturar, Value *out);
+#if !defined(PS_SO_WINDOWS)
+void      ps_vm_proc_filho_limpa(int canal);
+#endif
 
 #endif /* PS_JINGA_VM_INTERNO_H */

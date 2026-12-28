@@ -28,6 +28,7 @@ mesmo servidor não embaralha as duas.
 | `.method` |  |
 | `.path` |  |
 | [`.path_param(key)`](path_param/path_param.md) | request.path_param('id') → valor do parâmetro dinâmico da rota. |
+| [`.query(key=Null)`](query/query.md) | a query string parseada: o dict inteiro, ou um valor com `key` |
 | [`.text()`](text/text.md) |  |
 
 ### `.header(...)`
