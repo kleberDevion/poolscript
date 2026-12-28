@@ -37,8 +37,9 @@ roda o `make check-asan` e, quando existe, o programa do depurador.
 | 6a | Fibras/futuros/escalonador async, thread pool de I/O, `fut_resolve`, `fut_espera_resto`, `fib_marca_gc`, `avisa_futures_com_erro` | `vm/vm_async.c` | `33535b24` |
 | 6b | Geradores (`novo_gerador`, `ger_aberto_*`, `ger_retoma`, `ger_fecha`, `fecha_donos_*`) | `vm/vm_async.c` | `947b0fb4` |
 | 6c | `roda_processo` (fork/exec/poll/waitpid e Windows `CreateProcess`) | `vm/vm_async.c` | `913f787a` |
+| 7 | Orquestração do JIT x64 (`JitTrecho`, `g_jit_*`, `jit_ligado`, `jit_compila_proto`, `jit_roda`, `jit_chama`, `jit_solta`) | `vm/vm_jit.c` | `3a625aea` |
 
-Próximas, na ordem do plano (D3): 7 JIT-bridge, 8 núcleo final.
+Próxima, na ordem do plano (D3): 8 núcleo final.
 
 ## O que a Fase 3a leva e o que deixa
 
@@ -345,6 +346,67 @@ casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
   deles os portões de doc (`audita_doc`, `confere_cobertura_doc`,
   `audita_exemplos_doc`, `conserta_barra_doc --portao` e o P1 das três
   páginas afetadas) saem 0.
+
+## O que a Fase 7 leva e o que deixa
+
+- Vai para `vm/vm_jit.c` (289 linhas): a orquestração do JIT x86-64 que
+  morava no fim de `vm/ps_jit_x64.h` — `JitTrecho`, `g_jit_ativo`/`g_jit_log`/
+  `g_jit_falha`, `jit_ligado`, `jit_compila_proto`, `jit_roda`, `jit_chama` e
+  `jit_solta`. O TU novo repete o guard do núcleo (`PS_GOTO` +
+  `__x86_64__` + `!PS_SEM_JIT`), pega o enum `OP_*` de `ps_opcodes.def` e
+  inclui `ps_jit_x64.h` só para o codegen.
+- Continua em `ps_jit_x64.h` (756 → 498 linhas): o codificador x86-64 e os
+  gabaritos por opcode (`JitBuf`, `JitGen`, `jb_*`, `x_*`, `jg_*`), mais
+  `JIT_ILHA`/`JIT_RET`/`JitFn` e a declaração antecipada de `jit_chama`.
+- Continua em `jinga_vm.c`: o dispatch (`PS_JIT`, `TAB_UMA`, `L_uma`,
+  `JIT_TENTA`), a chamada de `jit_roda` na fronteira de frame e o
+  `jit_solta` no `libera_vm`; sai o `#include "ps_jit_x64.h"`.
+- Fronteira nova no `vm/jinga_vm_interno.h`: `JitCtx` (usado pelo `L_uma` do
+  núcleo e pelo nativo) e os protótipos `ps_vm_jit_compila_proto`,
+  `ps_vm_jit_roda` e `ps_vm_jit_solta`; `checa_param_tipos` (chamada pelo
+  `jit_chama` e pelo interpretador) perde o `static` e vira
+  `ps_vm_checa_param_tipos`. No núcleo os nomes curtos viram `#define` para
+  `ps_vm_*`.
+- Linhas: `vm/jinga_vm.c` 24.172 → 24.180; `vm/ps_jit_x64.h` 756 → 498;
+  `vm/vm_jit.c` 289; `vm/jinga_vm_interno.h` 1.767 → 1.788. O `Makefile`
+  ganha `vm_jit.c` em `FONTES`. (A ponte já vivia no header, não no núcleo;
+  por isso `jinga_vm.c` sobe 8 linhas de aliases/comentários e fica ~180
+  acima do alvo revisado de ~≤24.000.)
+- Portão específico: `diferencial` 1815/1815 em `JINGA_JIT=1` e `JINGA_JIT=0`
+  (local), `unidade` 249/249, `make avisos` sem achado extra, `--metadata`
+  idêntico byte a byte ao binário anterior e smoke JIT (`JINGA_JIT_LOG=1`
+  compila `<module>`/`fib`; `JINGA_JIT=0` e `JINGA_JIT_FALHA=1` dão a mesma
+  saída). Todos os bins recompilados localmente (`make pool testar unidade
+  pool-asan pool-debug pool-fuzz pool-oom`, rc=0; `pool-debug` mantém os dois
+  `-Wformat-truncation` pré-existentes em GCC 16).
+- Bench JIT A/B na mesma máquina (D6), 10 rodadas alternadas, mínimo/mediana
+  em ms — local (`pool.antes` × Fase 7): `aritmetica` 37/37.0 × 36/38.5,
+  `fib` 27/29.5 × 28/31.5, `fib_int` 49/53.5 × 46/54.0, `laco_tipado`
+  34/37.5 × 34/37.5; codespace (baseline `8f79eee7` × `3a625aea`):
+  `aritmetica` 41/41.0 × 41/41.0, `fib` 24/24.0 × 24/24.0, `fib_int`
+  43/44.0 × 42/45.5 (40 rodadas de confirmação: 43/43.0 × 42/43.0),
+  `laco_tipado` 31/31.0 × 31/31.0 — tudo dentro do ruído, sem deriva
+  consistente (a mediana do `fib_int` em 10 rodadas igualou em 40).
+- Gate completo no codespace `poolscript-fase6-v699grx5wx5xh6ww6` (Linux
+  x86-64, 4 vCPUs/16 GB), commit `3a625aea`: `PASS make pool`, suíte
+  10442/10442 em JIT=1 e JIT=0 (contagem igual), `PASS make check-asan`,
+  `PASS depurador (pool --debug)`: **GATE PASS** (rc=0).
+- `make check ANALISA_MB=6000` completo no mesmo codespace em `3a625aea`:
+  **rc=0** — suíte 10442/10442 em JIT=1 e JIT=0, unidade 249/249,
+  `audita_doc` 274/274, `confere_cobertura_doc` 522/522 (385 com página),
+  `//` na doc, `cobre_stdlib` 109, `audita_c`, `audita_exemplos_doc`, P1
+  (blocos com `saida`/`erro`), P2 (553 membros, 8072 chamadas), P3
+  (`confere_editor`: 1478 blocos, 11812 hovers, 3092 completions, 772 s),
+  P4 gramática (10.363 aceitos / 333 recusados iguais, 120/120 regras),
+  P4 suíte (10.405 conferidos de 10.442) e P4 programas gerados (150/150,
+  120/120 regras), `fuzz_replay` (nada a replayar), depurador (26
+  checagens), `leis` (24.900), `cli/jpkg` 377, `sockets` 29, `jinker` 218,
+  exemplos (17 rodaram, 3 propostas), LSP 292 (4 pulos), realce ok,
+  `analisa` (`-fanalyzer`: nada nos analisados; `vm/ps_compiler.c` não
+  terminou no teto de 6.000 MB; `vm/jinga_vm.c` fica fora por padrão),
+  `avisos` extra nenhum, `check-debug` 10442/10442 e `check-e2e-local` ok.
+  Pulam por ambiente: mongo (sem `mongod`), Neovim (sem `nvim`) e IntelliJ
+  (sem IDEA).
 
 ## P4 — a gramática contra o parser (fechado em 2026-12-22)
 
