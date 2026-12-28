@@ -1758,5 +1758,11 @@ int       ps_vm_fecha_donos_na_faixa(VM *vm, Value *pilha, int de, int ate,
                                      int fp, PSClosure *cl);
 void      ps_vm_fecha_donos_ao_sair(VM *vm, int de, int ate);
 void      ps_vm_ger_aberto_tira(VM *vm, PSGerador *g);
+/* ── Fase 6c: processo (`os.cmd`/`os.run`) em vm/vm_async.c ─────────────── */
+int       ps_vm_roda_processo(VM *vm, const char *cmd_sh, char *const *argv_,
+                              int capturar, Value *out);
+#if !defined(PS_SO_WINDOWS)
+void      ps_vm_proc_filho_limpa(int canal);
+#endif
 
 #endif /* PS_JINGA_VM_INTERNO_H */
