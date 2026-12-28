@@ -67,7 +67,7 @@ em `notas/LIMITAÇÕES-JINGA-PARA-NEXT.md` foram atendidos por
   `obra/tokens-tipados`; não é fila ativa. Fica marcado como histórico até
   alguém decidir retomar ou arquivar (P3.1).
 
-## P1 — modularização da VM (próxima é a Fase 7 pelo D3)
+## P1 — modularização da VM (próxima é a Fase 8 pelo D3)
 
 O plano manda uma fase por PR, com um TU novo, gate completo verde, diff de
 movimento (D2) e registro em `notas/MODULARIZACAO-VM.md` e `EXECUCAO.md`.
@@ -86,19 +86,31 @@ movimento (D2) e registro em `notas/MODULARIZACAO-VM.md` e `EXECUCAO.md`.
   idêntico e `make check ANALISA_MB=6000` rc=0. Detalhes em
   `notas/MODULARIZACAO-VM.md` e no `EXECUCAO.md`.
 
-### P1.2 — Fase 7: `vm/vm_jit.c` (PRÓXIMA)
+### P1.2 — Fase 7: `vm/vm_jit.c` (FEITO 2026-12-28)
 
-- mover a ponte de compilação x64 inline no fim de `jinga_vm.c` para
-  `vm/vm_jit.c` usando `ps_jit_x64.h`; o opcode de entrada fica no dispatch;
-- gate: suíte JIT=1 e JIT=0 + bench JIT (fib/arit) sem regressão além do
-  ruído medido.
+- branch `obra/vm-modular-fase-7` (`3a625aea`): `vm/vm_jit.c` com 289 linhas;
+- saiu a orquestração do JIT x64 (`JitTrecho`, `g_jit_*`, `jit_ligado`,
+  `jit_compila_proto`, `jit_roda`, `jit_chama`, `jit_solta`); ficaram em
+  `ps_jit_x64.h` (498 linhas) o codegen x64 e no núcleo (D1) o dispatch
+  (`PS_JIT`/`TAB_UMA`/`L_uma`/`JIT_TENTA`);
+- linhas após a Fase 7: `vm/jinga_vm.c` 24.180, `vm/ps_jit_x64.h` 498,
+  `vm/vm_jit.c` 289, `vm/jinga_vm_interno.h` 1.788 (a ponte já vivia no
+  header; o núcleo sobe 8 linhas de aliases/comentários e fica ~180 acima
+  do alvo revisado de ~≤24.000);
+- gate: suíte 10442/10442 em JIT=1 e JIT=0, `scripts/verifica_extracao.sh`
+  completo (ASan + depurador) = **GATE PASS**, `diferencial` 1815/1815 nos
+  dois modos, `unidade` 249/249, `--metadata` idêntico byte a byte, bench
+  JIT A/B (fib/arit/laco_tipado) dentro do ruído em local e no codespace,
+  e `make check ANALISA_MB=6000` rc=0. Detalhes em
+  `notas/MODULARIZACAO-VM.md` e no `EXECUCAO.md`.
 
-### P1.3 — Fase 8: núcleo final e consolidação
+### P1.3 — Fase 8: núcleo final e consolidação (PRÓXIMA)
 
 - alvo de tamanho: `vm/jinga_vm.c` ~≤24.000 linhas após as Fases 6–7
-  (alvo revisado no `PLANO-VM-MODULAR.md`; estado após a Fase 6: 24.172
+  (alvo revisado no `PLANO-VM-MODULAR.md`; estado após a Fase 7: 24.180
   linhas em `vm/jinga_vm.c`, 3.137 em `vm/jinker.c`, 1.628 em
-  `vm/vm_async.c`, 390 em `vm/vm_excecoes.c`, medido em 2026-12-28);
+  `vm/vm_async.c`, 390 em `vm/vm_excecoes.c`, 289 em `vm/vm_jit.c`, medido
+  em 2026-12-28);
 - `make analisa` (`-fanalyzer`) limpo em `vm/` arquivo por arquivo;
 - cobertura por TU novo, com relatório lcov e catraca atualizada;
 - benchmark final (keep-alive + close + RSS) na mesma máquina, comparado ao

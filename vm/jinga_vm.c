@@ -179,6 +179,13 @@
 #define roda_processo          ps_vm_roda_processo
 #define proc_filho_limpa       ps_vm_proc_filho_limpa
 
+/* Fase 7: a orquestracao do JIT (compilacao, entrada/saida e chamada direta)
+ * mora em vm/vm_jit.c; o codegen continua em ps_jit_x64.h. */
+#define checa_param_tipos      ps_vm_checa_param_tipos
+#define jit_compila_proto      ps_vm_jit_compila_proto
+#define jit_roda               ps_vm_jit_roda
+#define jit_solta              ps_vm_jit_solta
+
 /* ── opcodes ─────────────────────────────────────────────────────────────
  * A lista vive em `ps_opcodes.def` e é a MESMA que o compilador inclui. Antes eram
  * dois enums escritos à mão, e nada no build conferia que batiam. */
@@ -9762,7 +9769,7 @@ sem_memoria:
  * diverge no dia em que um deles for editado sozinho; por isso a regra vive
  * AQUI e lá só tem a chamada. Devolve -1 com vm->erro posto quando um
  * argumento não bate: a linguagem RECUSA, nunca converte. */
-static int checa_param_tipos(VM *vm, const Proto *np, const Value *vals, int n, int base)
+int checa_param_tipos(VM *vm, const Proto *np, const Value *vals, int n, int base)
 {
     if (!np->param_tipos) return 0;
     for (int k = 0; k < n; k++) {
@@ -17326,10 +17333,11 @@ int ps_vm_chama_valor_modo(VM *vm, Value fn, Value *args, int n,
 /* Código de máquina (x86-64, só com o goto calculado): o proto é compilado
  * na primeira execução e o laço entra nele em cada fronteira de frame. O
  * que o nativo não faz em linha, ele devolve ao interpretador instrução a
- * instrução (`L_uma`, pela tabela TAB_UMA). */
+ * instrução (`L_uma`, pela tabela TAB_UMA). A orquestração (compilação,
+ * entrada/saída e chamada direta) mora em vm/vm_jit.c (Fase 7); o
+ * codificador/gabaritos x64 continuam em ps_jit_x64.h. */
 #if defined(PS_GOTO) && defined(__x86_64__) && !defined(PS_SEM_JIT)
 #  define PS_JIT 1
-#  include "ps_jit_x64.h"
 /* Não salta direto pro nativo: só troca a tabela de despacho, e o PRÓXIMO
  * despacho (o topo do laço, ou o PROXIMA do tratador) cai em L_uma, que
  * entra no código de máquina. Um `goto` de dentro do CALL e do RETURN pra
