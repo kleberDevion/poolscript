@@ -1765,4 +1765,25 @@ int       ps_vm_roda_processo(VM *vm, const char *cmd_sh, char *const *argv_,
 void      ps_vm_proc_filho_limpa(int canal);
 #endif
 
+/* ── Fase 7: ponte de orquestração do JIT (vm/vm_jit.c) ───────────────────
+ *
+ * O estado do frame corrente, que o interpretador entrega ao nativo e
+ * recebe de volta — inclusive quando o nativo chamou outra funct direto
+ * (`jit_chama`) e voltou de um frame mais fundo: o interpretador ADOTA o
+ * frame que estiver aqui. `direto` = 1 quando este frame foi chamado de
+ * dentro do código nativo (o `return` dele volta pro chamador nativo); 0
+ * quando o interpretador o entrou (o `return` é ilha do interpretador). */
+typedef struct {
+    int32_t fp, lbase, sp, locals_top, ip;
+    int32_t proto, nargs, direto;
+    PSClosure *cl;
+} JitCtx;
+int     ps_vm_jit_compila_proto(VM *vm, Proto *p);
+JitCtx  ps_vm_jit_roda(VM *vm, Proto *p, int fp, int lbase, int32_t sp,
+                       int locals_top, int32_t ip, PSClosure *cl, int nargs);
+void    ps_vm_jit_solta(VM *vm);
+/* O `jit_chama` (vm/vm_jit.c) confere o tipo dos parametros pela mesma regra
+ * do interpretador; a função mora no núcleo e atravessa a fronteira. */
+int     ps_vm_checa_param_tipos(VM *vm, const Proto *np, const Value *vals, int n, int base);
+
 #endif /* PS_JINGA_VM_INTERNO_H */
