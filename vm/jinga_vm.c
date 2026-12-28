@@ -168,6 +168,14 @@
 #define marca_valor            ps_vm_marca_valor
 #define fib_volta_ctx          ps_vm_fib_volta_ctx
 
+/* Fase 6b: geradores, fecho dos donos e o fecho no fim do programa. */
+#define novo_gerador           ps_vm_novo_gerador
+#define ger_retoma             ps_vm_ger_retoma
+#define ger_fecha              ps_vm_ger_fecha
+#define fecha_donos_na_faixa   ps_vm_fecha_donos_na_faixa
+#define fecha_donos_ao_sair    ps_vm_fecha_donos_ao_sair
+#define ger_aberto_tira        ps_vm_ger_aberto_tira
+
 /* ── opcodes ─────────────────────────────────────────────────────────────
  * A lista vive em `ps_opcodes.def` e é a MESMA que o compilador inclui. Antes eram
  * dois enums escritos à mão, e nada no build conferia que batiam. */
@@ -3836,7 +3844,6 @@ static int nativa_range(VM *vm, Value *args, int n, Value *out)
 }
 
 int ps_vm_cresce_lista(VM *vm, PSList *l);
-static int ger_retoma(VM *vm, PSGerador *g, Value *out);
 
 /* Esvazia um gerador numa lista. Usado por `list(g)` e por todo builtin que
  * precisa do conteúdo inteiro — não dá pra perguntar o tamanho antes. */
@@ -10815,267 +10822,12 @@ static int bit_bignum(VM *vm, int op, Value a, Value b, Value *out)
     return rc;
 }
 
-static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nargs_in,
-                           const Value *kw_nomes, const Value *kw_vals, int nkw,
-                           const Value *self0, int desloca0, int ignora_kw0,
-                           int fp0, int sp0, int locals0, PSClosure *cl0, Value *resultado);
 static int carrega_modulo_ps(VM *vm, const char *nome, Value *out);
 static int modulo_nativo_de(const char *mod);
 static int estrela_modulo_de(void *vctx, const char *mod, const PSModuloAst **out);
 static void ast_cache_solta(void);
 static void estrela_cache_solta(void);
 static int spec_eh_caminho(const char *s);
-
-/* O gerador nasce com os locais UNSET: quem chama liga os argumentos em
- * `g->locais` com o `liga_args` — o mesmo binding de qualquer chamada. */
-static PSGerador *novo_gerador(VM *vm, int32_t proto)
-{
-    Proto *pr = &vm->protos[proto];
-    PSGerador *g = calloc(1, sizeof(PSGerador));
-    if (!g) return NULL;
-    g->obj.type = OBJ_GERADOR; g->obj.marked = 0;
-    g->obj.next = vm->objetos; vm->objetos = (Obj *)g;
-    g->proto = proto;
-    g->ip = 0;
-    g->nlocais = pr->nlocals > 0 ? pr->nlocals : 1;
-    g->npilha = 0;
-    g->estado = GER_NOVO;
-    g->rodando = 0;
-    g->handlers = NULL;
-    g->nh = 0;
-    g->cap_handlers = 0;
-    g->cl = NULL;          /* preenchido pelo CALL quando a geradora captura */
-    g->dono = 0;
-    g->idx_aberto = -1;
-    /* pilha do gerador dimensionada como a cota do CALL: cada instrução
-     * empilha no máximo um valor */
-    int32_t cap_pilha = pr->ncode / 2 + 8;
-    g->locais = calloc((size_t)g->nlocais, sizeof(Value));
-    g->pilha  = calloc((size_t)cap_pilha, sizeof(Value));
-    /* O gerador JÁ entrou em `vm->objetos` lá em cima, então o finalizador vai
-     * passar por ele mesmo com a construção falhando. Liberar sem zerar deixa
-     * ponteiro pendurado que o `fin_gerador` libera de novo — liberação dupla
-     * confirmada pela varredura de falha de alocação (`make oom`, gerador,
-     * alocações 83 e 84). Zerar o tamanho também: é o que o finalizador usa
-     * pra descontar de `vm->alocado`. */
-    if (!g->locais || !g->pilha) {
-        free(g->locais); g->locais = NULL;
-        free(g->pilha);  g->pilha  = NULL;
-        g->nlocais = 0;  g->npilha = 0;
-        return NULL;
-    }
-    for (int32_t k = 0; k < g->nlocais; k++) g->locais[k] = MK_UNSET();
-    vm->alocado += sizeof(PSGerador) + sizeof(Value) * (size_t)(g->nlocais + cap_pilha);
-    return g;
-}
-
-/* O registro dos geradores suspensos com `try`/`using` aberto (`vm->
- * ger_abertos`): entra quem cede com handler, sai quem termina ou fecha
- * (troca com o último, pela posição guardada no próprio gerador). */
-static int ger_aberto_poe(VM *vm, PSGerador *g)
-{
-    if (vm->n_ger_abertos >= vm->cap_ger_abertos) {
-        int nc = vm->cap_ger_abertos ? vm->cap_ger_abertos * 2 : 16;
-        PSGerador **nv = realloc(vm->ger_abertos, sizeof(PSGerador *) * (size_t)nc);
-        if (!nv) return -1;
-        vm->ger_abertos = nv; vm->cap_ger_abertos = nc;
-    }
-    g->idx_aberto = vm->n_ger_abertos;
-    vm->ger_abertos[vm->n_ger_abertos++] = g;
-    return 0;
-}
-
-static void ger_aberto_tira(VM *vm, PSGerador *g)
-{
-    int32_t i = g->idx_aberto;
-    if (i < 0 || i >= vm->n_ger_abertos || vm->ger_abertos[i] != g) { g->idx_aberto = -1; return; }
-    PSGerador *ult = vm->ger_abertos[--vm->n_ger_abertos];
-    vm->ger_abertos[i] = ult;
-    ult->idx_aberto = i;
-    g->idx_aberto = -1;
-}
-
-/* Roda até o próximo `yield`. Devolve 1 se cedeu (com o valor em `out`),
- * 0 se o gerador acabou, -1 em erro (com o traceback de dentro do gerador
- * passado adiante: o erro aponta a linha do `raise`, não só a de quem
- * consome). */
-static int ger_retoma(VM *vm, PSGerador *g, Value *out)
-{
-    if (g->estado == GER_FIM) return 0;
-    if (g->rodando) {
-        snprintf(vm->erro, sizeof(vm->erro), "generator already executing");
-        snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "ValueError");
-        return -1;
-    }
-    Proto *pr = &vm->protos[g->proto];
-    int fp0 = vm->frame_topo, sp0 = vm->sp, lb0 = vm->locals_top;
-    /* Retomar aninha um `vm_executa_base` na pilha do C: um gerador que
-     * consome outro gerador dele mesmo (`for each x in g(n + 1)`) descia a
-     * pilha do C sem gastar frame da VM e morria com SIGSEGV. Medido ANTES de
-     * mexer no estado, pro gerador continuar retomável depois do erro. */
-    if (fp0 + 1 >= vm->frames_teto || ps_pilha_apertada()) { snprintf(vm->erro, sizeof(vm->erro), "maximum recursion depth exceeded");
-        snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "RecursionError"); return -1; }
-    if (lb0 + pr->nlocals >= vm->locals_teto) { snprintf(vm->erro, sizeof(vm->erro), "maximum recursion depth exceeded");
-        snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "RecursionError"); return -1; }
-    /* a pilha salva do gerador (`npilha`) já está dentro de `pilha_max`: é a
-     * profundidade que o código alcança a partir de `sp0` */
-    if (sp0 + pr->pilha_max + 8 >= vm->stack_teto) {
-        if (pr->pilha_max + 8 >= vm->stack_teto)
-            snprintf(vm->erro, sizeof(vm->erro), "pilha de valores insuficiente (%d valores)", pr->pilha_max);
-        else
-            snprintf(vm->erro, sizeof(vm->erro), "maximum recursion depth exceeded");
-        snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "RecursionError"); return -1;
-    }
-
-    /* descongela: locais e pilha voltam pros pools da VM */
-    memcpy(&vm->locals[lb0], g->locais, sizeof(Value) * (size_t)pr->nlocals);
-    if (g->npilha > 0) memcpy(&vm->stack[sp0], g->pilha, sizeof(Value) * (size_t)g->npilha);
-
-    int ativo_salvo = vm->ger_ativo;
-    Value *loc_salvo = vm->ger_locais, *pil_salvo = vm->ger_pilha;
-    int32_t ip_salvo = vm->ger_ip, np_salvo = vm->ger_npilha;
-
-    vm->ger_ativo = 1;
-    vm->ger_cedeu = 0;
-    vm->ger_ip = g->ip;
-    vm->ger_npilha = g->npilha;
-    vm->ger_locais = g->locais;
-    vm->ger_pilha = g->pilha;
-    Handler *h_salvo = vm->ger_handlers;
-    int hn_salvo = vm->ger_nh, hc_salvo = vm->ger_cap_h;
-    vm->ger_handlers = g->handlers;
-    vm->ger_nh = g->nh;
-    vm->ger_cap_h = g->cap_handlers;
-    g->rodando = 1;
-
-    Value r;
-    int rc = vm_executa_base(vm, g->proto, NULL, -1, NULL, NULL, 0, NULL, 0, 0, fp0, sp0, lb0, g->cl, &r);
-    int cedeu = vm->ger_cedeu;
-    /* lê o estado ANTES de restaurar os campos de transporte */
-    if (cedeu) {
-        g->ip = vm->ger_ip;
-        g->npilha = vm->ger_npilha;
-        /* o YIELD pode ter realocado o array de handlers */
-        g->handlers = vm->ger_handlers;
-        g->nh = vm->ger_nh;
-        g->cap_handlers = vm->ger_cap_h;
-    } else {
-        g->handlers = vm->ger_handlers;
-        g->cap_handlers = vm->ger_cap_h;
-        g->nh = 0;
-    }
-
-    g->rodando = 0;
-    vm->ger_ativo = ativo_salvo;
-    vm->ger_locais = loc_salvo;
-    vm->ger_pilha = pil_salvo;
-    vm->ger_ip = ip_salvo;
-    vm->ger_npilha = np_salvo;
-    vm->ger_handlers = h_salvo;
-    vm->ger_nh = hn_salvo;
-    vm->ger_cap_h = hc_salvo;
-    vm->sp = sp0; vm->locals_top = lb0; vm->frame_topo = fp0;
-
-    /* o gerador retomado só falha pelo `erro_runtime` dele, que monta o
-     * `vm->tb` na hora: o traceback é sempre deste erro, e vai adiante */
-    if (rc != 0) {
-        if (g->idx_aberto >= 0) ger_aberto_tira(vm, g);
-        tb_dentro_poe(vm); g->estado = GER_FIM; return -1;
-    }
-    if (!cedeu) {
-        if (g->idx_aberto >= 0) ger_aberto_tira(vm, g);
-        g->estado = GER_FIM; return 0;
-    }
-    g->estado = GER_SUSPENSO;
-    /* suspenso com `try`/`using` aberto: tem o que rodar ao fechar */
-    if (g->nh > 0) {
-        if (g->idx_aberto < 0 && ger_aberto_poe(vm, g) != 0) {
-            snprintf(vm->erro, sizeof(vm->erro), "sem memoria ao suspender o gerador");
-            snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "MemoryError");
-            return -1;
-        }
-    } else if (g->idx_aberto >= 0) {
-        ger_aberto_tira(vm, g);
-    }
-    *out = r;
-    return 1;
-}
-
-/* Fecha um gerador suspenso (o `for each` dono saiu antes do fim, ou o fim
- * do programa): ele volta no `yield` em que parou com o sinal
- * `<gerador.fecha>`, que nenhum `catch` pega, e os `finally` e os `using`
- * abertos rodam. Sem `try`/`using` aberto não há o que rodar: só acaba.
- * 0 = fechou; -1 = o `finally` levantou outro erro (ou fez `sys.exit`), que
- * sobe; o `yield` dentro do `finally` enquanto fecha é RuntimeError. */
-static int ger_fecha(VM *vm, PSGerador *g)
-{
-    if (g->rodando) return 0;
-    if (g->estado != GER_SUSPENSO || g->nh == 0) {
-        if (g->idx_aberto >= 0) ger_aberto_tira(vm, g);
-        g->estado = GER_FIM;
-        return 0;
-    }
-    vm->ger_fechando = 1;
-    Value item;
-    int r = ger_retoma(vm, g, &item);
-    vm->ger_fechando = 0;
-    if (r < 0) {
-        if (strcmp(vm->erro_tipo, PS_TIPO_FECHA) != 0) return -1;
-        vm->erro[0] = '\0'; vm->erro_tipo[0] = '\0';
-        vm->import_falhou = 0;      /* a marca do traceback era deste sinal */
-        return 0;
-    }
-    if (r == 1) {
-        if (g->idx_aberto >= 0) ger_aberto_tira(vm, g);
-        g->estado = GER_FIM;
-        snprintf(vm->erro, sizeof(vm->erro), "o gerador fez yield enquanto era fechado (yield dentro do finally)");
-        snprintf(vm->erro_tipo, sizeof(vm->erro_tipo), "RuntimeError");
-        return -1;
-    }
-    return 0;
-}
-
-/* O erro (ou o `sys.exit`, ou o fecho de outro gerador) sai de laços donos de
- * gerador (ITER_DONO): os geradores deles, na faixa [de, ate) da pilha que o
- * `erro_runtime` vai descartar, fecham agora, do mais de dentro pro de fora,
- * e o `finally` deles roda. O erro que está saindo segue como estava, com o
- * traceback de dentro; se um desses `finally` levantar outro erro, é o novo
- * que segue (como o `finally` que levanta). Fora do laço da VM: só o caminho
- * de erro paga a varredura. */
-static __attribute__((noinline, cold)) int fecha_donos_na_faixa(VM *vm, Value *pilha, int de, int ate, int fp, PSClosure *cl)
-{
-    int mudou = 0, sp_antes = vm->sp, publicou = 0;
-    for (int k = ate - 1; k >= de; k--) {
-        Value v = pilha[k];
-        if (!EH_GERADOR(v) || !COMO_GER(v)->dono) continue;
-        PSGerador *g = COMO_GER(v);
-        g->dono = 0;
-        if (!publicou) {
-            /* a faixa fica viva (raiz) e o fecho roda por cima dela */
-            vm->sp = ate;
-            if (fp >= 0) { vm->frame_topo = fp + 1; vm->frames[fp].cl = cl; }
-            publicou = 1;
-        }
-        static char erro[sizeof(((VM *)0)->erro)], tipo[sizeof(((VM *)0)->erro_tipo)];
-        static char mt[sizeof(((VM *)0)->tb_mod_tipo)], mm[sizeof(((VM *)0)->tb_mod_msg)];
-        static char tbm[sizeof(((VM *)0)->tb_mod)];
-        memcpy(erro, vm->erro, sizeof erro);
-        memcpy(tipo, vm->erro_tipo, sizeof tipo);
-        memcpy(mt, vm->tb_mod_tipo, sizeof mt);
-        memcpy(mm, vm->tb_mod_msg, sizeof mm);
-        memcpy(tbm, vm->tb_mod, sizeof tbm);
-        int ntbm = vm->ntb_mod, falhou = vm->import_falhou, codigo = vm->codigo_saida;
-        if (ger_fecha(vm, g) != 0) { mudou = 1; continue; }   /* o erro novo é o que segue */
-        memcpy(vm->erro, erro, sizeof erro);
-        memcpy(vm->erro_tipo, tipo, sizeof tipo);
-        memcpy(vm->tb_mod_tipo, mt, sizeof mt);
-        memcpy(vm->tb_mod_msg, mm, sizeof mm);
-        memcpy(vm->tb_mod, tbm, sizeof tbm);
-        vm->ntb_mod = ntbm; vm->import_falhou = falhou; vm->codigo_saida = codigo;
-    }
-    vm->sp = sp_antes;
-    return mudou;
-}
 
 /* O erro pego por um handler: (1) os quadros que somem, pro relançamento
  * (`tb_guarda_pego`); (2) os geradores donos de laços na faixa da pilha que
@@ -11099,28 +10851,6 @@ static __attribute__((noinline)) PSString *msg_do_pego(VM *vm, char *msgbuf, siz
     PSString *msg = ps_vm_nova_string(vm, msgbuf, (int)strlen(msgbuf));
     if (msg) vm->pego_msg = (Obj *)msg;
     return msg;
-}
-
-/* O erro sai desta execução sem handler: os geradores donos de laços dela
- * fecham agora. O traceback já está montado; se um `finally` deles levantar
- * outro erro, é o novo que sobe, com os quadros dele. */
-static __attribute__((noinline, cold)) void fecha_donos_ao_sair(VM *vm, int de, int ate)
-{
-    vm->relanca = 0;
-    if (ate <= de) return;
-    static char tb[sizeof(((VM *)0)->tb)];
-    memcpy(tb, vm->tb, sizeof tb);
-    int ntb = vm->ntb;
-    if (fecha_donos_na_faixa(vm, vm->stack, de, ate, -1, NULL)) {
-        vm->ntb = vm->ntb_mod < 64 ? vm->ntb_mod : 64;
-        for (int i = 0; i < vm->ntb; i++) {
-            vm->tb[i].proto = vm->tb_mod[i].proto; vm->tb[i].linha = vm->tb_mod[i].linha; vm->tb[i].col = vm->tb_mod[i].col;
-        }
-        vm->import_falhou = 0;
-        return;
-    }
-    memcpy(vm->tb, tb, sizeof tb);
-    vm->ntb = ntb;
 }
 
 /* ── datasentity ────────────────────────────────────────────────────────── */
@@ -21768,6 +21498,17 @@ static int vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nar
             ip = h->ip;
         }
     }
+}
+
+/* A fronteira fina pro gerador (vm/vm_async.c): o laço continua `static` no
+ * núcleo, exatamente como antes; só a retomada de fora passa por aqui. */
+int ps_vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nargs_in,
+                       const Value *kw_nomes, const Value *kw_vals, int nkw,
+                       const Value *self0, int desloca0, int ignora_kw0,
+                       int fp0, int sp0, int locals0, PSClosure *cl0, Value *resultado)
+{
+    return vm_executa_base(vm, proto_inicial, args, nargs_in, kw_nomes, kw_vals, nkw,
+                           self0, desloca0, ignora_kw0, fp0, sp0, locals0, cl0, resultado);
 }
 
 /* ── ciclo de vida da VM e entrada ──────────────────────────────────────── */

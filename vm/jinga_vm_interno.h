@@ -1746,4 +1746,17 @@ static inline PS_CTX *ps_vm_fib_volta_ctx(VM *vm, Fiber *f)
     return f->volta ? &f->volta->ctx : &vm->sched_ctx;
 }
 
+/* ── Fase 6b: geradores (vm/vm_async.c) ─────────────────────────────────── */
+int       ps_vm_executa_base(VM *vm, int proto_inicial, const Value *args, int nargs_in,
+                             const Value *kw_nomes, const Value *kw_vals, int nkw,
+                             const Value *self0, int desloca0, int ignora_kw0,
+                             int fp0, int sp0, int locals0, PSClosure *cl0, Value *resultado);
+PSGerador *ps_vm_novo_gerador(VM *vm, int32_t proto);
+int       ps_vm_ger_retoma(VM *vm, PSGerador *g, Value *out);
+int       ps_vm_ger_fecha(VM *vm, PSGerador *g);
+int       ps_vm_fecha_donos_na_faixa(VM *vm, Value *pilha, int de, int ate,
+                                     int fp, PSClosure *cl);
+void      ps_vm_fecha_donos_ao_sair(VM *vm, int de, int ate);
+void      ps_vm_ger_aberto_tira(VM *vm, PSGerador *g);
+
 #endif /* PS_JINGA_VM_INTERNO_H */
