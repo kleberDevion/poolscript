@@ -1741,7 +1741,7 @@ int      ps_vm_fut_espera_resto(VM *vm, Value *vals, int n, int tuplas,
 int      ps_vm_avisa_futures_com_erro(VM *vm);
 /* O `sleep` do nucleo tambem cede pela mesma volta da fibra. Inline como era
  * no bloco: nao vira chamada no caminho quente do escalonador. */
-static inline PS_CTX *ps_vm_fib_volta_ctx(VM *vm, Fiber *f)
+static inline __attribute__((always_inline)) PS_CTX *ps_vm_fib_volta_ctx(VM *vm, Fiber *f)
 {
     return f->volta ? &f->volta->ctx : &vm->sched_ctx;
 }
