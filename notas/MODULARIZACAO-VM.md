@@ -317,13 +317,17 @@ casos de QR na suíte (`teste/ClangFILES/casos_libs.c`, `casos_crash.c`,
   `PASS depurador (pool --debug)`: **GATE PASS** (rc=0). O `make check
   ANALISA_MB=6000` completo roda depois em `c34cd20f` (resultado na seção
   abaixo).
-- Correção separada do movimento: `c34cd20f` adiciona a página
+- Correções separadas do movimento: `c34cd20f` adiciona a página
   `docs/objetos-internos/RequestProxy/query/query.md` (título
   `RequestProxy.query(key=Null)`), que faltava desde `00a7e977` na main; o
-  `audita_doc.pr` acusava `RequestProxy.query` sem página (item doc-23). É
-  doc-only, fora dos commits da fase; depois dela os portões de doc
-  (`audita_doc`, `confere_cobertura_doc`, `audita_exemplos_doc` e
-  `conserta_barra_doc --portao`) saem 0.
+  `audita_doc.pr` acusava `RequestProxy.query` sem página (item doc-23).
+  o commit seguinte da branch corrige o exemplo de `docs/sys/stdin/stdin.md`
+  (adicionado em `d77f932c`): `str Linha = sys.stdin.readline()` falhava no
+  P1 quando o stdin vinha vazio/EOF; o bloco agora usa `Linha` sem tipo e
+  ganhou um bloco `entrada`. Ambos são doc-only, fora dos commits de
+  movimento; depois deles os portões de doc (`audita_doc`,
+  `confere_cobertura_doc`, `audita_exemplos_doc`, `conserta_barra_doc
+  --portao` e o P1 das três páginas afetadas) saem 0.
 
 ## P4 — a gramática contra o parser (fechado em 2026-12-22)
 
