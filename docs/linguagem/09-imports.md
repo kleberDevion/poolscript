@@ -376,6 +376,9 @@ quem importa e na raiz do projeto) e nas libs instaladas (`~/.jinga/libs`).
 - O `__init__.pr` enxerga os irmãos com relativo (`from .cores import Dois`),
   porque o arquivo mora na própria pasta do pacote.
 - Pacote aninhado funciona igual: `import a.b` acha `a/b.pr` ou `a/b/__init__.pr`.
+- Para instalar uma pasta como lib global: `jpkg install <pasta> -asLib` copia
+  a árvore inteira para `~/.jinga/libs/<nome>/`; `jpkg list`, `installed.json`
+  e `jpkg uninstall` tratam essa pasta como qualquer outra lib.
 
 ---
 

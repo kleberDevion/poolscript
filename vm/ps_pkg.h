@@ -1,5 +1,6 @@
 /*
- * Gerenciador de pacotes da Jinga em C — só lib/comando `.pr`.
+ * Gerenciador de pacotes da Jinga em C — lib/comando `.pr` e pacote de pasta
+ * (diretório com `__init__.pr`).
  *
  * Gerência de pacotes: instala `.pr` como comando global
  * (com shim em ~/.jinga/bin) ou como lib importável (~/.jinga/libs,

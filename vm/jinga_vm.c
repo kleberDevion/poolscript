@@ -22132,6 +22132,9 @@ static int acha_modulo_ps_em(const char *dir_modulo, const char *dir_script,
             if (fonte_existe(saida)) return 0;
         }
         if (fonte_ou_pacote(libdir, nome_lib, saida, cap) == 0) return 0;
+        /* `from pkg.sub import X`: o submódulo mora dentro da pasta do pacote
+         * instalado (`libs/pkg/sub.pr`), entao o nome pontuado vira caminho. */
+        if (strcmp(rel, nome_lib) != 0 && fonte_ou_pacote(libdir, rel, saida, cap) == 0) return 0;
     }
     /* depois: a pasta do ARQUIVO que esta importando. `import smtp` dentro de
      * `acesso/controller.pr` (ele mesmo importado por `api/rotas.pr`) tem que

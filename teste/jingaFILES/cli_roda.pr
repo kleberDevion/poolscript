@@ -1484,6 +1484,37 @@ os.writeFile(PASTA + "/usa.pr", "import minhalib\npost(minhalib.dobro(21))\n")
 r = com_home([POOL, "usa.pr"])
 confere("a lib instalada é importável", r["saida"].strip() == "42")
 
+# Pacote de pasta: pasta com __init__.pr vira lib instalável. O list, o
+# installed.json e o uninstall têm que enxergar a pasta, não só arquivos .pr.
+os.mkdir(PASTA + "/pacote_menu", exist_ok=True)
+os.writeFile(PASTA + "/pacote_menu/__init__.pr",
+             "funct Ola() { return \"oi\" }\nstr Cor = \"azul\"\n")
+os.writeFile(PASTA + "/pacote_menu/cores.pr", "funct Dois() { return 2 }\n")
+r = com_home([POOL, "install", "pacote_menu", "-asLib"])
+confere("jpkg install -asLib instala pasta com __init__.pr",
+        r["rc"] == 0 and "pacote de pasta" in r["saida"]
+        and os.isfile(HOME + "/libs/pacote_menu/__init__.pr")
+        and os.isfile(HOME + "/libs/pacote_menu/cores.pr"))
+confere("installed.json registra o pacote de pasta",
+        "pacote_menu" in os.readFile(HOME + "/installed.json"))
+r = com_home([POOL, "list"])
+confere("jpkg list mostra o pacote de pasta", "pacote_menu" in r["saida"])
+os.writeFile(PASTA + "/usa_pacote.pr",
+             "import pacote_menu\nfrom pacote_menu import Ola, Cor\nfrom pacote_menu.cores import Dois\npost(Ola(), Cor, Dois())\n")
+r = com_home([POOL, "usa_pacote.pr"])
+confere("pacote de pasta instalado é importável", r["saida"].strip() == "oi azul 2")
+r = com_home([POOL, "uninstall", "pacote_menu", "-asLib"])
+confere("jpkg uninstall -asLib remove pacote de pasta inteiro",
+        r["rc"] == 0 and os.exists(HOME + "/libs/pacote_menu") == False)
+r = com_home([POOL, "list"])
+confere("jpkg list não mostra pacote de pasta removido", "pacote_menu" not in r["saida"])
+confere("installed.json não guarda pacote de pasta removido",
+        "pacote_menu" not in os.readFile(HOME + "/installed.json"))
+com_home([POOL, "install", "pacote_menu", "-asLib"])
+r = com_home([POOL, "uninstall", "pacote_menu"])
+confere("jpkg uninstall (auto) remove pacote de pasta",
+        r["rc"] == 0 and os.exists(HOME + "/libs/pacote_menu") == False)
+
 # As exceções são valores também DENTRO de módulo importado: a ligação dos
 # nomes tem dois laços (script principal e módulo); sem o segundo,
 # `ValueError` num módulo era NameError.

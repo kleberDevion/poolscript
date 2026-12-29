@@ -114,6 +114,38 @@ if __name__ == "main" {
     erros = erros + conf("gravou em libs/", os.exists(RAIZ + "/libs/ps_pkg_ola.pr"),
                          "nao achei o .pr em libs/")
 
+    # ── pacote de pasta: list, installed.json e uninstall enxergam a pasta ──
+    os.mkdir(PASTA + "/ps_pkg_menu")
+    using open(PASTA + "/ps_pkg_menu/__init__.pr", "w") as f {
+        f.write("funct ola() {\n    return \"oi\"\n}\n")
+    }
+    using open(PASTA + "/ps_pkg_menu/cores.pr", "w") as f {
+        f.write("funct dois() {\n    return 2\n}\n")
+    }
+    r = psl("install " + PASTA + "/ps_pkg_menu -asLib")
+    erros = erros + conf("install de pacote de pasta sai 0",
+                         r[0] == 0, "rc=" + str(r[0]) + " " + r[1])
+    erros = erros + conf("pacote de pasta copia a arvore",
+                         os.exists(RAIZ + "/libs/ps_pkg_menu/__init__.pr")
+                         and os.exists(RAIZ + "/libs/ps_pkg_menu/cores.pr"), r[1])
+    r = psl("list")
+    erros = erros + conf("list cita o pacote de pasta", "ps_pkg_menu" in r[1], r[1])
+    reg = os.readFile(RAIZ + "/installed.json")
+    erros = erros + conf("installed.json cita o pacote de pasta",
+                         "ps_pkg_menu" in reg, reg)
+    r = psl("uninstall ps_pkg_menu -asLib")
+    erros = erros + conf("uninstall -asLib remove o pacote de pasta",
+                         r[0] == 0, "rc=" + str(r[0]) + " " + r[1])
+    erros = erros + conf("a pasta do pacote sumiu",
+                         os.exists(RAIZ + "/libs/ps_pkg_menu") == False,
+                         "a pasta continua la")
+    r = psl("list")
+    erros = erros + conf("list nao cita mais o pacote de pasta",
+                         not "ps_pkg_menu" in r[1], r[1])
+    reg = os.readFile(RAIZ + "/installed.json")
+    erros = erros + conf("installed.json nao guarda o pacote removido",
+                         not "ps_pkg_menu" in reg, reg)
+
     # ── install como COMANDO ────────────────────────────────────────────────
     r = psl("install " + PASTA + "/ps_pkg_cmd.pr")
     erros = erros + conf("install comando sai 0", r[0] == 0, "rc=" + str(r[0]) + " " + r[1])

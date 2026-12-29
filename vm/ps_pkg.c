@@ -114,14 +114,109 @@ static int existe(const char *caminho)
     struct stat st;
     return stat(caminho, &st) == 0 && S_ISREG(st.st_mode);
 }
+static int eh_dir(const char *caminho)
+{
+    struct stat st;
+    return stat(caminho, &st) == 0 && S_ISDIR(st.st_mode);
+}
+/* pacote de pasta: diretorio com __init<ext> (o import do motor resolve
+ * `import Nome` como libs/Nome/__init.pr e `from Nome.x` como libs/Nome/x.pr). */
+static int eh_pacote_pasta(const char *caminho)
+{
+    if (!eh_dir(caminho)) return 0;
+    char init[1400];
+    snprintf(init, sizeof(init), "%s/__init__%s", caminho, PS_EXT);
+    if (existe(init)) return 1;
+    snprintf(init, sizeof(init), "%s/__init__.pr", caminho);
+    return existe(init);
+}
+/* copia arvore de diretorios (recursivo), sem system() */
+static int copia_arvore(const char *src, const char *dst)
+{
+    struct stat st;
+    if (stat(src, &st) != 0) return -1;
+    if (S_ISDIR(st.st_mode)) {
+        if (!eh_dir(dst)) mkdir(dst, 0755);
+        DIR *d = opendir(src);
+        if (!d) return -1;
+        struct dirent *e; int rc = 0;
+        while ((e = readdir(d)) != NULL) {
+            if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+            char s2[1400], d2[1400];
+            snprintf(s2, sizeof(s2), "%s/%s", src, e->d_name);
+            snprintf(d2, sizeof(d2), "%s/%s", dst, e->d_name);
+            if (copia_arvore(s2, d2) != 0) rc = -1;
+        }
+        closedir(d);
+        return rc;
+    }
+    FILE *f = fopen(src, "rb");
+    if (!f) return -1;
+    FILE *g = fopen(dst, "wb");
+    if (!g) { fclose(f); return -1; }
+    char buf[8192]; size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
+        if (fwrite(buf, 1, n, g) != n) { fclose(f); fclose(g); return -1; }
+    }
+    fclose(f); fclose(g);
+    return 0;
+}
+/* apaga uma arvore (pacote de pasta), sem seguir link simbolico de pasta */
+static int apaga_arvore(const char *caminho)
+{
+    struct stat st;
+    if (lstat(caminho, &st) != 0) return -1;
+    if (S_ISDIR(st.st_mode)) {
+        DIR *d = opendir(caminho);
+        if (!d) return -1;
+        struct dirent *e; int rc = 0;
+        while ((e = readdir(d)) != NULL) {
+            if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+            char sub[1400];
+            int n = snprintf(sub, sizeof(sub), "%s/%s", caminho, e->d_name);
+            if (n < 0 || (size_t)n >= sizeof(sub) || apaga_arvore(sub) != 0) rc = -1;
+        }
+        closedir(d);
+        if (rmdir(caminho) != 0) rc = -1;
+        return rc;
+    }
+    return unlink(caminho) == 0 ? 0 : -1;
+}
 
 /* nome base sem diretório e sem a extensão da linguagem */
 static void derive_name(const char *target, char *out, size_t cap)
 {
-    const char *base = ps_ultimo_sep(target);   /* `jpkg install C:\x\f.pr` no Windows */
-    base = base ? base + 1 : target;
-    snprintf(out, cap, "%s", base);
+    /* `pasta/` também vira `pasta`: sem isto o separador final dava nome vazio
+     * no `jpkg install Menu/ -asLib`. */
+    size_t n = strlen(target);
+    while (n > 1 && ps_eh_sep(target[n - 1])) n--;
+    const char *base = target;
+    for (size_t i = 0; i < n; i++)
+        if (ps_eh_sep(target[i])) base = target + i + 1;
+    size_t bl = (size_t)(target + n - base);
+    if (bl >= cap) bl = cap - 1;
+    memcpy(out, base, bl);
+    out[bl] = '\0';
     ps_tira_ext(out);
+}
+
+/* Descreve uma entrada de commands/ ou libs/. Em libs, uma pasta com
+ * __init__.pr também é um pacote instalado (pacote de pasta). Devolve 1 e o
+ * nome sem extensão em `nome`; 0 se a entrada não é pacote instalado. */
+static int nome_instalado(const char *dir, const char *entrada, int lib,
+                          char *nome, size_t cap)
+{
+    if (ps_eh_fonte(entrada)) {
+        size_t l = strlen(entrada);
+        snprintf(nome, cap, "%.*s", (int)(l - PS_EXT_TAM), entrada);
+        return 1;
+    }
+    if (!lib || !strcmp(entrada, ".") || !strcmp(entrada, "..")) return 0;
+    char cam[1400];
+    int n = snprintf(cam, sizeof(cam), "%s/%s", dir, entrada);
+    if (n < 0 || (size_t)n >= sizeof(cam) || !eh_pacote_pasta(cam)) return 0;
+    snprintf(nome, cap, "%s", entrada);
+    return 1;
 }
 
 /* arquivo local da linguagem. A extensão velha entra aqui de propósito: o
@@ -161,28 +256,54 @@ static const char *agora_iso(char *buf, size_t cap)
     return buf;
 }
 
-/* escreve um bloco {"nome": {"source": "local", "installed_at": "..."}} */
-static void escreve_secao(FILE *f, const char *home, const char *sub)
+/* Ordem dos nomes na listagem. O `qsort` troca as linhas inteiras; a troca à
+ * mão copiava de uma linha do vetor pra outra com `snprintf`, e o gcc sem
+ * otimização acusava sobreposição (-Wrestrict) sem provar que as linhas eram
+ * outras. */
+static int compara_nome(const void *a, const void *b)
+{
+    return strcmp((const char *)a, (const char *)b);
+}
+
+/* Nomes dos pacotes instalados em `home/sub`, ordenados e sem repetição.
+ * Em `libs`, pasta com `__init__.pr` também conta (pacote de pasta). */
+static int coleta_instalados(const char *home, const char *sub,
+                             char nomes[][256], int max)
 {
     char dir[1200];
     snprintf(dir, sizeof(dir), "%s/%s", home, sub);
+    int lib = strcmp(sub, "libs") == 0;
+    int n = 0;
     DIR *d = opendir(dir);
-    int primeiro = 1;
-    char ts[64]; agora_iso(ts, sizeof(ts));
     if (d) {
         struct dirent *e;
-        while ((e = readdir(d)) != NULL) {
-            size_t l = strlen(e->d_name);
-            if (!ps_eh_fonte(e->d_name)) continue;
+        while ((e = readdir(d)) != NULL && n < max) {
             char nome[256];
-            snprintf(nome, sizeof(nome), "%.*s", (int)(l - PS_EXT_TAM), e->d_name);
-            fprintf(f, "%s\n    %s\"%s\": {\"source\": \"local\", \"installed_at\": \"%s\"}",
-                    primeiro ? "" : ",", "", nome, ts);
-            primeiro = 0;
+            if (nome_instalado(dir, e->d_name, lib, nome, sizeof(nome)))
+                snprintf(nomes[n++], sizeof(nomes[0]), "%s", nome);
         }
         closedir(d);
     }
-    if (!primeiro) fprintf(f, "\n  ");
+    qsort(nomes, (size_t)n, sizeof(nomes[0]), compara_nome);
+    int m = 0;
+    for (int i = 0; i < n; i++) {
+        if (m > 0 && strcmp(nomes[i], nomes[m - 1]) == 0) continue;
+        if (m != i) snprintf(nomes[m], sizeof(nomes[0]), "%s", nomes[i]);
+        m++;
+    }
+    return m;
+}
+
+/* escreve um bloco {"nome": {"source": "local", "installed_at": "..."}} */
+static void escreve_secao(FILE *f, const char *home, const char *sub)
+{
+    char nomes[512][256];
+    int n = coleta_instalados(home, sub, nomes, 512);
+    char ts[64]; agora_iso(ts, sizeof(ts));
+    for (int i = 0; i < n; i++)
+        fprintf(f, "%s\n    \"%s\": {\"source\": \"local\", \"installed_at\": \"%s\"}",
+                i ? "," : "", nomes[i], ts);
+    if (n) fprintf(f, "\n  ");
 }
 
 static void regen_installed(const char *home)
@@ -489,6 +610,54 @@ int ps_pkg_install(const char *target, int modo)
     char *fonte = NULL;
     size_t ntam = 0;
 
+    if (eh_pacote_pasta(target)) {
+        /* pacote de pasta: instala a arvore em libs/<nome>/ — o `import Nome`
+         * acha libs/Nome/__init.pr e `from Nome.x import y` acha libs/Nome/x.pr. */
+        if (modo == PS_PKG_CMD) {
+            fprintf(stderr, "Erro: pacote de pasta so instala como lib (use -asLib)\n");
+            return 1;
+        }
+        derive_name(target, nome, sizeof(nome));
+        if (!nome[0]) {
+            fprintf(stderr, "Erro: nao consegui determinar o nome do pacote de pasta: %s\n", target);
+            return 1;
+        }
+        char dest[1300];
+        snprintf(dest, sizeof(dest), "%s/libs/%s", home, nome);
+        /* reinstalar a mesma pasta nao pode apagar a origem antes de copiar */
+        char *de_real = realpath(target, NULL);
+        char *para_real = eh_dir(dest) ? realpath(dest, NULL) : NULL;
+        int mesma = de_real && para_real && strcmp(de_real, para_real) == 0;
+        free(de_real);
+        free(para_real);
+        if (mesma) {
+            printf("lib '%s' ja esta instalada (pacote de pasta)\n  (%s)\n", nome, dest);
+            regen_installed(home);
+            return 0;
+        }
+        /* troca a arvore inteira: copiar por cima deixava modulo velho de uma
+         * instalacao anterior que ja nao existe no pacote */
+        if (eh_dir(dest)) {
+            if (apaga_arvore(dest) != 0) {
+                fprintf(stderr, "Erro: nao consegui substituir %s\n", dest);
+                return 1;
+            }
+        } else if (existe(dest) || access(dest, F_OK) == 0) {
+            if (unlink(dest) != 0) {
+                fprintf(stderr, "Erro: nao consegui substituir %s\n", dest);
+                return 1;
+            }
+        }
+        if (copia_arvore(target, dest) != 0) {
+            apaga_arvore(dest);
+            fprintf(stderr, "Erro: nao consegui copiar %s para %s\n", target, dest);
+            return 1;
+        }
+        printf("lib '%s' instalada (pacote de pasta) — disponivel via `import %s` em qualquer script\n  (%s)\n",
+               nome, nome, dest);
+        regen_installed(home);
+        return 0;
+    }
     if (termina_em_fonte(target)) {
         const char *velha = ps_ext_velha(target);
         if (velha) {
@@ -537,22 +706,33 @@ int ps_pkg_install(const char *target, int modo)
 
 /* ── uninstall ──────────────────────────────────────────────────────────── */
 
+/* remove comando ou lib; devolve 1 se removeu, 0 se nao havia, -1 se falhou */
 static int remove_categoria(const char *home, const char *nome, int lib)
 {
     char ps[1300];
     snprintf(ps, sizeof(ps), "%s/%s/%s%s", home, lib ? "libs" : "commands", nome, PS_EXT);
-    int achou = 0;
-    if (existe(ps)) { unlink(ps); achou = 1; }
-    if (!lib) {
+    int achou = 0, erro = 0;
+    if (existe(ps)) {
+        if (unlink(ps) == 0) achou = 1; else erro = 1;
+    }
+    if (lib) {
+        char pasta[1300];
+        snprintf(pasta, sizeof(pasta), "%s/libs/%s", home, nome);
+        if (eh_pacote_pasta(pasta)) {
+            if (apaga_arvore(pasta) == 0) achou = 1; else erro = 1;
+        }
+    } else {
         char shim[1300];
 #if defined(_WIN32)
         snprintf(shim, sizeof(shim), "%s/bin/%s.cmd", home, nome);
 #else
         snprintf(shim, sizeof(shim), "%s/bin/%s", home, nome);
 #endif
-        if (existe(shim) || access(shim, F_OK) == 0) { unlink(shim); achou = 1; }
+        if (existe(shim) || access(shim, F_OK) == 0) {
+            if (unlink(shim) == 0) achou = 1; else erro = 1;
+        }
     }
-    return achou;
+    return erro ? -1 : achou;
 }
 
 int ps_pkg_uninstall(const char *nome, int categoria)
@@ -560,14 +740,20 @@ int ps_pkg_uninstall(const char *nome, int categoria)
     char home[1024];
     if (pkg_dirs(home, sizeof(home)) != 0) return 1;
 
-    char pcmd[1300], plib[1300];
+    char pcmd[1300], plib[1300], plibdir[1300];
     snprintf(pcmd, sizeof(pcmd), "%s/commands/%s%s", home, nome, PS_EXT);
     snprintf(plib, sizeof(plib), "%s/libs/%s%s", home, nome, PS_EXT);
-    int tem_cmd = existe(pcmd), tem_lib = existe(plib);
+    snprintf(plibdir, sizeof(plibdir), "%s/libs/%s", home, nome);
+    int tem_cmd = existe(pcmd);
+    int tem_lib = existe(plib) || eh_pacote_pasta(plibdir);
 
     if (categoria == PS_PKG_LIB) {
         if (!tem_lib) { fprintf(stderr, "Erro: lib '%s' nao esta instalada\n", nome); return 1; }
-        remove_categoria(home, nome, 1);
+        if (remove_categoria(home, nome, 1) < 0) {
+            fprintf(stderr, "Erro: nao consegui remover a lib '%s'\n", nome);
+            regen_installed(home);
+            return 1;
+        }
         printf("lib '%s' removida\n", nome);
         regen_installed(home);
         return 0;
@@ -583,42 +769,32 @@ int ps_pkg_uninstall(const char *nome, int categoria)
                         "Desambigue: `-asLib` remove a lib; depois, sem flag, sai o comando.\n", nome);
         return 1;
     }
-    if (tem_cmd) { remove_categoria(home, nome, 0); printf("comando '%s' removido\n", nome); }
-    else         { remove_categoria(home, nome, 1); printf("lib '%s' removida\n", nome); }
+    if (tem_cmd) {
+        if (remove_categoria(home, nome, 0) < 0) {
+            fprintf(stderr, "Erro: nao consegui remover o comando '%s'\n", nome);
+            regen_installed(home);
+            return 1;
+        }
+        printf("comando '%s' removido\n", nome);
+    } else {
+        if (remove_categoria(home, nome, 1) < 0) {
+            fprintf(stderr, "Erro: nao consegui remover a lib '%s'\n", nome);
+            regen_installed(home);
+            return 1;
+        }
+        printf("lib '%s' removida\n", nome);
+    }
     regen_installed(home);
     return 0;
 }
 
 /* ── list ───────────────────────────────────────────────────────────────── */
 
-/* Ordem dos nomes na listagem. O `qsort` troca as linhas inteiras; a troca à
- * mão copiava de uma linha do vetor pra outra com `snprintf`, e o gcc sem
- * otimização acusava sobreposição (-Wrestrict) sem provar que as linhas eram
- * outras. */
-static int compara_nome(const void *a, const void *b)
-{
-    return strcmp((const char *)a, (const char *)b);
-}
-
 static void lista_dir(const char *home, const char *sub, const char *rotulo)
 {
-    char dir[1200];
-    snprintf(dir, sizeof(dir), "%s/%s", home, sub);
+    char nomes[512][256];
+    int n = coleta_instalados(home, sub, nomes, 512);
     printf("%s:\n", rotulo);
-    DIR *d = opendir(dir);
-    /* coleta e ordena */
-    char nomes[512][256]; int n = 0;
-    if (d) {
-        struct dirent *e;
-        while ((e = readdir(d)) != NULL && n < 512) {
-            size_t l = strlen(e->d_name);
-            if (!ps_eh_fonte(e->d_name)) continue;
-            snprintf(nomes[n], sizeof(nomes[n]), "%.*s", (int)(l - PS_EXT_TAM), e->d_name);
-            n++;
-        }
-        closedir(d);
-    }
-    qsort(nomes, (size_t)n, sizeof(nomes[0]), compara_nome);
     if (n == 0) printf("  (nenhum)\n");
     else for (int i = 0; i < n; i++) printf("  %s\n", nomes[i]);
 }
