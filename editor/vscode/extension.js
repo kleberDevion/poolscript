@@ -20,15 +20,38 @@ const { workspace, window, commands, debug, languages } = vscode;
 const { LanguageClient, TransportKind } = require('vscode-languageclient/node');
 
 let cliente;
-let terminal;
 let saidaDebug;
 
 // O binário da linguagem. O servidor pergunta TUDO pra ele — módulos, tokens,
 // diagnóstico — então apontar pro `jinga` errado faz o completion descrever um
 // motor que não é o que o usuário roda.
+const WIN = process.platform === 'win32';
+
 function jingaBin() {
   const dado = workspace.getConfiguration('jinga').get('jinga');
-  return (typeof dado === 'string' && dado.trim()) ? dado.trim() : 'jinga';
+  if (typeof dado === 'string' && dado.trim()) return dado.trim();
+  /* Caminho ABSOLUTO primeiro, como o `jingaLsp()` abaixo: `spawn` do binário
+   * não passa por shell, então o nome `<seco>` só acharia pelo PATH do editor —
+   * que pode não ter /usr/bin (VS Code aberto pelo menu) ou ser enxuto. */
+  const casa = os.homedir();
+  const fixas = WIN
+    ? [path.join(process.env.LOCALAPPDATA || path.join(casa, 'AppData', 'Local'), 'Programs', 'Jinga', 'bin'),
+       path.join(casa, '.jinga', 'bin')]
+    : ['/usr/bin', '/usr/local/bin', path.join(casa, '.local', 'bin'),
+       path.join(casa, 'bin'), path.join(casa, '.jinga', 'bin'),
+       path.join(casa, '.poolscript', 'bin')];
+  const pastas = (process.env.PATH || '').split(path.delimiter).filter(Boolean).concat(fixas);
+  const nomes = WIN ? ['jinga.cmd', 'jinga.exe'] : ['jinga', 'pool'];
+  for (const p of pastas) {
+    for (const nome of nomes) {
+      const c = path.join(p, nome);
+      try {
+        if (!WIN) fs.accessSync(c, fs.constants.X_OK);
+        if (fs.statSync(c).isFile()) return c;
+      } catch (_) { /* segue */ }
+    }
+  }
+  return 'jinga';
 }
 
 // O `jinga-lsp` instalado, em caminho absoluto: o PATH do editor e as
@@ -40,7 +63,6 @@ function jingaBin() {
 // `null` quando não há nenhum executável.
 // No Windows o `jinga-lsp` é um `.cmd` (instalar.ps1), na pasta que o
 // instalador põe no PATH do usuário (%LOCALAPPDATA%\Programs\Jinga\bin).
-const WIN = process.platform === 'win32';
 function jingaLsp() {
   const casa = os.homedir();
   const fixas = WIN
@@ -63,22 +85,20 @@ function jingaLsp() {
   return null;
 }
 
-/* Aspas simples ao redor, e aspas simples de dentro escapadas: o caminho vai
- * pro shell, e uma pasta com espaço ou apóstrofo viraria dois argumentos. No
- * Windows o terminal é o PowerShell, onde a aspa simples de dentro dobra. */
-function pro_shell(s) {
-  if (WIN) return "'" + String(s).split("'").join("''") + "'";
-  return "'" + String(s).split("'").join("'\\''") + "'";
-}
 
-/* Roda o arquivo do editor no terminal integrado.
+
+/* Roda o arquivo do editor num painel de saída.
  *
- * UM terminal só, reaproveitado: abrir um por execução enche o painel e some
- * com a saída anterior, que é justamente o que se quer comparar. Se o usuário
- * fechou o dele, o `exitStatus` acusa e a gente cria outro.
+ * Sem shell nenhum: `spawn` do binário direto, com o caminho absoluto e o `cwd`
+ * na pasta do arquivo. Antes o comando ia como texto pro terminal integrado
+ * (`cd '...'` e `'jinga' 't.pr'`), e dependia do shell que abriu o terminal —
+ * num bash com o caminho antigo em cache (ou PATH enxuto) saía "bash:
+ * /usr/local/bin/jinga: Arquivo ou diretório inexistente". Com `spawn` roda em
+ * qualquer shell (bash, zsh, fish, PowerShell) e em qualquer lugar.
  *
  * Salva antes de rodar — rodar a versão em disco enquanto o editor mostra
  * outra é a forma mais rápida de perseguir um erro que já foi corrigido. */
+let saidaRodar;
 async function rodarArquivo() {
   const ed = window.activeTextEditor;
   if (!ed) {
@@ -96,19 +116,31 @@ async function rodarArquivo() {
   }
   if (doc.isDirty) await doc.save();
 
-  if (!terminal || terminal.exitStatus !== undefined) {
-    /* no Windows, o PowerShell sempre: o terminal padrão pode ser o cmd, que
-     * não entende a aspa simples */
-    terminal = window.createTerminal(WIN ? { name: 'Jinga', shellPath: 'powershell.exe' } : { name: 'Jinga' });
-  }
-  terminal.show(true);
   const arq = doc.uri.fsPath;
-  /* `cd` na pasta do arquivo: caminho relativo do programa (`os.readFile`,
+  /* `cwd` na pasta do arquivo: caminho relativo do programa (`os.readFile`,
    * `import` por caminho) sai do diretório atual, então rodar da raiz do
    * projeto acharia arquivo diferente do que o programa espera. */
-  terminal.sendText('cd ' + pro_shell(path.dirname(arq)));
-  /* o `&` do PowerShell: sem ele, um caminho entre aspas é texto, não comando */
-  terminal.sendText((WIN ? '& ' : '') + pro_shell(jingaBin()) + ' ' + pro_shell(path.basename(arq)));
+  const dir = path.dirname(arq);
+  const bin = jingaBin();
+  if (!fs.existsSync(bin)) {
+    window.showErrorMessage('Jinga: não achei o binário da linguagem (jinga). '
+      + 'Instale-o (make install) ou aponte o caminho em jinga.jinga.');
+    return;
+  }
+
+  if (!saidaRodar) saidaRodar = window.createOutputChannel('Jinga (rodar)');
+  saidaRodar.show(true);
+  saidaRodar.appendLine('$ ' + bin + ' ' + arq);
+  /* No Windows o `jinga` instalado é um `.cmd` (instalar.ps1): `spawn` direto
+   * de `.cmd` dá EINVAL; lá vai por `cmd.exe /d /s /c` com o caminho entre
+   * aspas. No resto é `spawn` direto do executável, sem shell. */
+  const proc = WIN
+    ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', '"' + bin + '" "' + arq + '"'], { cwd: dir })
+    : spawn(bin, [arq], { cwd: dir });
+  proc.stdout.on('data', (d) => saidaRodar.append(String(d)));
+  proc.stderr.on('data', (d) => saidaRodar.append(String(d)));
+  proc.on('error', (e) => window.showErrorMessage('Jinga: não consegui rodar o motor — ' + e.message));
+  proc.on('close', (codigo) => saidaRodar.appendLine('\n[sai com ' + codigo + ']'));
 }
 
 /* Começa uma sessão de depuração no arquivo do editor.
@@ -240,7 +272,15 @@ const fabricaAdaptador = {
     saidaDebug.show(true);
     saidaDebug.appendLine('$ ' + jingaBin() + ' ' + args.join(' '));
 
-    const proc = spawn(jingaBin(), args, { cwd });
+    /* No Windows o `jinga` instalado é um `.cmd`: `spawn` direto dá EINVAL,
+     * então vai por `cmd.exe /d /s /c` (com cada argumento entre aspas). No
+     * resto é `spawn` direto do executável, sem shell. */
+    const bin = jingaBin();
+    const proc = WIN
+      ? spawn(process.env.ComSpec || 'cmd.exe',
+              ['/d', '/s', '/c', '"' + bin + '" ' + args.map((a) => '"' + a + '"').join(' ')],
+              { cwd })
+      : spawn(bin, args, { cwd });
     /* A saída do PROGRAMA vai pra este painel. Ela não pode ir pelo protocolo:
      * o DAP tem socket próprio justamente pra um `post()` no meio de uma
      * mensagem não quebrar o enquadramento. */
