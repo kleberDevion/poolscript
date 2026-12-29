@@ -223,7 +223,7 @@ Guia de referência para retomar o projeto. Cada exemplo `ps` abaixo foi rodado 
 | Bloco | `{ }`, e só isso. A indentação é estética. `:` não abre bloco (a única exceção é o guard `main`, ver 2.7.4) |
 | Motor | VM em C (`vm/`): lexer, parser (AST), compilador, bytecode e VM. No x86-64 cada funct vira código de máquina na primeira execução (`vm/ps_jit_x64.h`) |
 | Binário | `jinga` roda, `jpkg` gerencia pacotes. É o mesmo binário. `pool` e `psl` são atalhos antigos que continuam instalados |
-| Versão | A fonte é `vm/ps_versao.h`, hoje em `20.1.0`. O `./pool` e o `/usr/bin/jinga` respondem a mesma depois de `make pool` e da instalação (5.15) <!-- bump --> |
+| Versão | A fonte é `vm/ps_versao.h`, hoje em `20.1.1`. O `./pool` e o `/usr/bin/jinga` respondem a mesma depois de `make pool` e da instalação (5.15) <!-- bump --> |
 | Lista viva de keywords, builtins, módulos e exceções | `jinga --metadata` (JSON) |
 
 ### 2.2 Rodar e conferir
@@ -2201,8 +2201,8 @@ language-servers = ["jinga"]
 
 | item | valor |
 |---|---|
-| versão da linguagem | **20.1.0** (fonte: `vm/ps_versao.h`) <!-- bump --> |
-| `./pool --version` | `Jinga 20.1.0 [PSVM] (<data da compilação>) Runtime standalone`; o `jinga` instalado em `/usr/bin` é o mesmo binário depois do `make install` (`cmp` igual em 2026-10-07) <!-- bump --> |
+| versão da linguagem | **20.1.1** (fonte: `vm/ps_versao.h`) <!-- bump --> |
+| `./pool --version` | `Jinga 20.1.1 [PSVM] (<data da compilação>) Runtime standalone`; o `jinga` instalado em `/usr/bin` é o mesmo binário depois do `make install` (`cmp` igual em 2026-10-07) <!-- bump --> |
 | versão da extensão do VS Code | 8.6.15 <!-- bump ext --> |
 | binário `./pool` | 9.091.808 bytes |
 | esta máquina | Linux Mint 22.3 (kernel 7.0.0-30), Acer Aspire A315-58, Intel i3-1115G4, 4 CPUs, 7,5 GiB de RAM, glibc 2.39, `perf_event_paranoid` = 4 (o `perf stat` roda com `sudo`), `/dev/kvm` presente |
@@ -2271,7 +2271,7 @@ make pool                 # o binário ./pool (o alvo continua se chamando pool)
 |---|---|
 | `pool` | compila o binário standalone `./pool` |
 | `vm/ps_build.h` | gera o cabeçalho com a data da compilação (roda sozinho a cada `make`) |
-| `bundle` | `make pool` + `./build_bundle.sh`: o pacote portátil em `dist/` |
+| `bundle` | `make pool` + `./scripts/build_bundle.sh`: o pacote portátil em `dist/` |
 | `editor/vscode/node_modules` | `npm install --omit=dev --no-audit --no-fund` na pasta da extensão |
 | `logo` | `./pool scripts/gera_logo.pr`: SVG e PNG da logo |
 | `vsix` | empacota `editor/vscode/jinga-<versao>.vsix` (Node >= 22) |
@@ -2712,7 +2712,7 @@ ssh -o BatchMode=yes tecsol-vps "rm -rf $P"           # limpeza (containers e im
 
 | job | máquina | passos |
 |---|---|---|
-| `linux` | `ubuntu-24.04` | apt; `make pool testar`; `./testar && JINGA_JIT=0 ./testar`; `npm install` + `./build_bundle.sh`; artefato `jinga-linux-x86_64` (`dist/jinga-portable.tar.gz`) |
+| `linux` | `ubuntu-24.04` | apt; `make pool testar`; `./testar && JINGA_JIT=0 ./testar`; `npm install` + `./scripts/build_bundle.sh`; artefato `jinga-linux-x86_64` (`dist/jinga-portable.tar.gz`) |
 | `mac` | `macos-15-intel` (Mac Intel, a arquitetura do MacBook Pro 2019), timeout de 240 min | `brew install openssl@3 libpng gmp libpq mariadb-connector-c unixodbc mongo-c-driver@1 coreutils`; cada passo via `scripts/ci_anota.sh`: `make pool testar`, versão, `./testar`, `JINGA_JIT=0 ./testar` (passo próprio, `if: always()`), `npm install` + `make check`, `./build_bundle.sh`; artefato `jinga-macos-x86_64` |
 | `release` | `ubuntu-24.04`, só em tag `v*`, depois de `linux` e `mac` | baixa os dois artefatos e roda `gh release create "$GITHUB_REF_NAME" pacotes/* --title "Jinga $GITHUB_REF_NAME"` |
 
@@ -2768,7 +2768,7 @@ Antes de haver `jinga` instalado, o mesmo roda com `./pool scripts/compila.pr ..
 1. confere as dependências. No Mac roda `brew list --versions` e `brew install` do que faltar; no Windows, `pacman -S --needed` no MSYS2 UCRT64; no Linux, se o build falhar, imprime a linha do `apt`;
 2. `make pool testar` e `./pool --version`;
 3. `./testar` e `JINGA_JIT=0 ./testar`, ou `make check` com `--portao`;
-4. `./build_bundle.sh`;
+4. `./scripts/build_bundle.sh`;
 5. com `--instala`: no Mac `cd dist/jinga-macos-x86_64 && sudo ./instalar.sh`, senão `sudo make install`; e mostra `jinga --version`.
 
 **Pra outro sistema:** exige o `gh` logado e a branch no GitHub.
@@ -2779,7 +2779,7 @@ Antes de haver `jinga` instalado, o mesmo roda com `./pool scripts/compila.pr ..
 
 ### 5.14 Pacotes, instalador e release
 
-**`build_bundle.sh`** (ou `make bundle`) exige `./pool` compilado.
+**`scripts/build_bundle.sh`** (ou `make bundle`) exige `./pool` compilado. Ele mora em `scripts/` e usa a raiz do repo (`cd "$(dirname "$0")/.."`); o `instalar.sh` da raiz do pacote gerado continua no pacote.
 
 No **Linux** gera `dist/jinga-portable/` e `dist/jinga-portable.tar.gz`, com:
 - `jinga.bin`;
@@ -2800,8 +2800,9 @@ O pacote roda sem Homebrew na máquina de destino.
 **`instalar.sh`:**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kleberDevion/poolscript/main/instalar.sh | sudo bash
-sudo ./instalar.sh                 # de dentro do repositório ou do pacote: instala o que está ao lado
+curl -fsSL https://raw.githubusercontent.com/kleberDevion/poolscript/main/scripts/instalar.sh | sudo bash
+sudo ./instalar.sh                 # de dentro do pacote: instala o que está ao lado
+sudo scripts/instalar.sh           # de dentro do repositório
 sudo ./instalar.sh /opt/jinga      # outro prefixo
 sudo ./instalar.sh --remover
 PACOTE=http://<maquina>:8080/jinga-portable.tar.gz sudo -E bash instalar.sh   # pacote de outra origem
@@ -2845,7 +2846,7 @@ O job `release` só roda se `linux` e `mac` passarem.
 
 ### 5.15 Versão e bump
 
-- **Fonte única:** `#define PS_VERSAO "20.1.0"` em `vm/ps_versao.h` <!-- bump -->. O comentário do header descreve a numeração em base 100: os dígitos 2 e 3 vão de 0 a 99 e, ao chegar em 100, zeram e somam 1 à esquerda (8.2.99 -> 8.3.0, 8.99.99 -> 9.0.0).
+- **Fonte única:** `#define PS_VERSAO "20.1.1"` em `vm/ps_versao.h` <!-- bump -->. O comentário do header descreve a numeração em base 100: os dígitos 2 e 3 vão de 0 a 99 e, ao chegar em 100, zeram e somam 1 à esquerda (8.2.99 -> 8.3.0, 8.99.99 -> 9.0.0).
 - O `scripts/bump.pr` soma 1 na casa pedida e não faz essa virada sozinho. Em X.Y.99, passar a versão exata.
 
 ```bash
@@ -2970,7 +2971,7 @@ O que o código e o CI já mostram do macOS:
 - **19.0.4 (2026-10-25): o UTF-8 inválido pela regra do Python, o trecho inteiro** (motor-35, resultado errado calado, e os-2). O `bytes.decode("utf-8", "replace")` punha um U+FFFD por byte do trecho inválido, e agora põe um por trecho, como o Python (a "U+FFFD Substitution of Maximal Subparts" do Unicode): `e2 82 28` dá `\ufffd(`. A frase do `UnicodeDecodeError`, no `decode` e no `os.readFile`, cita a faixa quando o trecho tem mais de um byte (`bytes in position 0-1`). Uma regra só (`utf8_porque` e `frase_utf8`, `vm/jinga_vm.c`); 72 combinações conferidas contra o Python 3.15 saem iguais. Casos em `teste/casos_libs.c`; o `teste/casos_python.c` regerado (os quatro casos pendentes do os-2 funcionam, e a regra dele saiu do gerador); a regra no capítulo 12 e na página do `decode`. Verde no Mac e na VPS: na VPS (dentro do `unshare --pid`, com o Neovim fora), a suíte com 10.349 casos com JIT, sem JIT, no `check-debug` e no `check-asan`, os portões e os roteiros, `analisa` e `avisos`; o P3 acusou só o hover do `e` do `catch` no exemplo novo da página do `decode` (editor-3, aberto), e as duas linhas entraram na catraca; no Mac, a suíte com 10.321 com JIT e sem, os conferidores, o P1, o P2 e o P3 com a catraca nova. Bench contra o 19.0.3 (`perf stat`): os outros 12 casos dentro de ±0,05%, e a `partida` sem JIT +0,31%, dentro da regra de ±0,5%.
 - **20.0.0 (2026-10-25): o `os.code` sai (decisão dele), e o `os.mkdir` faz o que o `os.makedirs` do Python faz** (os-3 e os-5, os dois últimos da seção `os`). Major, porque quebra quem usa `os.code`. O `os.code` abria o primeiro editor que achava no `PATH` (`code`, `cursor`, `zed`, `nano` ou `vim`) e deixava o editor rodando solto; na rodada da VPS do conserto do `mkdir`, o exemplo da página abriu o `nano`, e a tela dele caiu na saída do P1. Saíram a função (com o ramo do Windows), a página, a linha da tabela do `docs/libs_utilitarias.md`, os "Relacionados" do `cmd` e do `run`, a linha do `code` e o `code` de mentira do `scripts/mede_retornos.pr` e os dois comentários do `teste/cobre_stdlib.pr`. O `os.code()` dá `AttributeError: module 'os' has no attribute 'code'`, no `--check` e rodando, na mesma linha. No `mkdir`: a pasta do meio que não pode ser criada (um arquivo no caminho) é o erro, com o caminho até ela, e nada depois dela é criado (`f/g/h` com `f` arquivo citava `f/g/h`, e o Python cita `f/g`); o `.` no fim volta sem erro quando a pasta de cima acabou de ser criada (`b/f/.` criava `b/f` e dava `File exists`). 13 formas conferidas contra o `os.makedirs` do Python 3.15 saem iguais, com JIT e sem. Achados no caminho: o teste-13 (o grupo `os` do `mede_retornos.pr` não gravava desde o 17.0.19, porque media o `loadFile` de um PNG com `mode="r"`, que dá `UnicodeDecodeError`; agora mede um texto) e o doc-24, fechado por decisão dele (o comentário do exemplo do `loadFile` diz o `UnicodeDecodeError`, e o motor fica). As tabelas medidas foram regeradas: a das aridades no Mac (saem a linha e as oito frases do `code`) e a dos retornos na VPS (sai a linha do `code`). Casos em `teste/casos_libs.c`; o `teste/casos_python.c` regerado (os três casos pendentes funcionam, e a regra do `mkdir` saiu do gerador); o exemplo na página do `mkdir`. Verde no Mac e na VPS: na VPS (dentro do `unshare --pid`, com o Neovim fora), a suíte com 10.353 casos com JIT, sem JIT, no `check-debug` e no `check-asan`, os portões e os roteiros (o `exemplos_roda` vermelho só no `types.pr`, decisão dele), `analisa` e `avisos`; no Mac, a suíte com 10.325 com JIT e sem, os conferidores, as aridades, o P1, o P2, o P3 e a gramática. Bench contra o 19.0.4 (`perf stat`): o `chamada` dá +1,41% sem JIT e +1,55% com, e o `lista_indice` +1,58% e +1,23%; com 64 bytes a mais de ambiente, os dois binários trocam de valor (cada um tem os mesmos dois níveis: é a posição da pilha, não código mais caro). A `partida` vai de −0,46% a +1,11% com o ambiente acolchoado de 16 em 16 bytes (medido com os binários da primeira rodada, antes da tabela de retornos nova); os outros 10 casos ficam dentro de ±0,35%.
 - **20.0.1 (2026-10-25): o `Parsing.string` junta todo branco, pela régua do `split`** (motor-27, achado pelo gerador do P4). O `par_string` andava por byte e só juntava o espaço, o tab, o `\n` e o `\r`: `Parsing.string("a" + chr(12288) + "b")` devolvia o texto com o U+3000 no meio. Agora anda por caractere e usa a régua de branco da linguagem, a do `split()` e do `isspace` (`cp_eh_branco`, `vm/jinga_vm.c`): os 11 brancos medidos (U+3000, U+0085, `\x0b`, `\x0c`, U+00A0, U+2028, U+2029, U+1680, U+2000, U+202F, U+205F) viram um espaço, com JIT e sem, e os separadores U+001C a U+001F ficam no texto, como no `split()`. A página do `Parsing.string` diz a régua (o `" ".join(s.split())` do Python, menos esses quatro), com um exemplo que o P1 confere; o oráculo do `teste/geradores/python_doc.pr` segue a doc, e a regra que ligava a divergência ao motor-27 saiu. Casos em `teste/casos_libs.c`; o `teste/casos_python.c` regerado (os 32 casos pendentes funcionam, e só eles mudaram; sobram 2 pendentes, do motor-26 e do motor-28). Verde no Mac e na VPS: na VPS (dentro do `unshare --pid`, com o Neovim fora), a suíte com 10.357 casos com JIT, sem JIT, no `check-debug` e no `check-asan`, os portões e os roteiros (o `exemplos_roda` vermelho só no `types.pr`, decisão dele), `analisa` e `avisos`; no Mac, a suíte com 10.329 com JIT e sem, os conferidores, as aridades, o P1, o P2, o P3 e a gramática. Bench contra o 20.0.0 (`perf stat`): os 12 casos dentro de ±0,07%, e a `partida` −0,50% com JIT e −0,63% sem.
-- Versão da linguagem **20.1.0** no repo e no binário instalado (`./pool --version` e `jinga --version` respondem `Jinga 20.1.0 [PSVM] (<data da compilação>) Runtime standalone`) <!-- bump -->
+- Versão da linguagem **20.1.1** no repo e no binário instalado (`./pool --version` e `jinga --version` respondem `Jinga 20.1.1 [PSVM] (<data da compilação>) Runtime standalone`) <!-- bump -->
 - Extensão do editor: **8.6.15** (`editor/vscode/package.json`) <!-- bump ext -->
 - **O P3 e o lote 1 do P4 entraram juntos no `main` (2026-10-23, à noite)**, depois da rodada na VPS sobre o ramo, dentro do `unshare --pid`: a suíte com 10.062 casos com JIT, sem JIT e no `check-debug`; os portões só com as falhas conhecidas (`check` 41, `roda` 63, P2 492, P3 1.207 em 1.369 blocos, a gramática 10 em 61 s); LSP, depurador, Neovim (fora do `unshare`), `analisa`, `avisos` e o e2e local ok. A VPS tinha voltado a um estado sem o `bubblewrap`, e o portão `roda` parou vermelho dizendo isso, como deve; ele foi instalado de novo. No Mac, o `make check` roda com `sh -c 'ulimit -Hs 8192; ulimit -s 8192; make check'` (sem o teto duro, o `make` da Apple sobe a pilha dos filhos pra 64 MB, e a suíte para nos 6 casos do motor-1); ele para no `cli_roda` (motor-10).
 - Último commit de código no `main`: o 18.0.0 (`ef90f6c`, 2026-10-23, o `.type()` sai), sobre o 17.0.20 (`11aefc6`, 2026-10-17, a jinker serve arquivo); entre os dois, os portões e o estado (o P1 em `b09ff6b` e `ec7f562`, o P2 em `0d107a9`). Antes deles, a logo nova (`aca400d`, extensão 8.6.12), sobre o 17.0.19 (`58ae207`, Plano 6, lote 8, 2026-10-15), que levou o ramo `obra/lote8` num commit só, sobre o 17.0.18 (`with`, 2026-10-14, subido do Linux). No `2a668b9` (17.0.11) entrou, por engano meu (`git add -A`), o seu rename `examples/action.pr` → `examples/funct.pr` que estava na árvore (100% igual); desde então o commit leva só a lista de arquivos do lote. No `0262aac` (estado, 2026-10-18) entrou, por engano meu, a versão velha do `scripts/confere_saida_doc.pr`, que estava no índice desde a sessão anterior (eu não olhei o índice antes do commit); saiu no commit seguinte, e ele entra com o P1. Fora do controle de versão ficam só arquivos seus (`examples/s.pr`), que nunca entram em commit. A sua mudança em `vm/ps_lexer.c` (de 2026-10-12: `with` sai das palavras reservadas) entrou no 17.0.18, por ordem sua de 2026-10-14.
@@ -3958,7 +3959,7 @@ O Makefile tem ramo Darwin:
    O que ela faz, pela ordem:
    - confere cada pacote com `brew list --versions` e instala os que faltam;
    - roda `make pool testar`, o `./testar` e o `JINGA_JIT=0 ./testar`;
-   - monta o pacote com `./build_bundle.sh` em `dist/jinga-macos-x86_64/` e `dist/jinga-macos-x86_64.tar.gz`. O pacote tem o `bin/jinga` e as `.dylib` de fora do sistema em `lib/jinga/`, com caminhos `@executable_path/../lib/jinga/...`, reassinadas ad hoc;
+   - monta o pacote com `./scripts/build_bundle.sh` em `dist/jinga-macos-x86_64/` e `dist/jinga-macos-x86_64.tar.gz`. O pacote tem o `bin/jinga` e as `.dylib` de fora do sistema em `lib/jinga/`, com caminhos `@executable_path/../lib/jinga/...`, reassinadas ad hoc;
    - instala com `cd dist/jinga-macos-x86_64 && sudo ./instalar.sh`. O sudo pede a senha do Mac no terminal.
 
    O resultado fica em `/usr/local`:
@@ -3969,14 +3970,14 @@ O Makefile tem ramo Darwin:
 
    **Se a suíte reprova, a ferramenta para em "a suite reprovou" e não instala.** Até a suíte do Mac fechar verde (ver 9.10), a instalação é pelo instalador, de dentro do repo. O ramo Darwin do `instalar.sh` instala o `./pool` compilado nesta máquina, o LSP (com o `node_modules`) e a doc:
    ```bash
-   cd ~/poolscript-lang && sudo ./instalar.sh
+   cd ~/poolscript-lang && sudo scripts/instalar.sh
    ```
    O `sudo make install` também tem ramo Darwin (sem o MIME, que é do Linux).
 4. **O dia a dia depois de cada mudança.** A regra do bump continua: toda mudança sobe a versão no mesmo commit, depois `make pool` e instalar.
    - Depois de instalar, derrube o servidor LSP antigo e o editor sobe o novo.
    - Nunca use `pkill -f` com o padrão na mesma linha: ele mata o próprio shell.
    ```bash
-   make pool && sudo ./instalar.sh
+   make pool && sudo scripts/instalar.sh
    kill $(pgrep -f "^node /usr/share/jinga/lsp/server.js")
    ```
 5. **O portão inteiro no Mac** (`make check` ou `compila.pr mac --portao`) precisa também do gcc de verdade, porque os alvos `analisa` e `avisos` são do gcc. Sem ele, o Makefile para com `no macOS: brew install gcc`.

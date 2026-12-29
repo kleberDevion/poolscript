@@ -97,7 +97,7 @@ Num WSL Debian recém-criado, por exemplo, não há nem `curl` nem compilador �
 e mesmo assim é uma linha só:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kleberDevion/poolscript/main/instalar.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/kleberDevion/poolscript/main/scripts/instalar.sh | sudo bash
 ```
 
 O instalador busca o pacote pronto do último release; não havendo release
@@ -186,7 +186,7 @@ a libpq entra estática, e a `libpq.a` referencia símbolos que moram na
 `libpgcommon.a`/`libpgport.a`, que só o segundo instala.
 
 A lista completa, que é a mesma que o `instalar.sh` usa quando compila sozinho,
-está em `DEPS_BUILD` no [`instalar.sh`](instalar.sh).
+está em `DEPS_BUILD` no [`instalar.sh`](scripts/instalar.sh).
 
 ```bash
 make pool      # gera bin/pool
@@ -288,5 +288,5 @@ minhalib`, onde quer que as libs estejam (`JINGA_HOME` incluso).
 
 ## Versionamento
 
-Versão mais recente — **20.1.0** (a fonte é `vm/ps_versao.h`; `jinga --version`
+Versão mais recente — **20.1.1** (a fonte é `vm/ps_versao.h`; `jinga --version`
 mostra a do binário).
