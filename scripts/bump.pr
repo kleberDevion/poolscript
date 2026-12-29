@@ -253,7 +253,9 @@ funct versao_em(arq, padrao) {
     return ""
 }
 # As versões distintas citadas nas linhas marcadas de `arq` (uma pode estar
-# em 20.0.2 e outra em 20.0.56, se a doc ficou pra trás em alguma).
+# em 20.0.2 e outra em 20.0.56, se a doc ficou pra trás em alguma). SÓ A
+# PRIMEIRA de cada linha: os exemplos que a linha cita depois (8.2.99 -> 8.3.0)
+# são história e não podem ser trocados pelo bump.
 funct versoes_marcadas(arq) {
     vistos = []
     linhas = os.readFile(arq).split("\n")
@@ -261,7 +263,9 @@ funct versoes_marcadas(arq) {
         if not tem_marca(linha, MARCA) {
             continue
         }
-        for each v in versoes_na_linha(linha) {
+        vs = versoes_na_linha(linha)
+        if len(vs) > 0 {
+            v = vs[0]
             if not (v in vistos) {
                 vistos.append(v)
             }
@@ -270,15 +274,15 @@ funct versoes_marcadas(arq) {
     return vistos
 }
 # Todos os X.Y.Z de uma linha: as palavras no separador de espaço/pontuação
-# que casam `d+.d+.ddd`.
+# que casam `d+.d+.d+` (o patch pode ter 1 a 3 dígitos: 20.0.2 e 20.0.51).
 funct versoes_na_linha(linha) {
     achadas = []
-    for each p in linha.split(" ").join("\n").split("`").join("\n").split("(").join("\n").split(")").join("\n").split(",").join("\n").split("\n") {
+    for each p in linha.replace([" ", "`", "(", ")", ",", "*", "\"", "'", "|"], "\n").split("\n") {
         partes = p.split(".")
         if len(partes) != 3 {
             continue
         }
-        if eh_numero(partes[0]) and eh_numero(partes[1]) and eh_numero(partes[2]) and len(partes[2]) == 3 {
+        if eh_numero(partes[0]) and eh_numero(partes[1]) and eh_numero(partes[2]) and len(partes[2]) <= 3 {
             if not (p in achadas) {
                 achadas.append(p)
             }
@@ -382,7 +386,22 @@ if __name__ == "main" {
         sys.exit(1)
     }
     if nova == atual {
-        post("a versão já é " + nova)
+        # Mesmo com a versão já atual, as linhas marcadas do JINGA-TUDO podem
+        # ter ficado numa versão antiga (foi o que aconteceu com a 20.0.2 presa
+        # na doc): alinha também aqui — é o bump que faz, não edição à mão.
+        trocou_algo = False
+        for each arq in MARCADOS {
+            for each velha in versoes_marcadas(arq) {
+                if velha != nova and troca_nos_marcados(MARCA, velha, nova) {
+                    trocou_algo = True
+                }
+            }
+        }
+        if trocou_algo {
+            post("  linhas marcadas de " + str(MARCADOS) + " alinhadas em " + nova)
+        } else {
+            post("a versão já é " + nova)
+        }
         sys.exit(0)
     }
     # Cada fonte pode ter ficado pra trás por conta própria: o commit 5323eff

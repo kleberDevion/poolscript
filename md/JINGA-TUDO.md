@@ -81,7 +81,7 @@ Cada linha traz a regra e o porquê.
 | `make check` inteiro verde antes de qualquer commit. Neste laptop, rodar em lotes ou na VPS. | `./testar` sozinho não pega doc, editor nem exemplos. |
 | Commitar cada pedaço fechado assim que o portão passa. | Em 2026-09-06 um rebase seu apagou do disco 12 arquivos sem commit. Salvou o autostash, não o assistente. |
 | Se o repositório mudar por baixo (rebase seu, edição no GitHub): parar, levantar `git status`, `git reflog` e `.git/rebase-merge/`, contar pra você e esperar. No conflito, a sua versão manda. | O rebase em curso é operação sua. |
-| Depois de instalar o servidor do editor, derrubar o processo antigo com `kill` no pid de `pgrep -f "^node /usr/local/share/jinga/lsp/server.js"`. Nunca pedir pra você recarregar, e nunca usar `pkill -f` com o padrão dentro do próprio comando (mata o shell). | O VS Code segue com o processo velho, você vê o comportamento antigo e conclui que nada mudou. |
+| Depois de instalar o servidor do editor, derrubar o processo antigo com `kill` no pid de `pgrep -f "^node /usr/share/jinga/lsp/server.js"`. Nunca pedir pra você recarregar, e nunca usar `pkill -f` com o padrão dentro do próprio comando (mata o shell). | O VS Code segue com o processo velho, você vê o comportamento antigo e conclui que nada mudou. |
 | Quando você disser "anota na trilha", escrever em `memory/trilha-de-dev.md` na hora e confirmar na resposta. | A trilha existe pra você não ter que lembrar o assistente. |
 
 #### Verdade e medição
@@ -223,7 +223,7 @@ Guia de referência para retomar o projeto. Cada exemplo `ps` abaixo foi rodado 
 | Bloco | `{ }`, e só isso. A indentação é estética. `:` não abre bloco (a única exceção é o guard `main`, ver 2.7.4) |
 | Motor | VM em C (`vm/`): lexer, parser (AST), compilador, bytecode e VM. No x86-64 cada funct vira código de máquina na primeira execução (`vm/ps_jit_x64.h`) |
 | Binário | `jinga` roda, `jpkg` gerencia pacotes. É o mesmo binário. `pool` e `psl` são atalhos antigos que continuam instalados |
-| Versão | A fonte é `vm/ps_versao.h`, hoje em `20.0.2`. O `./pool` e o `/usr/local/bin/jinga` respondem a mesma depois de `make pool` e da instalação (5.15) <!-- bump --> |
+| Versão | A fonte é `vm/ps_versao.h`, hoje em `20.1.0`. O `./pool` e o `/usr/bin/jinga` respondem a mesma depois de `make pool` e da instalação (5.15) <!-- bump --> |
 | Lista viva de keywords, builtins, módulos e exceções | `jinga --metadata` (JSON) |
 
 ### 2.2 Rodar e conferir
@@ -1167,7 +1167,7 @@ Números do binário medidos neste laptop em 2026-09-28:
 | Item | Valor |
 |---|---|
 | `./pool --version` | `Jinga 16.1.9 [PSVM] (2026-09-28) Runtime standalone` |
-| Arquivo | `./pool`, na raiz do repo, com 9.066.080 bytes (igual byte a byte ao `/usr/local/bin/jinga`) |
+| Arquivo | `./pool`, na raiz do repo, com 9.066.080 bytes (igual byte a byte ao `/usr/bin/jinga`) |
 | Dependências dinâmicas (`ldd ./pool`) | só `libm.so.6`, `libgmp.so.10` e `libc.so.6`, além do `linux-vdso` e do `ld-linux` |
 | Bibliotecas estáticas (Linux, via `-Wl,-Bstatic`) | sqlite, OpenSSL (libssl/libcrypto), libpng, zlib |
 | Bibliotecas estáticas (macOS) | os `.a` do Homebrew para OpenSSL e libpng; sqlite e zlib vêm do próprio macOS; gmp vem do Homebrew (`-lgmp`); desde `3c245e7` também os frameworks Security e CoreFoundation (raízes TLS do Keychain) |
@@ -1952,10 +1952,10 @@ Um servidor de linguagem só atende os três editores (VS Code, IntelliJ, Neovim
 
 | peça | onde fica | papel |
 |---|---|---|
-| `editor/vscode/server.js` | repositório; instalado em `/usr/local/share/jinga/lsp/` | o protocolo LSP |
+| `editor/vscode/server.js` | repositório; instalado em `/usr/share/jinga/lsp/` | o protocolo LSP |
 | `editor/vscode/analise.js` | idem (o `server.js` faz `require('./analise.js')`) | a análise |
 | dependências npm do servidor | `editor/vscode/node_modules` (não versionado; vem de `npm install`) | copiadas pelo `make install` pra `share/jinga/lsp/node_modules` |
-| `jinga-lsp` / `poolscript-lsp` | `/usr/local/bin` | o atalho que os editores chamam (o segundo é o nome antigo) |
+| `jinga-lsp` / `poolscript-lsp` | `/usr/bin` | o atalho que os editores chamam (o segundo é o nome antigo) |
 | `extension.js` | só na vsix | cliente do VS Code, que sobe o servidor |
 
 De onde vem cada resposta. Nada fica escrito à mão no servidor:
@@ -1979,7 +1979,7 @@ Regras dele que valem pro servidor:
 3. `<base>/docs`
 4. `docs` do diretório atual
 
-Com o `jinga` instalado em `/usr/local/bin`, a doc lida é `/usr/local/share/jinga/docs`. Com `./pool`, é a `docs/` do repositório.
+Com o `jinga` instalado em `/usr/bin`, a doc lida é `/usr/share/jinga/docs`. Com `./pool`, é a `docs/` do repositório.
 
 Comandos do binário que existem pra servir o editor (tirados de `docs/lsp.md` e do `jinga --help`):
 
@@ -2008,7 +2008,7 @@ sudo make install
 
 Com o binário compilado em OUTRA máquina (o `scp` do `pool` da VPS, que é como este laptop recebe o motor): `sudo make -o pool -o vm/ps_build.h install`. Sem o `-o`, o `vm/ps_build.h` (alvo `FORCE` com a data do dia) refeito num dia diferente do da última compilação daqui faz o make recompilar o motor inteiro aqui, como root, e o `./pool` e o `ps_build.h` ficam do root (aconteceu no 17.0.7, em 2026-10-08).
 
-O `make install` põe em `PREFIXO=/usr/local`:
+O `make install` põe em `PREFIXO=/usr` (o padrão; `/usr/local/bin` fica fora do PATH enxuto que programas como o RustDesk dão ao terminal):
 - `bin/jinga`, `bin/jpkg`, `bin/pool` e `bin/psl` (o mesmo binário);
 - `bin/jinga-lsp` e `bin/poolscript-lsp`;
 - `share/jinga/lsp/` (`server.js`, `analise.js` e os `node_modules` do servidor);
@@ -2021,7 +2021,7 @@ O servidor precisa do `node` no PATH, e o wrapper sai com erro se não houver. N
 **Depois de todo `make install`, derrubar o servidor que está rodando.** O editor segue com o processo antigo, e ele vê o comportamento velho. O cliente sobe o novo em segundos:
 
 ```bash
-for p in $(pgrep -f "^node /usr/local/share/jinga/lsp/server.js"); do kill $p; done
+for p in $(pgrep -f "^node /usr/share/jinga/lsp/server.js"); do kill $p; done
 ```
 
 Nunca use `pkill -f` com o padrão escrito no próprio comando: ele mata o shell que o roda.
@@ -2201,8 +2201,8 @@ language-servers = ["jinga"]
 
 | item | valor |
 |---|---|
-| versão da linguagem | **20.0.2** (fonte: `vm/ps_versao.h`) <!-- bump --> |
-| `./pool --version` | `Jinga 20.0.2 [PSVM] (<data da compilação>) Runtime standalone`; o `jinga` instalado em `/usr/local/bin` é o mesmo binário depois do `make install` (`cmp` igual em 2026-10-07) <!-- bump --> |
+| versão da linguagem | **20.1.0** (fonte: `vm/ps_versao.h`) <!-- bump --> |
+| `./pool --version` | `Jinga 20.1.0 [PSVM] (<data da compilação>) Runtime standalone`; o `jinga` instalado em `/usr/bin` é o mesmo binário depois do `make install` (`cmp` igual em 2026-10-07) <!-- bump --> |
 | versão da extensão do VS Code | 8.6.15 <!-- bump ext --> |
 | binário `./pool` | 9.091.808 bytes |
 | esta máquina | Linux Mint 22.3 (kernel 7.0.0-30), Acer Aspire A315-58, Intel i3-1115G4, 4 CPUs, 7,5 GiB de RAM, glibc 2.39, `perf_event_paranoid` = 4 (o `perf stat` roda com `sudo`), `/dev/kvm` presente |
@@ -2278,7 +2278,7 @@ make pool                 # o binário ./pool (o alvo continua se chamando pool)
 | `instala-vsix` | `vsix` + `code --install-extension ... --force` |
 | `nvim` | instala tema, syntax e `init.lua` em `~/.config/nvim` (backup datado se diferia) |
 | `intellij` | sincroniza a gramática, compila o jar, instala no IDEA e roda o teste do plugin |
-| `install` | instala `jinga`, `jpkg`, `pool`, `psl`, `jinga-lsp`, `poolscript-lsp`, o servidor e a doc em `PREFIXO` (padrão `/usr/local`) |
+| `install` | instala `jinga`, `jpkg`, `pool`, `psl`, `jinga-lsp`, `poolscript-lsp`, o servidor e a doc em `PREFIXO` (padrão `/usr`) |
 | `install-doc` | a doc em `PREFIXO/share/jinga/docs`: apaga a pasta e copia as páginas da árvore (o `install` chama) |
 | `install-mime` | tipo MIME `text/jinga` + ícone em `DADOS` (padrão `/usr/share`, pede root) |
 | `install-icone` | só a logo em `~/.local/share/icons` (sem root) |
@@ -2845,7 +2845,7 @@ O job `release` só roda se `linux` e `mac` passarem.
 
 ### 5.15 Versão e bump
 
-- **Fonte única:** `#define PS_VERSAO "20.0.2"` em `vm/ps_versao.h` <!-- bump -->. O comentário do header descreve a numeração em base 100: os dígitos 2 e 3 vão de 0 a 99 e, ao chegar em 100, zeram e somam 1 à esquerda (8.2.99 -> 8.3.0, 8.99.99 -> 9.0.0).
+- **Fonte única:** `#define PS_VERSAO "20.1.0"` em `vm/ps_versao.h` <!-- bump -->. O comentário do header descreve a numeração em base 100: os dígitos 2 e 3 vão de 0 a 99 e, ao chegar em 100, zeram e somam 1 à esquerda (8.2.99 -> 8.3.0, 8.99.99 -> 9.0.0).
 - O `scripts/bump.pr` soma 1 na casa pedida e não faz essa virada sozinho. Em X.Y.99, passar a versão exata.
 
 ```bash
@@ -2877,7 +2877,7 @@ jinga scripts/bump.pr patch|minor|major      # pelo conteúdo
 make pool                                    # a versão nova no binário
 make check                                   # na VPS; aqui, em lotes (5.6)
 sudo make install                            # binário, servidor LSP e doc instalados
-for p in $(pgrep -f "^node /usr/local/share/jinga/lsp/server.js"); do kill $p; done
+for p in $(pgrep -f "^node /usr/share/jinga/lsp/server.js"); do kill $p; done
 node editor/vscode/teste_servidor.js ./pool  # se mexeu no editor ou na doc
 git -c user.name=kleberDevion -c user.email=klebersantanadeoliveira07@gmail.com commit
 ```
@@ -2970,7 +2970,7 @@ O que o código e o CI já mostram do macOS:
 - **19.0.4 (2026-10-25): o UTF-8 inválido pela regra do Python, o trecho inteiro** (motor-35, resultado errado calado, e os-2). O `bytes.decode("utf-8", "replace")` punha um U+FFFD por byte do trecho inválido, e agora põe um por trecho, como o Python (a "U+FFFD Substitution of Maximal Subparts" do Unicode): `e2 82 28` dá `\ufffd(`. A frase do `UnicodeDecodeError`, no `decode` e no `os.readFile`, cita a faixa quando o trecho tem mais de um byte (`bytes in position 0-1`). Uma regra só (`utf8_porque` e `frase_utf8`, `vm/jinga_vm.c`); 72 combinações conferidas contra o Python 3.15 saem iguais. Casos em `teste/casos_libs.c`; o `teste/casos_python.c` regerado (os quatro casos pendentes do os-2 funcionam, e a regra dele saiu do gerador); a regra no capítulo 12 e na página do `decode`. Verde no Mac e na VPS: na VPS (dentro do `unshare --pid`, com o Neovim fora), a suíte com 10.349 casos com JIT, sem JIT, no `check-debug` e no `check-asan`, os portões e os roteiros, `analisa` e `avisos`; o P3 acusou só o hover do `e` do `catch` no exemplo novo da página do `decode` (editor-3, aberto), e as duas linhas entraram na catraca; no Mac, a suíte com 10.321 com JIT e sem, os conferidores, o P1, o P2 e o P3 com a catraca nova. Bench contra o 19.0.3 (`perf stat`): os outros 12 casos dentro de ±0,05%, e a `partida` sem JIT +0,31%, dentro da regra de ±0,5%.
 - **20.0.0 (2026-10-25): o `os.code` sai (decisão dele), e o `os.mkdir` faz o que o `os.makedirs` do Python faz** (os-3 e os-5, os dois últimos da seção `os`). Major, porque quebra quem usa `os.code`. O `os.code` abria o primeiro editor que achava no `PATH` (`code`, `cursor`, `zed`, `nano` ou `vim`) e deixava o editor rodando solto; na rodada da VPS do conserto do `mkdir`, o exemplo da página abriu o `nano`, e a tela dele caiu na saída do P1. Saíram a função (com o ramo do Windows), a página, a linha da tabela do `docs/libs_utilitarias.md`, os "Relacionados" do `cmd` e do `run`, a linha do `code` e o `code` de mentira do `scripts/mede_retornos.pr` e os dois comentários do `teste/cobre_stdlib.pr`. O `os.code()` dá `AttributeError: module 'os' has no attribute 'code'`, no `--check` e rodando, na mesma linha. No `mkdir`: a pasta do meio que não pode ser criada (um arquivo no caminho) é o erro, com o caminho até ela, e nada depois dela é criado (`f/g/h` com `f` arquivo citava `f/g/h`, e o Python cita `f/g`); o `.` no fim volta sem erro quando a pasta de cima acabou de ser criada (`b/f/.` criava `b/f` e dava `File exists`). 13 formas conferidas contra o `os.makedirs` do Python 3.15 saem iguais, com JIT e sem. Achados no caminho: o teste-13 (o grupo `os` do `mede_retornos.pr` não gravava desde o 17.0.19, porque media o `loadFile` de um PNG com `mode="r"`, que dá `UnicodeDecodeError`; agora mede um texto) e o doc-24, fechado por decisão dele (o comentário do exemplo do `loadFile` diz o `UnicodeDecodeError`, e o motor fica). As tabelas medidas foram regeradas: a das aridades no Mac (saem a linha e as oito frases do `code`) e a dos retornos na VPS (sai a linha do `code`). Casos em `teste/casos_libs.c`; o `teste/casos_python.c` regerado (os três casos pendentes funcionam, e a regra do `mkdir` saiu do gerador); o exemplo na página do `mkdir`. Verde no Mac e na VPS: na VPS (dentro do `unshare --pid`, com o Neovim fora), a suíte com 10.353 casos com JIT, sem JIT, no `check-debug` e no `check-asan`, os portões e os roteiros (o `exemplos_roda` vermelho só no `types.pr`, decisão dele), `analisa` e `avisos`; no Mac, a suíte com 10.325 com JIT e sem, os conferidores, as aridades, o P1, o P2, o P3 e a gramática. Bench contra o 19.0.4 (`perf stat`): o `chamada` dá +1,41% sem JIT e +1,55% com, e o `lista_indice` +1,58% e +1,23%; com 64 bytes a mais de ambiente, os dois binários trocam de valor (cada um tem os mesmos dois níveis: é a posição da pilha, não código mais caro). A `partida` vai de −0,46% a +1,11% com o ambiente acolchoado de 16 em 16 bytes (medido com os binários da primeira rodada, antes da tabela de retornos nova); os outros 10 casos ficam dentro de ±0,35%.
 - **20.0.1 (2026-10-25): o `Parsing.string` junta todo branco, pela régua do `split`** (motor-27, achado pelo gerador do P4). O `par_string` andava por byte e só juntava o espaço, o tab, o `\n` e o `\r`: `Parsing.string("a" + chr(12288) + "b")` devolvia o texto com o U+3000 no meio. Agora anda por caractere e usa a régua de branco da linguagem, a do `split()` e do `isspace` (`cp_eh_branco`, `vm/jinga_vm.c`): os 11 brancos medidos (U+3000, U+0085, `\x0b`, `\x0c`, U+00A0, U+2028, U+2029, U+1680, U+2000, U+202F, U+205F) viram um espaço, com JIT e sem, e os separadores U+001C a U+001F ficam no texto, como no `split()`. A página do `Parsing.string` diz a régua (o `" ".join(s.split())` do Python, menos esses quatro), com um exemplo que o P1 confere; o oráculo do `teste/geradores/python_doc.pr` segue a doc, e a regra que ligava a divergência ao motor-27 saiu. Casos em `teste/casos_libs.c`; o `teste/casos_python.c` regerado (os 32 casos pendentes funcionam, e só eles mudaram; sobram 2 pendentes, do motor-26 e do motor-28). Verde no Mac e na VPS: na VPS (dentro do `unshare --pid`, com o Neovim fora), a suíte com 10.357 casos com JIT, sem JIT, no `check-debug` e no `check-asan`, os portões e os roteiros (o `exemplos_roda` vermelho só no `types.pr`, decisão dele), `analisa` e `avisos`; no Mac, a suíte com 10.329 com JIT e sem, os conferidores, as aridades, o P1, o P2, o P3 e a gramática. Bench contra o 20.0.0 (`perf stat`): os 12 casos dentro de ±0,07%, e a `partida` −0,50% com JIT e −0,63% sem.
-- Versão da linguagem **20.0.2** no repo e no binário instalado (`./pool --version` e `jinga --version` respondem `Jinga 20.0.2 [PSVM] (<data da compilação>) Runtime standalone`) <!-- bump -->
+- Versão da linguagem **20.1.0** no repo e no binário instalado (`./pool --version` e `jinga --version` respondem `Jinga 20.1.0 [PSVM] (<data da compilação>) Runtime standalone`) <!-- bump -->
 - Extensão do editor: **8.6.15** (`editor/vscode/package.json`) <!-- bump ext -->
 - **O P3 e o lote 1 do P4 entraram juntos no `main` (2026-10-23, à noite)**, depois da rodada na VPS sobre o ramo, dentro do `unshare --pid`: a suíte com 10.062 casos com JIT, sem JIT e no `check-debug`; os portões só com as falhas conhecidas (`check` 41, `roda` 63, P2 492, P3 1.207 em 1.369 blocos, a gramática 10 em 61 s); LSP, depurador, Neovim (fora do `unshare`), `analisa`, `avisos` e o e2e local ok. A VPS tinha voltado a um estado sem o `bubblewrap`, e o portão `roda` parou vermelho dizendo isso, como deve; ele foi instalado de novo. No Mac, o `make check` roda com `sh -c 'ulimit -Hs 8192; ulimit -s 8192; make check'` (sem o teto duro, o `make` da Apple sobe a pilha dos filhos pra 64 MB, e a suíte para nos 6 casos do motor-1); ele para no `cli_roda` (motor-10).
 - Último commit de código no `main`: o 18.0.0 (`ef90f6c`, 2026-10-23, o `.type()` sai), sobre o 17.0.20 (`11aefc6`, 2026-10-17, a jinker serve arquivo); entre os dois, os portões e o estado (o P1 em `b09ff6b` e `ec7f562`, o P2 em `0d107a9`). Antes deles, a logo nova (`aca400d`, extensão 8.6.12), sobre o 17.0.19 (`58ae207`, Plano 6, lote 8, 2026-10-15), que levou o ramo `obra/lote8` num commit só, sobre o 17.0.18 (`with`, 2026-10-14, subido do Linux). No `2a668b9` (17.0.11) entrou, por engano meu (`git add -A`), o seu rename `examples/action.pr` → `examples/funct.pr` que estava na árvore (100% igual); desde então o commit leva só a lista de arquivos do lote. No `0262aac` (estado, 2026-10-18) entrou, por engano meu, a versão velha do `scripts/confere_saida_doc.pr`, que estava no índice desde a sessão anterior (eu não olhei o índice antes do commit); saiu no commit seguinte, e ele entra com o P1. Fora do controle de versão ficam só arquivos seus (`examples/s.pr`), que nunca entram em commit. A sua mudança em `vm/ps_lexer.c` (de 2026-10-12: `with` sai das palavras reservadas) entrou no 17.0.18, por ordem sua de 2026-10-14.
@@ -3977,7 +3977,7 @@ O Makefile tem ramo Darwin:
    - Nunca use `pkill -f` com o padrão na mesma linha: ele mata o próprio shell.
    ```bash
    make pool && sudo ./instalar.sh
-   kill $(pgrep -f "^node /usr/local/share/jinga/lsp/server.js")
+   kill $(pgrep -f "^node /usr/share/jinga/lsp/server.js")
    ```
 5. **O portão inteiro no Mac** (`make check` ou `compila.pr mac --portao`) precisa também do gcc de verdade, porque os alvos `analisa` e `avisos` são do gcc. Sem ele, o Makefile para com `no macOS: brew install gcc`.
    ```bash
@@ -4162,7 +4162,7 @@ Os timers da Tecsol (`~/.config/systemd/user`) não sobem no Mac, porque o macOS
 ```bash
 jinga --version                                  # Jinga <a do vm/ps_versao.h> [PSVM] (<data da compilacao>) Runtime standalone
 jinga -e 'import sys; post(sys.platform())'      # darwin
-which jinga jpkg jinga-lsp                       # /usr/local/bin/...
+which jinga jpkg jinga-lsp                       # /usr/bin/...
 cd ~/poolscript-lang
 ./testar                                         # a última linha tem que dizer "0 falharam"
 JINGA_JIT=0 ./testar
