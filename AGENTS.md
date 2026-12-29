@@ -16,6 +16,14 @@ O estado corrente do repo é `git log --oneline -5` — não confie em suposiç�
   não evite o pedido por causa dela.
 - Não mexa em arquivos, projetos ou diretórios dele fora do pedido. Anote o
   que aprendeu na doc certa, não no meio dos arquivos dele.
+- **Não dê por resolvido o que não rodou, e não diga "zero pendências"** —
+  ele odeia. Mostre a saída do que rodou e o que ficou faltando.
+- **Erro de escrita hardcoded, de conferência, de gestão de memória ou de
+  limite de array com quantidade em bytes é bobagem imperdoável ("coisa de
+  mangolóide").** Ele releva erro sério; não releva os bobões. Conferir o
+  valor/convenção antes de escrever (ex.: 1 KB = 1024 bytes, IO_BUF = 1<<16),
+  não repetir literal mágico já definido no repo, não copiar/presum pra
+  caminho que não existe. Antes de entregar, releia o próprio diff.
 
 ## Regras da modularização da VM (`vm/jinga_vm.c`)
 
