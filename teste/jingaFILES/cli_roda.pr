@@ -1989,6 +1989,17 @@ for each velha in [".ps", ".psl", ".p"]
             r["rc"] != 0 and not os.exists(PASTA + "/naodeve2" + EXE))
 }
 
+# `.jg` e `.jin` tbm sao extensoes aceitas (alem de `.pr`).
+for each nova in [".jg", ".jin"]
+{
+    alvo = "novo" + nova
+    os.writeFile(PASTA + "/" + alvo, "post(\"rodou-" + nova + "\")\n")
+    r = roda([POOL, alvo])
+    confere("rodar " + nova + " e aceito", r["rc"] == 0 and ("rodou-" + nova) in r["saida"])
+    r = roda([POOL, "--check", alvo])
+    confere("--check aceita " + nova, r["rc"] == 0)
+}
+
 os.writeFile(PASTA + "/outra.txt", "post(\"extensao estranha roda\")\n")
 r = roda([POOL, "outra.txt"])
 confere("extensao QUALQUER continua rodando — a recusa e so das tres de antes",
