@@ -125,10 +125,12 @@ static int eh_pacote_pasta(const char *caminho)
 {
     if (!eh_dir(caminho)) return 0;
     char init[1400];
-    snprintf(init, sizeof(init), "%s/__init__%s", caminho, PS_EXT);
-    if (existe(init)) return 1;
-    snprintf(init, sizeof(init), "%s/__init__.pr", caminho);
-    return existe(init);
+    for (int e = 0; e < 3; e++) {
+        const char *ext = e == 0 ? PS_EXT : e == 1 ? PS_EXT_JG : PS_EXT_JIN;
+        snprintf(init, sizeof(init), "%s/__init__%s", caminho, ext);
+        if (existe(init)) return 1;
+    }
+    return 0;
 }
 /* copia arvore de diretorios (recursivo), sem system() */
 static int copia_arvore(const char *src, const char *dst)
@@ -207,8 +209,8 @@ static int nome_instalado(const char *dir, const char *entrada, int lib,
                           char *nome, size_t cap)
 {
     if (ps_eh_fonte(entrada)) {
-        size_t l = strlen(entrada);
-        snprintf(nome, cap, "%.*s", (int)(l - PS_EXT_TAM), entrada);
+        snprintf(nome, cap, "%s", entrada);
+        ps_tira_ext(nome);
         return 1;
     }
     if (!lib || !strcmp(entrada, ".") || !strcmp(entrada, "..")) return 0;
@@ -707,13 +709,26 @@ int ps_pkg_install(const char *target, int modo)
 /* ── uninstall ──────────────────────────────────────────────────────────── */
 
 /* remove comando ou lib; devolve 1 se removeu, 0 se nao havia, -1 se falhou */
+static int existe_fonte_em(const char *dir, const char *nome, char *out, size_t cap)
+{
+    for (int e = 0; e < 3; e++) {
+        const char *ext = e == 0 ? PS_EXT : e == 1 ? PS_EXT_JG : PS_EXT_JIN;
+        int n = snprintf(out, cap, "%s/%s%s", dir, nome, ext);
+        if (n >= 0 && (size_t)n < cap && existe(out)) return 1;
+    }
+    return 0;
+}
+
 static int remove_categoria(const char *home, const char *nome, int lib)
 {
     char ps[1300];
-    snprintf(ps, sizeof(ps), "%s/%s/%s%s", home, lib ? "libs" : "commands", nome, PS_EXT);
     int achou = 0, erro = 0;
-    if (existe(ps)) {
-        if (unlink(ps) == 0) achou = 1; else erro = 1;
+    for (int e = 0; e < 3; e++) {
+        const char *ext = e == 0 ? PS_EXT : e == 1 ? PS_EXT_JG : PS_EXT_JIN;
+        snprintf(ps, sizeof(ps), "%s/%s/%s%s", home, lib ? "libs" : "commands", nome, ext);
+        if (existe(ps)) {
+            if (unlink(ps) == 0) achou = 1; else erro = 1;
+        }
     }
     if (lib) {
         char pasta[1300];
@@ -741,11 +756,12 @@ int ps_pkg_uninstall(const char *nome, int categoria)
     if (pkg_dirs(home, sizeof(home)) != 0) return 1;
 
     char pcmd[1300], plib[1300], plibdir[1300];
-    snprintf(pcmd, sizeof(pcmd), "%s/commands/%s%s", home, nome, PS_EXT);
-    snprintf(plib, sizeof(plib), "%s/libs/%s%s", home, nome, PS_EXT);
+    char dir_cmd[1300], dir_lib[1300];
+    snprintf(dir_cmd, sizeof(dir_cmd), "%s/commands", home);
+    snprintf(dir_lib, sizeof(dir_lib), "%s/libs", home);
+    int tem_cmd = existe_fonte_em(dir_cmd, nome, pcmd, sizeof(pcmd));
     snprintf(plibdir, sizeof(plibdir), "%s/libs/%s", home, nome);
-    int tem_cmd = existe(pcmd);
-    int tem_lib = existe(plib) || eh_pacote_pasta(plibdir);
+    int tem_lib = existe_fonte_em(dir_lib, nome, plib, sizeof(plib)) || eh_pacote_pasta(plibdir);
 
     if (categoria == PS_PKG_LIB) {
         if (!tem_lib) { fprintf(stderr, "Erro: lib '%s' nao esta instalada\n", nome); return 1; }

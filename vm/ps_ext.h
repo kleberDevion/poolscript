@@ -10,16 +10,22 @@
  * regra são cinco chances de uma envelhecer sozinha; e o `psl` já gravava
  * `.ps` cravado, ignorando as outras duas.
  *
- * Hoje a extensão é UMA: `.pr`. Quem precisa dela pergunta aqui.
+ * Hoje as extensões ACEITAS são `.pr`, `.jg` e `.jin` (`.pr` é a principal,
+ * a que se acrescenta a um nome sem extensão). Quem precisa delas pergunta aqui.
  */
 #ifndef PS_EXT_H
 #define PS_EXT_H
 
 #include <string.h>
 
-/* A extensão dos arquivos da linguagem, com o ponto. */
+/* Extensões ACEITAS da linguagem, com o ponto. `.pr` é a principal (o `PS_EXT`
+ * que se acrescenta a um nome sem extensão e o que vai em arquivo novo);
+ * `.jg` e `.jin` são aceitas no lugar dela em qualquer ponto do motor.
+ * São literais soltos — nada de tabela de ponteiros nem de índice. */
 #define PS_EXT      ".pr"
 #define PS_EXT_TAM  3
+#define PS_EXT_JG   ".jg"
+#define PS_EXT_JIN  ".jin"
 
 /* As extensões que a linguagem usava antes. Não são aceitas em lugar nenhum —
  * existem só pra o motor RECONHECER o arquivo velho e dizer o conserto, em vez
@@ -27,11 +33,24 @@
 #define PS_EXTS_VELHAS_N 3
 static const char *const PS_EXTS_VELHAS[PS_EXTS_VELHAS_N] = { ".ps", ".psl", ".p" };
 
-/* 1 = o nome termina na extensão da linguagem. */
+/* 1 = o nome termina numa das extensões da linguagem (`.pr`, `.jg` ou `.jin`). */
 static inline int ps_eh_fonte(const char *nome)
 {
     size_t l = nome ? strlen(nome) : 0;
-    return l > PS_EXT_TAM && strcmp(nome + l - PS_EXT_TAM, PS_EXT) == 0;
+    if (l > PS_EXT_TAM && strcmp(nome + l - PS_EXT_TAM, PS_EXT) == 0) return 1;
+    if (l > PS_EXT_TAM && strcmp(nome + l - PS_EXT_TAM, PS_EXT_JG) == 0) return 1;
+    if (l > PS_EXT_TAM + 1 && strcmp(nome + l - (PS_EXT_TAM + 1), PS_EXT_JIN) == 0) return 1;
+    return 0;
+}
+
+/* 1 = o arquivo é o ponto de entrada de um pacote (`__init__.pr`, `__init__.jg`
+ * ou `__init__.jin` no fim do caminho). */
+static inline int ps_eh_init(const char *caminho)
+{
+    if (!caminho) return 0;
+    const char *b = strrchr(caminho, '/');
+    b = b ? b + 1 : caminho;
+    return strncmp(b, "__init__", 8) == 0 && ps_eh_fonte(b);
 }
 
 /* A extensão VELHA com que o nome termina, ou NULL. */
@@ -51,7 +70,9 @@ static inline void ps_tira_ext(char *out)
 {
     char *ext = strrchr(out, '.');
     if (!ext || ext == out) return;
-    if (strcmp(ext, PS_EXT) == 0 || ps_ext_velha(out)) *ext = '\0';
+    if (strcmp(ext, PS_EXT) == 0 || strcmp(ext, PS_EXT_JG) == 0
+            || strcmp(ext, PS_EXT_JIN) == 0 || ps_ext_velha(out))
+        *ext = '\0';
 }
 
 #endif /* PS_EXT_H */

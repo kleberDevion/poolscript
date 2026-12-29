@@ -16602,9 +16602,7 @@ static int membro_de_modulo(VM *vm, Value alvo, const char *nome, Value *out)
          * módulo é mesmo o `__init__` de um pacote (o caminho termina em
          * `/__init__.pr`); um módulo solto não ganha submódulos. */
         if (m->caminho) {
-            const char *suf = "/__init__" PS_EXT;
-            size_t lc = strlen(m->caminho), ls = strlen(suf);
-            if (lc > ls && strcmp(m->caminho + lc - ls, suf) == 0) {
+            if (ps_eh_init(m->caminho)) {
                 Value sub;
                 if (carrega_submodulo_ps(vm, m->caminho, nome, &sub) == 0) {
                     *out = sub;
@@ -22035,10 +22033,13 @@ static void pasta_libs(char *out, size_t cap)
  * acha `menu/cores.pr`. */
 static int fonte_ou_pacote(const char *local, const char *rel, char *saida, size_t cap)
 {
-    int ns = snprintf(saida, cap, "%s/%s%s", local, rel, PS_EXT);
-    if (ns >= 0 && (size_t)ns < cap && fonte_existe(saida)) return 0;
-    ns = snprintf(saida, cap, "%s/%s/__init__%s", local, rel, PS_EXT);
-    if (ns >= 0 && (size_t)ns < cap && fonte_existe(saida)) return 0;
+    for (int e = 0; e < 3; e++) {
+        const char *ext = e == 0 ? PS_EXT : e == 1 ? PS_EXT_JG : PS_EXT_JIN;
+        int ns = snprintf(saida, cap, "%s/%s%s", local, rel, ext);
+        if (ns >= 0 && (size_t)ns < cap && fonte_existe(saida)) return 0;
+        ns = snprintf(saida, cap, "%s/%s/__init__%s", local, rel, ext);
+        if (ns >= 0 && (size_t)ns < cap && fonte_existe(saida)) return 0;
+    }
     return -1;
 }
 static int acha_modulo_ps_em(const char *dir_modulo, const char *dir_script,
@@ -22057,15 +22058,15 @@ static int acha_modulo_ps_em(const char *dir_modulo, const char *dir_script,
              * mesmo arquivo. Recusar aqui é o que faz o `carrega_modulo_ps`
              * dizer que a extensão mudou. */
             if (ps_ext_velha(spec)) return -1;
-            /* como escrito, e depois com a extensão da linguagem */
-            static const char *EXTS_C[] = { "", PS_EXT };
+            /* como escrito, e depois com cada extensão aceita da linguagem */
             char base[PS_CAMINHO_MAX];
             if (ps_caminho_absoluto(spec)) snprintf(base, sizeof(base), "%s", spec);
             else snprintf(base, sizeof(base), "%s/%s", dir_modulo[0] ? dir_modulo : ".", spec);
-            for (size_t e = 0; e < sizeof(EXTS_C) / sizeof(EXTS_C[0]); e++) {
+            for (int e = -1; e < 3; e++) {
                 /* caminho longo demais pro buffer: o que sobrou não é o
                  * arquivo pedido, e testar o pedaço acharia outro. */
-                int n = snprintf(saida, cap, "%s%s", base, EXTS_C[e]);
+                const char *ext = e < 0 ? "" : e == 0 ? PS_EXT : e == 1 ? PS_EXT_JG : PS_EXT_JIN;
+                int n = snprintf(saida, cap, "%s%s", base, ext);
                 if (n < 0 || (size_t)n >= cap) continue;
                 if (fonte_existe(saida)) return 0;
             }
@@ -22085,8 +22086,7 @@ static int acha_modulo_ps_em(const char *dir_modulo, const char *dir_script,
     /* a extensão da linguagem, tentada em cada local da ordem de resolução.
      * `fonte_existe` olha o embutido (executável gerado) e depois o disco —
      * e só arquivo comum: `fopen("rb")` abria pasta. */
-    static const char *EXTS[] = { PS_EXT };
-    const size_t N_EXTS = sizeof(EXTS) / sizeof(EXTS[0]);
+    const size_t N_EXTS = 3;
     if (nivel > 0) {
         char base[PS_CAMINHO_MAX];
         snprintf(base, sizeof(base), "%s", dir_modulo[0] ? dir_modulo : ".");
@@ -22096,7 +22096,8 @@ static int acha_modulo_ps_em(const char *dir_modulo, const char *dir_script,
             else { snprintf(base, sizeof(base), "%s", ".."); }
         }
         for (size_t e = 0; e < N_EXTS; e++) {
-            int ns = snprintf(saida, cap, "%s/%s%s", base, rel, EXTS[e]);
+            int ns = snprintf(saida, cap, "%s/%s%s", base, rel,
+                              e == 0 ? PS_EXT : e == 1 ? PS_EXT_JG : PS_EXT_JIN);
             if (ns < 0 || (size_t)ns >= cap) continue;    /* cortado não é o arquivo */
             if (fonte_existe(saida)) return 0;
         }
@@ -22127,7 +22128,8 @@ static int acha_modulo_ps_em(const char *dir_modulo, const char *dir_script,
             if (strncmp(p, PREFIXOS_LIBS[k], np) == 0 && p[np]) { nome_lib = p + np; break; }
         }
         for (size_t e = 0; e < N_EXTS; e++) {
-            int ns = snprintf(saida, cap, "%s/%s%s", libdir, nome_lib, EXTS[e]);
+            int ns = snprintf(saida, cap, "%s/%s%s", libdir, nome_lib,
+                              e == 0 ? PS_EXT : e == 1 ? PS_EXT_JG : PS_EXT_JIN);
             if (ns < 0 || (size_t)ns >= cap) continue;
             if (fonte_existe(saida)) return 0;
         }
@@ -22142,7 +22144,8 @@ static int acha_modulo_ps_em(const char *dir_modulo, const char *dir_script,
      * vizinho dava "No module named 'smtp'". */
     if (dir_modulo[0] && strcmp(dir_modulo, dir_script) != 0) {
         for (size_t e = 0; e < N_EXTS; e++) {
-            int ns = snprintf(saida, cap, "%s/%s%s", dir_modulo, rel, EXTS[e]);
+            int ns = snprintf(saida, cap, "%s/%s%s", dir_modulo, rel,
+                              e == 0 ? PS_EXT : e == 1 ? PS_EXT_JG : PS_EXT_JIN);
             if (ns < 0 || (size_t)ns >= cap) continue;
             if (fonte_existe(saida)) return 0;
         }
@@ -22151,7 +22154,8 @@ static int acha_modulo_ps_em(const char *dir_modulo, const char *dir_script,
     /* depois: arquivo do projeto (raiz = dir do entry) */
     if (dir_script[0]) {
         for (size_t e = 0; e < N_EXTS; e++) {
-            int ns = snprintf(saida, cap, "%s/%s%s", dir_script, rel, EXTS[e]);
+            int ns = snprintf(saida, cap, "%s/%s%s", dir_script, rel,
+                              e == 0 ? PS_EXT : e == 1 ? PS_EXT_JG : PS_EXT_JIN);
             if (ns < 0 || (size_t)ns >= cap) continue;
             if (fonte_existe(saida)) return 0;
         }
@@ -22582,19 +22586,14 @@ static int estrela_modulo_de_em(EstrelaCtx *ctx, const char *mod, const PSModulo
                 memcpy(pkg, mod, lp); pkg[lp] = '\0';
                 snprintf(sub, sizeof(sub), "%s", ponto + 1);
                 if (acha_modulo_ps_em(ctx->dir_modulo, ctx->dir_script, pkg, caminho, PS_CAMINHO_MAX) == 0) {
-                    const char *suf = "/__init__" PS_EXT;
-                    size_t lc = strlen(caminho), ls = strlen(suf);
-                    if (lc > ls && strcmp(caminho + lc - ls, suf) == 0) {
+                    if (ps_eh_init(caminho)) {
                         char pasta[PS_CAMINHO_MAX];
                         snprintf(pasta, sizeof(pasta), "%s", caminho);
                         char *b = ps_ultimo_sep(pasta); if (b) *b = '\0';
                         char rel[512];
                         snprintf(rel, sizeof(rel), "%s", sub);
                         for (char *q = rel; *q; q++) if (*q == '.') *q = '/';
-                        int ns = snprintf(caminho, PS_CAMINHO_MAX, "%s/%s%s", pasta, rel, PS_EXT);
-                        if (ns < 0 || (size_t)ns >= PS_CAMINHO_MAX || !fonte_existe(caminho))
-                            ns = snprintf(caminho, PS_CAMINHO_MAX, "%s/%s/__init__%s", pasta, rel, PS_EXT);
-                        if (ns < 0 || (size_t)ns >= PS_CAMINHO_MAX || !fonte_existe(caminho))
+                        if (fonte_ou_pacote(pasta, rel, caminho, PS_CAMINHO_MAX) != 0)
                             return ctx->so_checa ? 3 : 0;
                     } else return ctx->so_checa ? 3 : 0;
                 } else return ctx->so_checa ? 3 : 0;
@@ -22754,10 +22753,7 @@ static int carrega_submodulo_ps(VM *vm, const char *pacote_caminho, const char *
     snprintf(rel, sizeof(rel), "%s", p);
     for (char *q = rel; *q; q++) if (*q == '.') *q = '/';
     char caminho[PS_CAMINHO_MAX];
-    int ns = snprintf(caminho, sizeof(caminho), "%s/%s%s", pasta, rel, PS_EXT);
-    if (ns < 0 || (size_t)ns >= sizeof(caminho) || !fonte_existe(caminho))
-        ns = snprintf(caminho, sizeof(caminho), "%s/%s/__init__%s", pasta, rel, PS_EXT);
-    if (ns < 0 || (size_t)ns >= sizeof(caminho) || !fonte_existe(caminho)) return -1;
+    if (fonte_ou_pacote(pasta, rel, caminho, sizeof(caminho)) != 0) return -1;
     /* o carregador comum precisa da chave: o caminho do arquivo basta. O
      * marcador \x01 diz que já é caminho (não nome lógico); o `carrega_modulo_ps`
      * o descarta do `__name__`. */

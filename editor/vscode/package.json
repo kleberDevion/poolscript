@@ -3,7 +3,7 @@
   "displayName": "Jinga",
   "description": "Suporte à linguagem Jinga: realce, autocomplete que sabe o tipo (métodos por tipo, argumentos nomeados, libs instaladas), hover, definição, diagnóstico e depurador.",
   "homepage": "https://github.com/kleberDevion/poolscript/blob/main/editor/vscode/README.md",
-  "version": "8.6.16",
+  "version": "8.6.17",
   "publisher": "KleberSantanadeOliveira",
   "engines": {
     "vscode": "^1.75.0"
@@ -26,7 +26,9 @@
           "jinga"
         ],
         "extensions": [
-          ".pr"
+          ".pr",
+          ".jg",
+          ".jin"
         ],
         "configuration": "./language-configuration.json",
         "icon": {

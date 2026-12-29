@@ -4919,8 +4919,7 @@ static void tp_mod_visivel(const char *enc, char *buf, size_t cap)
         const char *spec = enc + 1;
         const char *b = ps_ultimo_sep(spec);
         snprintf(buf, cap, "%s", b ? b + 1 : spec);
-        size_t l = strlen(buf);
-        if (l > 3 && !strcmp(buf + l - 3, ".pr")) buf[l - 3] = '\0';
+        ps_tira_ext(buf);
         return;
     }
     while (*enc == '.') enc++;
@@ -4986,9 +4985,7 @@ static int modulo_exporta(const PSModuloAst *ma, const char *nome)
 static int modulo_submodulo(C *c, const PSModuloAst *ma, const char *vis, const char *nome)
 {
     if (!c->resolve || !c->resolve->modulo_de || !ma || !ma->caminho || !nome) return 0;
-    const char *suf = "/__init__" PS_EXT;
-    size_t lc = strlen(ma->caminho), ls = strlen(suf);
-    if (!(lc > ls && strcmp(ma->caminho + lc - ls, suf) == 0)) return 0;
+    if (!ps_eh_init(ma->caminho)) return 0;
     char submod[512];
     snprintf(submod, sizeof(submod), "%s.%s", vis ? vis : "", nome);
     const PSModuloAst *sa = NULL;
@@ -4999,9 +4996,7 @@ static int modulo_submodulo(C *c, const PSModuloAst *ma, const char *vis, const 
 static const PSModuloAst *modulo_submodulo_ast(C *c, const PSModuloAst *ma, const char *vis, const char *nome)
 {
     if (!c->resolve || !c->resolve->modulo_de || !ma || !ma->caminho || !nome) return NULL;
-    const char *suf = "/__init__" PS_EXT;
-    size_t lc = strlen(ma->caminho), ls = strlen(suf);
-    if (!(lc > ls && strcmp(ma->caminho + lc - ls, suf) == 0)) return NULL;
+    if (!ps_eh_init(ma->caminho)) return NULL;
     char submod[512];
     snprintf(submod, sizeof(submod), "%s.%s", vis ? vis : "", nome);
     const PSModuloAst *sa = NULL;
