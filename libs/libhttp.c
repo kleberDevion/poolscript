@@ -62,7 +62,13 @@ static int parse_url(const char *url, int *https, char *host, size_t hcap,
     else return -1;
 
     size_t i = 0;
-    while (*url && *url != '/' && *url != ':' && i < hcap - 1) host[i++] = *url++;
+    if (*url == '[') {                       /* IPv6 literal: [::1]:porta */
+        url++;
+        while (*url && *url != ']' && i < hcap - 1) host[i++] = *url++;
+        if (*url == ']') url++;
+    } else {
+        while (*url && *url != '/' && *url != ':' && i < hcap - 1) host[i++] = *url++;
+    }
     host[i] = '\0';
     if (i == 0) return -1;
     if (*url == ':') {
@@ -95,9 +101,9 @@ static int espera_conecta(int fd, int timeout)
 
 /* connect() bloqueante interrompido por sinal (EINTR): no Linux, a conexao
  * continua assincrona; espera com poll + SO_ERROR em vez de derrubar o request.
- * Codigo POSIX, usado tanto no Linux quanto no Android. */
+ * Codigo POSIX, usado tanto no Linux quanto no Android. `ms` <= 0 = sem prazo. */
 static int conecta_com_eintr(int fd, const struct sockaddr *sa,
-                             int salen, int timeout)
+                             int salen, int ms)
 {
     int rc;
     do { rc = connect(fd, sa, (socklen_t)salen); }
@@ -105,9 +111,144 @@ static int conecta_com_eintr(int fd, const struct sockaddr *sa,
     if (rc == 0 || errno == EISCONN) return 0;
 #if !defined(_WIN32)
     if (errno == EINPROGRESS || errno == EALREADY)
-        return espera_conecta(fd, timeout);
+        return espera_conecta(fd, ms / 1000 + (ms % 1000 ? 1 : 0));
 #endif
     return -1;
+}
+
+/* happy-eyeballs por POP3: o DNS devolve os endereços na ordem do sistema
+ * (IPv6 primeiro no Linux). Um AAAA que NÃO responde era esperado o connect
+ * inteiro (o `timeout=`, 30 s por padrão; medido 10,2 s em
+ * api.megalink.net.br contra um IPv4 que responde em 32 ms) antes de tentar o
+ * IPv4. Agora as duas famílias conectam juntas: o IPv4 tenta `atraso` ms
+ * depois do IPv6 e a PRIMEIRA que abrir ganha; as outras fecham. O mesmo
+ * segundo endereço de uma família só entra depois do primeiro falhar — o
+ * atraso é só para a família que ainda não começou. */
+#define HE_ATRASO_MS 250
+
+/* relógio monotônico em ms, só pra o prazo do happy-eyeballs */
+#if defined(_WIN32)
+static long long he_agora_ms(void) { return (long long)GetTickCount64(); }
+#else
+static long long he_agora_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+#endif
+
+/* Tenta conectar aos endereços de `res`, até `ms_restante` ms no total.
+ * Devolve o fd conectado ou -1 (errno do último erro). */
+static int tcp_conecta_lista(const struct addrinfo *res, int ms_restante)
+{
+    /* uma lista por família: cada uma avança os seus endereços em ordem */
+    const struct addrinfo *prox[2] = { NULL, NULL };   /* 0 = v4, 1 = v6 */
+    for (const struct addrinfo *a = res; a; a = a->ai_next) {
+        int k = a->ai_family == AF_INET ? 0 : a->ai_family == AF_INET6 ? 1 : -1;
+        if (k < 0) continue;
+        if (!prox[k]) prox[k] = a;
+    }
+    int fd = -1, erro = ETIMEDOUT;
+    long long inicio = he_agora_ms();
+    /* a família que aparece PRIMEIRO na lista do sistema sai na hora; a outra
+     * espera `HE_ATRASO_MS` — ou sai antes se a primeira já falhou (lista
+     * dela vazia e nada em andamento). */
+    int primeira = -1;
+    if (prox[1] && (!prox[0] || res->ai_family == AF_INET6)) primeira = 1;
+    else if (prox[0]) primeira = 0;
+    long long tentar_em[2] = { inicio + HE_ATRASO_MS, inicio + HE_ATRASO_MS };
+    if (primeira >= 0) tentar_em[primeira] = inicio;
+    int ativos[2] = { -1, -1 };     /* fd de connect em andamento por família */
+#if !defined(_WIN32)
+    for (;;) {
+        long long agora = he_agora_ms();
+        long long resta = (long long)ms_restante - (agora - inicio);
+        if (resta <= 0) break;
+        /* dispara os connects que já podem sair */
+        for (int k = 0; k < 2; k++) {
+            if (ativos[k] >= 0) continue;
+            while (prox[k] && agora >= tentar_em[k]) {
+                const struct addrinfo *a = prox[k];
+                prox[k] = a->ai_next;
+                int s = (int)socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+                if (s < 0) { erro = errno; continue; }
+                ps_sock_nao_bloqueia(s, 1);
+                int rc;
+                do { rc = connect(s, a->ai_addr, (socklen_t)a->ai_addrlen); }
+                while (rc < 0 && errno == EINTR);
+                if (rc == 0) { ps_sock_nao_bloqueia(s, 0); fd = s; goto fim; }
+                if (errno == EINPROGRESS || errno == EALREADY) { ativos[k] = s; break; }
+                erro = errno;
+                ps_sock_fecha(s);
+            }
+        }
+        int tem_ativo = ativos[0] >= 0 || ativos[1] >= 0;
+        if (!tem_ativo && !prox[0] && !prox[1]) break;
+        if (!tem_ativo) {
+            /* nada em andamento: espera o atraso da outra família */
+            long long alvo = -1;
+            for (int k = 0; k < 2; k++)
+                if (prox[k] && (alvo < 0 || tentar_em[k] < alvo)) alvo = tentar_em[k];
+            long long espera = alvo - he_agora_ms();
+            if (espera > resta) espera = resta;
+            if (espera > 0) {
+                struct timespec ts = { (time_t)(espera / 1000), (long)((espera % 1000) * 1000000) };
+                nanosleep(&ts, NULL);
+            }
+            continue;
+        }
+        struct pollfd p[2];
+        int mapa[2], np = 0;
+        for (int k = 0; k < 2; k++)
+            if (ativos[k] >= 0) { p[np].fd = ativos[k]; p[np].events = POLLOUT; p[np].revents = 0; mapa[np] = k; np++; }
+        /* o `poll` espera também por um `tentar_em` futuro: sem isso, o connect
+         * pendurado de uma família faria uma única espera até o `resta` inteiro
+         * e a outra família só sairia no fim — dava timeout com o IPv4 livre. */
+        long long ate = resta;
+        for (int k = 0; k < 2; k++)
+            if (ativos[k] < 0 && prox[k] && tentar_em[k] - he_agora_ms() < ate)
+                ate = tentar_em[k] - he_agora_ms();
+        if (ate < 1) ate = 1;
+        int pr;
+        do { pr = poll(p, (nfds_t)np, (int)ate); }
+        while (pr < 0 && errno == EINTR);
+        if (pr == 0) { if (ate < resta) continue; erro = ETIMEDOUT; break; }
+        if (pr < 0) { erro = errno; break; }
+        for (int i = 0; i < np; i++) {
+            if (p[i].revents == 0) continue;
+            int k = mapa[i];
+            int soerr = 0;
+            socklen_t sl = sizeof(soerr);
+            if (getsockopt(ativos[k], SOL_SOCKET, SO_ERROR, &soerr, &sl) < 0) soerr = errno;
+            if (soerr == 0) { ps_sock_nao_bloqueia(ativos[k], 0); fd = ativos[k]; ativos[k] = -1; goto fim; }
+            erro = soerr;
+            ps_sock_fecha(ativos[k]);
+            ativos[k] = -1;
+        }
+    }
+#else
+    /* no Windows o connect de socket não-bloqueante não devolve EINPROGRESS
+     * (devolveria WSAEWOULDBLOCK só no socket com overlapped); mantém a
+     * sequência de antes, que já tem timeout por connect. */
+    (void)tentar_em; (void)primeira; (void)ativos;
+    for (int k = 0; k < 2; k++) {
+        for (const struct addrinfo *a = prox[k]; a; a = a->ai_next) {
+            int s = (int)socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+            if (s < 0) { erro = errno; continue; }
+            ps_sock_timeout(s, ms_restante, ms_restante);
+            if (conecta_com_eintr(s, a->ai_addr, (int)a->ai_addrlen, ms_restante) == 0) { fd = s; break; }
+            erro = errno;
+            ps_sock_fecha(s);
+        }
+        if (fd >= 0) break;
+    }
+#endif
+fim:
+    for (int k = 0; k < 2; k++)
+        if (ativos[k] >= 0 && ativos[k] != fd) ps_sock_fecha(ativos[k]);
+    if (fd < 0) errno = erro ? erro : ETIMEDOUT;
+    return fd;
 }
 
 static int tcp_conecta(const char *host, int porta, int timeout, PSHttpResp *r)
@@ -120,19 +261,24 @@ static int tcp_conecta(const char *host, int porta, int timeout, PSHttpResp *r)
     dicas.ai_socktype = SOCK_STREAM;
     if (getaddrinfo(host, pstr, &dicas, &res) != 0)
         REDE(r, "NetworkError", "falha de conexão: nome não resolvido: %.100s", host);
+    int ms = timeout > 0 ? timeout * 1000 : 0;
     int fd = -1;
-    for (struct addrinfo *a = res; a; a = a->ai_next) {
-        fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
-        if (fd < 0) continue;
-        if (timeout > 0) ps_sock_timeout(fd, timeout * 1000, timeout * 1000);
-        if (conecta_com_eintr(fd, a->ai_addr, (int)a->ai_addrlen, timeout) == 0) break;
-        ps_sock_errno();
-        ps_sock_fecha(fd);
-        fd = -1;
+    if (ms <= 0) {
+        for (struct addrinfo *a = res; a; a = a->ai_next) {
+            fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+            if (fd < 0) continue;
+            if (conecta_com_eintr(fd, a->ai_addr, (int)a->ai_addrlen, 0) == 0) break;
+            ps_sock_errno();
+            ps_sock_fecha(fd);
+            fd = -1;
+        }
+    } else {
+        fd = tcp_conecta_lista(res, ms);
     }
     freeaddrinfo(res);
     if (fd < 0)
         REDE(r, "NetworkError", "falha de conexão: %s", strerror(errno));
+    if (ms > 0) ps_sock_timeout(fd, ms, ms);
     return fd;
 }
 
@@ -388,8 +534,13 @@ static int uma_request(const char *metodo, const char *url, const char *cabs,
     /* monta a request */
     Acc req = {0};
     char lin[2400];
+    /* IPv6 literal vai entre colchetes no Host (RFC 7230); o connect usa
+     * o endereço sem eles. */
+    char hosthdr[300];
+    if (strchr(host, ':')) snprintf(hosthdr, sizeof(hosthdr), "[%s]", host);
+    else                   snprintf(hosthdr, sizeof(hosthdr), "%s", host);
     int n = snprintf(lin, sizeof(lin), "%s %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n",
-                     metodo, caminho, host);
+                     metodo, caminho, hosthdr);
     /* snprintf devolve o tamanho que a linha TERIA, não o que coube: com uma
      * URL de mais de 2350 chars isso mandava pilha nossa pro servidor do outro
      * lado. É o mesmo defeito que vazava a pilha do jinker num 404. */

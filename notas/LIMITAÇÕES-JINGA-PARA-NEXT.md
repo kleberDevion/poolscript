@@ -228,3 +228,25 @@ esclarecimento de documentação; o 12 e o 15 não são lacunas do motor.
 | 14 | static vs catch-all | `ServirStatic` no `Despachar` |
 | 15 | Sem `print` | `post()` |
 | 16 | Sem glob | `Walk` recursivo com `os.ls` |
+| 20 | `request` espera IPv6 ~10s antes de cair p/ IPv4 | **FEITO**: happy-eyeballs no `libhttp.c` (`tcp_conecta_lista`) |
+
+## 20. `request` (HTTP cliente) espera timeout de IPv6 antes de cair para IPv4 **— FEITO (happy-eyeballs no `libhttp.c`)**
+
+- Sintoma original: host com AAAA que não responde (ex.: `api.megalink.net.br`, AAAA
+  `2804:1288:a:6::25` e A `191.242.216.25`) fazia **toda** chamada pagar **~10 s** —
+  `curl -4` = 35 ms contra `curl -6` = 12 s; `request.get(url, timeout=5)` = 10 184 ms.
+- Causa real (no `libhttp.c`, não no DNS): `tcp_conecta` percorria a lista do
+  `getaddrinfo` em SÉRIE com `SO_RCVTIMEO`/`poll(timeout)` — o connect ao AAAA
+  esperava o `timeout=` inteiro antes de tentar o IPv4 que respondia na hora.
+  O DNS resolvia em milissegundos (por isso `curl -4` era rápido).
+- Conserto em `libs/libhttp.c`: `tcp_conecta_lista` dispara os connects por família
+  em paralelo (não-bloqueante + `poll(POLLOUT)` + `SO_ERROR`): a família que vem
+  PRIMEIRO na lista do sistema sai na hora, a outra sai depois de
+  `HE_ATRASO_MS` (250 ms) ou assim que a primeira falhar; a primeira que abrir
+  ganha e o socket volta a bloqueante antes do TLS. O `timeout=` continua valendo
+  para o connect inteiro e para leitura/escrita.
+- Verificado em 2026-12-28: `request.get("https://api.megalink.net.br/invoices",
+  timeout=5)` = 404 em 30–38 ms (era 10 046 ms); `localhost` com o servidor
+  pendurado em `::1` e respondendo em `127.0.0.1` responde em < 1 s (`jinker_roda`).
+- Também corrigido de quebra no mesmo arquivo: URL com IPv6 literal (`http://[::1]:N/`)
+  no `parse_url` (o `Host` vai entre colchetes, RFC 7230).

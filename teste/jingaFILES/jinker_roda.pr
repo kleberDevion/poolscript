@@ -997,6 +997,90 @@ catch (e)
 confere("cliente HTTP junta o corpo chunked", corpo_chunked == "ola, mundo")
 confere("cliente HTTP le o corpo sem Content-Length ate a conexao fechar", corpo_fecha == "corpo ate fechar")
 
+# ── happy-eyeballs: IPv6 que nao responde nao atrasa o cliente ──────────────
+#
+# `getaddrinfo("localhost")` devolve ::1 ANTES de 127.0.0.1. Antes, o
+# `tcp_conecta` conectava em serie: o connect ao ::1 (SYN sem resposta) esperava
+# o `timeout=` inteiro antes de tentar o IPv4 que responde na hora (medido:
+# 10,2 s em api.megalink.net.br contra 32 ms no IPv4).
+#
+# Para o connect IPv6 ficar PENDURADO em loopback, a fila do `listen` do ::1 é
+# enchida: `listen(0)` e uma conexao v6 que o servidor NAO aceita — o kernel
+# completa essa e o proximo SYN fica sem resposta. O IPv4
+# (127.0.0.1) ouve na mesma porta e responde na hora. A resposta CERTA e a do
+# IPv4, em menos que o `HE_ATRASO_MS` + folga (nao os 5 s do timeout).
+#
+# NOTA: o `sys.executable` do Jinga é o PRÓPRIO `pool` (não Python), e o
+# `sockets.create_server` fixa `AF_INET` (o `create_connection` também — `::1`
+# nele dava EAI -9). Por isso o servidor aqui é um script Python chamado como
+# `python3` (o mesmo motivo do `srv_cru` acima ser um .pr de Jinga). Ele enche
+# a fila do v6 (uma conexao num `listen(0)`) e, DEPOIS, sobe o v4. O caminho
+# v6 fica só no cliente Jinga (getaddrinfo + connect).
+HE_PORTA = 28959
+if os.exists(PASTA + "/he_pronto")
+{
+    os.loadFile(PASTA + "/he_pronto", mode="rb").delete()
+}
+os.writeFile(PASTA + "/he_srv.py",
+    "import socket, sys, time\n"
+    + "p = int(sys.argv[1]); marker = sys.argv[2]\n"
+    + "s6 = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)\n"
+    + "s6.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n"
+    + "s6.bind(('::1', p)); s6.listen(0)\n"
+    + "try:\n"
+    + "    f1 = socket.create_connection(('::1', p), timeout=5)\n"
+    + "except Exception:\n"
+    + "    open(marker, 'w').write('2'); sys.exit(0)\n"
+    + "s4 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)\n"
+    + "s4.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n"
+    + "s4.bind(('127.0.0.1', p)); s4.listen(8)\n"
+    + "s4.settimeout(15)\n"
+    + "open(marker, 'w').write('1')\n"
+    + "try:\n"
+    + "    c, _ = s4.accept(); c.recv(65536)\n"
+    + "    c.sendall(b'HTTP/1.1 200 OK\\r\\nContent-Length: 2\\r\\nConnection: close\\r\\n\\r\\nok')\n"
+    + "    c.close()\n"
+    + "except Exception:\n"
+    + "    pass\n"
+    + "time.sleep(2)\n")
+srv_he = os.run(["python3", PASTA + "/he_srv.py", str(HE_PORTA), PASTA + "/he_pronto"], capture="live")
+# o `close()` do Processo NAO e chamado aqui: o Python morre com o stdin fechado
+# antes de encher a fila (o `cru_http` do Jinga acima ignorava).
+he_ouve = False
+he_v6 = False
+i = 0
+while i < 50
+{
+    if os.exists(PASTA + "/he_pronto")
+    {
+        he_ouve = True
+        txt = os.readFile(PASTA + "/he_pronto")
+        he_v6 = txt.strip() == "1"
+        break
+    }
+    sleep(0.1)
+    i = i + 1
+}
+confere("servidor happy-eyeballs subiu", he_ouve)
+if he_v6
+{
+    he_txt = ""
+    inicio = date.monotonic()
+    try
+    {
+        he_txt = get("http://localhost:" + str(HE_PORTA) + "/x", timeout=5).text
+    }
+    catch (e)
+    {
+        post("      (happy-eyeballs) erro:", str(e))
+    }
+    he_ms = int((date.monotonic() - inicio) * 1000)
+    confere("happy-eyeballs: IPv4 responde com o IPv6 pendurado", he_txt == "ok")
+    confere("happy-eyeballs: sem pagar o timeout do IPv6 (ms=" + str(he_ms) + ")", he_ms < 1000)
+} else {
+    post("      (happy-eyeballs) sem IPv6 nesta maquina: sonda pulada")
+}
+
 # ── cookie ──────────────────────────────────────────────────────────────────
 #
 # Não havia UMA ocorrência de "cookie" no motor. É a feature mais usada depois
