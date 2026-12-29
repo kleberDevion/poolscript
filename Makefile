@@ -224,7 +224,7 @@ intellij:
 
 .PHONY: intellij
 
-# QUEM PRECISA DE ROOT. O prefixo padrão (/usr/local) e o MIME (/usr/share)
+# QUEM PRECISA DE ROOT. O prefixo padrão (/usr) e o MIME (/usr/share)
 # são do root; sem root, esses alvos usam `sudo`. O teste é de GRAVABILIDADE,
 # não de `id -u`: o `sudo` entra só quando o destino não é seu, e a senha é
 # pedida UMA vez, no primeiro comando que precisa dela. Prefixo seu
@@ -240,7 +240,9 @@ SEDO_DADOS = $(if $(shell [ -w "$(DADOS)" ] && echo y),,sudo $(if $(SUDO_ASKPASS
 # como `pool` e `psl`, os nomes de antes do rename) e o servidor LSP.
 # A senha do sudo é pedida uma vez, no primeiro comando que precisa dela;
 # o MIME (/usr/share) cai no `install-icone` quando não há root.
-PREFIXO ?= /usr/local
+# `/usr`, não `/usr/local`: programas que abrem terminal com PATH enxuto
+# (`/usr/sbin:/usr/bin:/sbin:/bin`, como o RustDesk) não enxergam `/usr/local/bin`.
+PREFIXO ?= /usr
 
 install: pool
 	$(SEDO) install -d $(PREFIXO)/bin $(PREFIXO)/share/jinga/lsp

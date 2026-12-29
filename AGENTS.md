@@ -70,8 +70,9 @@ a página do módulo (`docs/psodbc.md`). Um nome velho num deles passa por
 
 - **Sempre compile os bins depois de mexer no motor**: `make pool` (e
   `make testar`/`make jinga` quando o que já está no executável importa).
-  Não use um binário velho do PATH (`/usr/local/bin/jinga` pode ser antigo)
-  para rodar scripts — rode com `./bin/pool` do repo, recompilado.
+  Não use um binário velho do PATH (`/usr/bin/jinga` e `/usr/local/bin/jinga`,
+  quando existe, podem ser antigos) para rodar scripts — rode com `./bin/pool`
+  do repo, recompilado.
 - **Todos os bins, não só o `pool`**: após qualquer mudança no motor/libs
   recompile `make pool testar unidade pool-asan pool-debug pool-fuzz pool-oom`
   (os quatro últimos passam de 120 s — rode destacado com `setsid`). Um
@@ -85,6 +86,17 @@ a página do módulo (`docs/psodbc.md`). Um nome velho num deles passa por
   o comando do terminal tem teto de 120 s e mata o processo.
 - `make install PREFIXO=/tmp/pfx DADOS=/tmp/pfx/share` é um teste rápido e
   seguro do alvo de instalação (não mexe em `/usr`).
+- **`make install` instala em `/usr` (`PREFIXO ?= /usr`), não em `/usr/local`.**
+  A máquina tem programas que abrem terminal com PATH enxuto
+  (`/usr/sbin:/usr/bin:/sbin:/bin`) — o RustDesk é um: o processo dele em
+  `/proc/<pid>/environ` mostra isso, e `/usr/local/bin` fica de fora. Por
+  isso `jinga`/`jpkg`/`pool`/`psl`/`jinga-lsp` moram em `/usr/bin` e a doc, o
+  LSP e os scripts em `/usr/share/jinga`. Não instale em `/usr/local` nem
+  duplique nas duas árvores: duas cópias com versões diferentes mantêm um
+  binário velho no PATH.
+- O `/usr/local/bin` era do `PREFIXO ?= /usr/local` de antes; se achar copias
+  antigas lá, remova antes de reinstalar em `/usr` (`rm -f` dos nomes e
+  `rm -rf /usr/local/share/jinga`).
 - `--check` recebe um arquivo `.pr`, não markdown.
 - Não rode `git stash` no meio de um build/verificação em background: o
   stash some com o working tree enquanto o processo lê o `bin/pool`.
