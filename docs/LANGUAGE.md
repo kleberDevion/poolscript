@@ -1168,7 +1168,7 @@ import os as sistema      # alias
 Arquivo `.pr` pelo caminho, entre aspas — relativo à pasta do arquivo que
 importa (ver [`docs/linguagem/09-imports.md`](linguagem/09-imports.md) §9.4):
 
-```ps
+```ps sem-rodar: ilustra caminhos relativos; os arquivos do exemplo não existem
 import '../pacote/modulo.pr'          # liga `modulo`
 from './irmao.pr' import w
 import 'sub/meu-mod.pr' as mm         # nome que não serve de variável: use `as`

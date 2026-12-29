@@ -14,7 +14,7 @@ Verificado na VM (bytes de saída conferidos).
 Colar uma cor entre `< >` imediatamente antes de uma string tinge **aquela
 string**:
 
-```ps
+```ps sem-rodar: cor só aparece em terminal (TTY); fora dele sai texto puro
 post(<red>"erro!")
 post(<2196F3>"azul em hex")
 ```
