@@ -2348,13 +2348,13 @@ if not WINDOWS and sys.platform() != "darwin"
     os.mkdir(PAC + "/docs", exist_ok=True)
     os.mkdir(PAC + "/scripts", exist_ok=True)
     os.mkdir(PAC + "/dados/icones", exist_ok=True)
-    os.copy("build_bundle.sh", PAC + "/build_bundle.sh")
+    os.copy("scripts/build_bundle.sh", PAC + "/scripts/build_bundle.sh")
     os.copy(POOL, PAC + "/pool")
-    for each f in ["editor/vscode/server.js", "docs/x.md", "scripts/migra_pr.pr", "dados/zz-jinga.xml", "dados/icones/text-jinga.svg", "instalar.sh"]
+    for each f in ["editor/vscode/server.js", "docs/x.md", "scripts/migra_pr.pr", "dados/zz-jinga.xml", "dados/icones/text-jinga.svg", "scripts/instalar.sh"]
     {
         os.writeFile(PAC + "/" + f, "\n")
     }
-    r = roda(["bash", PAC + "/build_bundle.sh"], amb={"PATH": "/usr/local/bin:/usr/bin:/bin"})
+    r = roda(["bash", PAC + "/scripts/build_bundle.sh"], amb={"PATH": "/usr/local/bin:/usr/bin:/bin"})
     str LIBS_PAC = PAC + "/dist/jinga-portable/lib/"
     confere("motor-40: o pacote acha os clientes de banco sem o /usr/sbin no PATH",
             r["rc"] == 0 and os.exists(LIBS_PAC + "libpq.so.5") and os.exists(LIBS_PAC + "libmariadb.so.3")
@@ -2373,7 +2373,7 @@ if not WINDOWS
 {
     str QUEB = PASTA + "/instala_quebrado"
     os.mkdir(QUEB + "/bin")
-    os.copy("instalar.sh", QUEB + "/instalar.sh")
+    os.copy("scripts/instalar.sh", QUEB + "/instalar.sh")
     os.writeFile(QUEB + "/pool", "#!/bin/sh\nexit 1\n")
     os.writeFile(QUEB + "/bin/id", "#!/bin/sh\necho 0\n")
     os.run(["chmod", "755", QUEB + "/pool", QUEB + "/bin/id"], capture=True)

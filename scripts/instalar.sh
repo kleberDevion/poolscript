@@ -5,18 +5,19 @@
 # Numa máquina onde não há NADA — um WSL Debian recém-criado, por exemplo —
 # esta linha faz tudo sozinha, buscando o que faltar:
 #
-#   curl -fsSL https://raw.githubusercontent.com/kleberDevion/poolscript/main/instalar.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/kleberDevion/poolscript/main/scripts/instalar.sh | sudo bash
 #
 # Ela pega o pacote pronto do último release; não havendo release publicado,
 # clona o fonte, instala as dependências de compilação e compila. Nos dois
 # caminhos não sobra passo manual.
 #
-# Rodando dentro do repositório ou do bundle portátil, instala o que está ao
-# lado e não busca nada:
+# Rodando dentro do repositório (em `scripts/`) ou do bundle portátil (na
+# raiz dele), instala o que está ao lado e não busca nada:
 #
-#   sudo ./instalar.sh                 # instala em /usr/local (+ MIME em /usr/share)
-#   sudo ./instalar.sh /opt/jinga      # outro prefixo
-#   sudo ./instalar.sh --remover
+#   sudo scripts/instalar.sh           # do repo: instala em /usr (+ MIME em /usr/share)
+#   sudo ./instalar.sh                 # do pacote portátil: idem
+#   sudo scripts/instalar.sh /opt/jinga  # outro prefixo
+#   sudo scripts/instalar.sh --remover
 #
 # O MIME vai pra /usr/share MESMO com outro prefixo: é a base que o desktop lê
 # por padrão. (Era obrigatório quando a extensão era `.ps`, que o PostScript
@@ -37,9 +38,12 @@ PACOTE_ANTIGO="$REPO/releases/latest/download/pool-portable.tar.gz"
 # o `cd` levaria pra um lugar sem relação nenhuma com a Jinga.
 if [ -f "$0" ]; then
     cd "$(dirname "$0")"
+    if [ -f build_bundle.sh ] && [ -d ../vm ]; then
+        cd ..            # chamado como scripts/instalar.sh: raiz do repositório
+    fi
 fi
 
-PREFIXO=/usr/local
+PREFIXO=/usr
 DADOS=/usr/share
 REMOVER=0
 for arg in "$@"; do
@@ -215,11 +219,14 @@ compila_do_fonte() {   # compila_do_fonte <pasta_temporária>
         || echo "   aviso: npm install falhou — o LSP fica sem dependências"
 }
 
-# O binário é `pool` no repositório (o alvo do make) e `jinga.bin` no bundle
-# (lá o `jinga` é o wrapper que aponta o LD_LIBRARY_PATH pras .so que vão
-# junto); um bundle de antes do rename traz `pool.bin`. Sem nenhum deles ao
-# lado, não há o que instalar: busca.
-if [ ! -f pool ] && [ ! -f jinga.bin ] && [ ! -f pool.bin ]; then
+# No repositório o binário que o `make pool` gera é `bin/pool`; no bundle é
+# `jinga.bin` (o `jinga` é o wrapper que aponta o LD_LIBRARY_PATH pras .so que
+# vão junto) e um bundle de antes do rename traz `pool.bin`. Sem nenhum deles
+# ao lado (nem `bin/pool`), não há o que instalar: busca.
+BIN_REPO=""
+[ -f bin/pool ] && BIN_REPO=bin/pool
+[ -z "$BIN_REPO" ] && [ -f pool ] && BIN_REPO=pool
+if [ -z "$BIN_REPO" ] && [ ! -f jinga.bin ] && [ ! -f pool.bin ]; then
     TMP=$(mktemp -d)
     trap 'rm -rf "$TMP"' EXIT
     if ! tem curl && ! tem wget; then
@@ -263,8 +270,8 @@ if [ -n "$BIN_BUNDLE" ]; then
             "$PREFIXO" "$PREFIXO" > "$PREFIXO/bin/jinga"
     chmod 755 "$PREFIXO/bin/jinga"
 else
-    exige_binario ./pool
-    install -m755 pool "$PREFIXO/bin/jinga"
+    exige_binario "./$BIN_REPO"
+    install -m755 "$BIN_REPO" "$PREFIXO/bin/jinga"
 fi
 exige_binario "$PREFIXO/bin/jinga"
 # `jpkg` gerencia pacotes; `pool` e `psl` são os nomes de antes do rename.

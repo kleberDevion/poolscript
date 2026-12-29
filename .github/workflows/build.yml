@@ -41,7 +41,7 @@ jobs:
       - name: empacota
         run: |
           (cd editor/vscode && npm install --omit=dev --no-audit --no-fund)
-          ./build_bundle.sh
+          ./scripts/build_bundle.sh
       - uses: actions/upload-artifact@v4
         with:
           name: jinga-linux-x86_64
@@ -74,7 +74,7 @@ jobs:
           (cd editor/vscode && npm install --omit=dev --no-audit --no-fund)
           scripts/ci_anota.sh make check
       - name: empacota
-        run: scripts/ci_anota.sh ./build_bundle.sh
+        run: scripts/ci_anota.sh ./scripts/build_bundle.sh
       - uses: actions/upload-artifact@v4
         with:
           name: jinga-macos-x86_64
@@ -122,7 +122,7 @@ jobs:
           done
           scripts/ci_anota.sh make check
       - name: empacota
-        run: scripts/ci_anota.sh ./build_bundle.sh
+        run: scripts/ci_anota.sh ./scripts/build_bundle.sh
       - name: instalador
         # o instalar.ps1 de verdade: instala do pacote numa pasta temporária,
         # roda o jinga.exe instalado e remove

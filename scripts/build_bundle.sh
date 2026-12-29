@@ -8,7 +8,9 @@
 # (NSS) quebra. glibc é retrocompatível, então o único requisito da máquina
 # alvo é ter glibc >= a do build.
 set -e
-cd "$(dirname "$0")"
+# O script mora em scripts/; todo caminho abaixo (bin/, editor/, docs/, dados/,
+# scripts/instalar.sh) é da RAIZ do repositório.
+cd "$(dirname "$0")/.."
 
 # ── Windows (MSYS2) ──────────────────────────────────────────────────────
 # `bin\jinga.exe` já é estático (só pede DLL do próprio Windows). Os clientes
@@ -58,7 +60,7 @@ case "$(uname -s)" in *_NT*)
     cp -r docs "$SAIDA/share/jinga/docs"
     mkdir -p "$SAIDA/share/jinga/scripts"
     cp scripts/migra_pr.pr "$SAIDA/share/jinga/scripts/"   # a frase do `.ps` manda rodá-lo
-    cp instalar.ps1 "$SAIDA/"
+    cp scripts/instalar.ps1 "$SAIDA/"
     printf 'Jinga - pacote para Windows (x86-64)\r\n\r\n    bin\\jinga.exe programa.pr     roda sem instalar nada\r\n    powershell -ExecutionPolicy Bypass -File instalar.ps1\r\n                                   instala em %%LOCALAPPDATA%%\\Programs\\Jinga e poe no PATH\r\n    powershell -ExecutionPolicy Bypass -File instalar.ps1 -Remover\r\n\r\nO servidor do editor (jinga-lsp) usa o node: nodejs.org ou `winget install OpenJS.NodeJS`.\r\n' \
         > "$SAIDA/LEIAME.txt"
     rm -f dist/jinga-windows-x86_64.zip
@@ -140,7 +142,7 @@ if [ "$(uname -s)" = "Darwin" ]; then
     cp -R docs "$SAIDA/share/jinga/docs"
     mkdir -p "$SAIDA/share/jinga/scripts"
     cp scripts/migra_pr.pr "$SAIDA/share/jinga/scripts/"   # a frase do `.ps` manda rodá-lo
-    cp instalar.sh "$SAIDA/"
+    cp scripts/instalar.sh "$SAIDA/"
     chmod +x "$SAIDA/instalar.sh"
     cat > "$SAIDA/LEIAME.txt" <<'TXT'
 Jinga — pacote para macOS (Intel, x86-64)
@@ -181,7 +183,7 @@ mkdir -p "$SAIDA/scripts"
 cp scripts/migra_pr.pr "$SAIDA/scripts/"   # a frase do `.ps` manda rodá-lo
 cp dados/zz-jinga.xml "$SAIDA/dados/"
 cp dados/icones/text-jinga.svg "$SAIDA/dados/icones/"
-cp instalar.sh "$SAIDA/"
+cp scripts/instalar.sh "$SAIDA/"
 chmod +x "$SAIDA/instalar.sh"
 
 # as .so de que o binário precisa, menos o núcleo do glibc

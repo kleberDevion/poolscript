@@ -135,7 +135,7 @@ funct local(alvo, instala, portao) {
             falha("a suite sem o codigo de maquina reprovou")
         }
     }
-    if roda("./build_bundle.sh") != 0 {
+    if roda("./scripts/build_bundle.sh") != 0 {
         falha("o pacote nao saiu")
     }
     if instala {

@@ -125,7 +125,7 @@ endif
 # em qualquer VPS x86-64 (glibc compatível) SEM apt install — mongo, gnutls,
 # krb5, ldap etc. vão junto. Gera dist/jinga-portable/ e dist/jinga-portable.tar.gz.
 bundle: pool
-	./build_bundle.sh
+	./scripts/build_bundle.sh
 
 #     make logo           regenera a logo (SVG do desktop + PNG dos editores) de scripts/gera_logo.pr
 #     make vsix           gera editor/vscode/jinga-<versao>.vsix (Node >= 22)
