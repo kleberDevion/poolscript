@@ -2176,14 +2176,14 @@ language-servers = ["jinga"]
   - `./pool scripts/gera_realce.pr` reescreve os dois arquivos;
   - `./pool scripts/gera_realce.pr --portao` reprova se divergirem, e entra no `make check`;
   - o mesmo portão reprova escopo da gramática sem cor nos temas.
-- **Logo** (o "J" roxo com a sombra coral, desde 2026-10-15). É a imagem que você mandou em 2026-10-14 ("logo da jinga"), redesenhada em Jinga: o J é um contorno de retas e curvas de Bézier, medido na imagem (1920 x 1080), e a sombra é o mesmo contorno 20 pra direita e 10 pra baixo. Cores: roxo `#5b17e6` e coral `#ff5a5a`, copiadas da imagem (decisão sua: não há o arquivo original). O SVG leva as curvas; o PNG sai do rasterizador do próprio script (linhas de varredura, 4x4 amostras por pixel):
+- **Logo** (o quadrado azul com o "JG" laranja, desde 2026-12-30). É a imagem que você mandou em 2026-12-30 ("jg.png"), redesenhada em Jinga: um quadrado `#004AAD` de cantos redondos com as letras "JG" em `#FF751F` dentro — os contornos das duas letras foram medidos na imagem (o quadrado ia de (611, 322) a (1034, 745), lado 423 px) e normalizados em 0..1. Sem fundo branco: o azul é a figura e o resto é transparente. O SVG leva o retângulo arredondado e os dois polígonos; o PNG sai do rasterizador do próprio script (linhas de varredura, 4x4 amostras por pixel):
 
   ```bash
   make logo        # ./pool scripts/gera_logo.pr
   ./pool scripts/gera_logo.pr <pasta>   # só a prévia (previa.png e previa.svg)
   ```
 
-  Arquivos gerados: `dados/icones/text-jinga.svg`, `editor/vscode/images/icon.png` (256 px, fundo branco de cantos redondos, como a imagem), `editor/vscode/images/arquivo.png` (128 px, fundo transparente) e `editor/intellij/plugin/resources/icons/jinga_pr.png` (16 px, e `@2x` de 32 px). Conferir o SVG renderizado antes de instalar (no Mac, `qlmanage -t -s 400 -o <pasta> x.svg`; no Linux, `gdk-pixbuf-thumbnailer`).
+  Arquivos gerados: `dados/icones/text-jinga.svg`, `editor/vscode/images/icon.png` (256 px, fundo transparente), `editor/vscode/images/arquivo.png` (128 px, fundo transparente) e `editor/intellij/plugin/resources/icons/jinga_pr.png` (16 px, e `@2x` de 32 px). Conferir o SVG renderizado antes de instalar (no Mac, `qlmanage -t -s 400 -o <pasta> x.svg`; no Linux, `gdk-pixbuf-thumbnailer`).
 - **Tipo MIME do desktop** (Linux): `sudo make install-mime` registra `text/jinga` (`dados/zz-jinga.xml`, `text-jinga.svg`). `make install-icone` troca só a logo em `~/.local/share/icons`, sem root. No macOS esses alvos não se aplicam.
 
 ### 4.8 Editor no Mac, em ordem
