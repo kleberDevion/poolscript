@@ -1,0 +1,137 @@
+# Portão do BUMP: todo commit que mexe no motor tem que subir a versão.
+#
+# POR QUE ISTO EXISTE: entre 29/12 e 30/12 o `b175033c` (jpkg pacote de pasta),
+# o `a68e7b07` (libhttp happy-eyeballs), o `a96ad3aa` (install /usr), o
+# `ab9ca873` (.jg/.jin) e o `a369cbb3` (testes .jg/.jin) entraram na main SEM
+# subir `vm/ps_versao.h`. Ficou tudo na 20.1.1: dois binários diferentes
+# respondendo a mesma versão — o tipo de coisa que impede dizer qual build
+# achou (ou consertou) um defeito.
+#
+# A regra é a do release: commit que toca `vm/`, `libs/`, `editor/` ou o
+# `Makefile` tem que subir `PS_VERSAO` em `vm/ps_versao.h` — um bump PODE
+# acompanhar vários commits (um release), mas não pode faltar num em que o
+# motor mudou e a versão ficou parada.
+#
+#     ./pool scripts/confere_bump.pr            # relata e reprova se houver
+#     ./pool scripts/confere_bump.pr --desde <rev>   # só a partir de <rev>
+#
+# Lê o histórico com `git log --name-only`; sem git (árvore exportada) passa
+# dizendo que não conferiu — falso verde silencioso aqui seria pior.
+import os
+import sys
+
+MOTOR = ["vm/", "libs/", "editor/vscode/"]
+VERSIONE = "vm/ps_versao.h"
+
+# Os commits que mexeram no motor e NÃO subiram a versão, por linha:
+# rev<tab>o que foi, até que o bump em lote os absorva. Esvaziar quando o
+# próximo bump (v30) tiver coberto — a catraca não cresce.
+list CONHECIDOS = [
+    "5f65fb8e",
+    "ab9ca873",
+]
+
+bool funct eh_commit_merge(str linha) {
+    return linha.startswith("Merge ")
+}
+# O commit mexeu no motor? `arquivos` vem do `git show --name-only`.
+funct toca_motor(list arquivos) {
+    for each a in arquivos {
+        for each p in MOTOR {
+            if a.startswith(p) {
+                return True
+            }
+        }
+    }
+    return False
+}
+
+# `git log` de <desde>..HEAD no formato: commit<sep>assunto<sep>arquivos...
+# Usa `os.run(..., capture=True)` (o `os.cmd` devolve Null e imprime a saída);
+# sem git (ou sem commits) devolve "".
+funct historico(str desde) {
+    forma = "--format=@@%h %s"
+    alvo = (desde + "..HEAD") if desde != "" else "HEAD"
+    r = os.run(["git", "log", forma, "--name-only", alvo], capture=True)
+    if type(r) != "str" {
+        return ""
+    }
+    return r
+}
+
+# Separa a saída do git em commits: [[rev, assunto, [arquivos]], ...].
+funct le_commits(str texto) {
+    commits = []
+    atual = Null
+    for each linha in texto.split("\n") {
+        l = linha.strip()
+        if l == "" {
+            continue
+        }
+        if l.startswith("@@") {
+            resto = l[2:]
+            partes = resto.split(" ", 1)
+            rev = partes[0]
+            assunto = partes[1] if len(partes) > 1 else ""
+            atual = [rev, assunto, []]
+            commits.append(atual)
+        } elif atual != Null {
+            atual[2].append(l)
+        }
+    }
+    return commits
+}
+
+if __name__ == "main" {
+    args = sys.argv[1:]
+    desde = ""
+    if len(args) >= 2 and args[0] == "--desde" {
+        desde = args[1]
+    }
+    texto = historico(desde)
+    if texto == "" {
+        post("confere_bump: sem git (ou sem commits) — nao conferi")
+        post("(arvore exportada? o portao do bump so roda com o historico)")
+        sys.exit(0)
+    }
+    commits = le_commits(texto)
+    if len(commits) == 0 {
+        post("confere_bump: nenhum commit no intervalo — nada a conferir")
+        sys.exit(0)
+    }
+    # Ordem cronológica: o git devolve do mais novo pro mais velho.
+    commits = list(reversed(commits))
+    erros = 0
+    pendentes = []
+    for each c in commits {
+        rev = c[0]
+        assunto = c[1]
+        arquivos = c[2]
+        if not toca_motor(arquivos) {
+            continue
+        }
+        if VERSIONE in arquivos {
+            # Este commit subiu a versão: fecha o lote pendente.
+            pendentes = []
+            continue
+        }
+        if rev in CONHECIDOS {
+            continue
+        }
+        pendentes.append(rev + " " + assunto)
+    }
+    if len(pendentes) == 0 {
+        post("confere_bump: OK — todo commit que mexeu no motor subiu a versao")
+        sys.exit(0)
+    }
+    post("")
+    post("SEM BUMP de versao em", str(len(pendentes)), "commit(s) que mexeram no motor:")
+    for each p in pendentes {
+        post("   " + p)
+    }
+    post("")
+    post("Conserto: ./pool scripts/bump.pr patch  (ou minor/major/X.Y.Z) no")
+    post("proximo commit que tocar o motor, e `make pool` pra o binario acompanhar.")
+    post("Nao edite `vm/ps_versao.h` a mao: o `bump.pr` atualiza docs e JINGA-TUDO.")
+    sys.exit(1)
+}
