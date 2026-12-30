@@ -546,6 +546,7 @@
     { "sys", "argv", "list" },
     { "sys", "executable", "str" },
     { "sys", "platform", "str" },
+    { "sys", "script_dir", "str" },
     { "sys", "stderr", "module" },
     { "sys", "stdin", "module" },
     { "sys", "stdout", "module" },

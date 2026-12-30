@@ -1183,6 +1183,14 @@ if __name__ == "main" {
         mede_valores(meta, feitos)
     }
     int achados_so = 0
+    # `valores de modulo` e o grupo sintetico do `mede_valores` (os `kind ==
+    # "value"` do `--metadata`: `sys.argv`, `sys.script_dir`...); ele nao esta
+    # em GRUPOS, mas o `--so` o aceita para medir so ele sem os bancos.
+    if len(so) > 0 and so.contains("valores de modulo") {
+        post("medindo: valores de modulo")
+        mede_valores(meta, feitos)
+        achados_so += 1
+    }
     for each g in GRUPOS {
         if len(so) > 0 and not so.contains(g["nome"]) {
             continue
