@@ -4572,12 +4572,12 @@ static PSNode *statement_no(P *p)
                 if (ps_vec_push(p->arena, &b->lista, n) != 0) return NULL;
                 de_cima->b = b;
             }
+            if (p->dec_sem_captura) break;
             if (checa(p, T_COLON) || checa(p, T_LBRACE)) {
                 n->b = bloco(p);
                 if (FALHOU(p)) return NULL;
                 break;
             }
-            if (p->dec_sem_captura) break;
             PSToken *nt = atual(p);
             if (nt->type == T_AT) { de_cima = n; continue; }
             /* `@NonNull funct f()` — a funct vira um bloco de um nó só.
