@@ -1,7 +1,7 @@
 
 
 
-funct main(age = str | int ){
+funct main(int? age = Null ){
     return age;
 };
 post(main(17))
