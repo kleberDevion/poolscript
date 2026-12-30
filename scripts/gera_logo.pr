@@ -1,5 +1,5 @@
-# Gera a logo da Jinga — o "J" roxo com a sombra coral — a partir de UM
-# contorno, em vetor (SVG) e em pixel (PNG), sem biblioteca de fora: o
+# Gera a logo da Jinga — o quadrado azul com o "JG" laranja — a partir de
+# dois contornos, em vetor (SVG) e em pixel (PNG), sem biblioteca de fora: o
 # rasterizador e o escritor de PNG estão aqui, em Jinga.
 #
 #   jinga scripts/gera_logo.pr            # grava todos os arquivos
@@ -7,93 +7,86 @@
 #
 # Saídas:
 #   dados/icones/text-jinga.svg                          o ícone do .pr no desktop (vetor)
-#   editor/vscode/images/icon.png                        256 px, fundo branco de cantos redondos (a vitrine da extensão)
+#   editor/vscode/images/icon.png                        256 px, fundo transparente (a vitrine da extensão)
 #   editor/vscode/images/arquivo.png                     128 px, fundo transparente (ícone do arquivo)
 #   editor/intellij/plugin/resources/icons/jinga_pr.png  16 px  (e @2x, 32 px)
 #
-# O DESENHO é o da imagem que o dono mandou em 2026-10-14 ("logo da jinga"):
-# um J de letra sem serifa, roxo chapado, com o mesmo J em coral atrás,
-# deslocado pra direita e pra baixo. As cores e a forma foram copiadas dela
-# (decisão dele: não há o arquivo original). O contorno está nas coordenadas
-# daquela imagem (1920 x 1080, y pra baixo): é só medir de novo se ela mudar.
+# O DESENHO é o da imagem que o dono mandou em 2026-12-30 ("jg.png"): um
+# quadrado azul de cantos redondos com as letras "JG" laranja dentro. As
+# cores e os contornos foram copiados dela: é só medir de novo se ela mudar.
+# Sem fundo branco: o quadrado azul é a figura, o resto é transparente.
 import bytes
 import os
 import sys
 
-# ── o contorno do J ──────────────────────────────────────────────────────────
-# Fechado, no sentido horário. Cada peça é [tipo, pontos...]: "M" começa, "L"
-# é reta até o ponto, "C" é a cúbica de Bézier (dois pontos de controle e o
-# fim). Haste reta à direita, gancho embaixo, ponta cortada na vertical.
-list CONTORNO = [
-    ["M", [808.0, 328.0]],
-    ["L", [858.0, 328.0]],
-    ["L", [858.0, 545.0]],
-    ["C", [858.0, 600.0], [835.0, 633.0], [793.0, 633.0]],
-    ["C", [775.0, 633.0], [762.0, 631.0], [754.0, 629.0]],
-    ["L", [754.0, 589.0]],
-    ["C", [762.0, 591.0], [770.0, 592.0], [777.0, 592.0]],
-    ["C", [798.0, 592.0], [808.0, 580.0], [808.0, 552.0]],
-    ["L", [808.0, 328.0]]
+# ── os contornos ─────────────────────────────────────────────────────────────
+# Coordenadas normalizadas no quadrado azul (0..1, y pra baixo), medidos do
+# "jg.png" (o quadrado ia de (611, 322) a (1034, 745), lado 423 px).
+# Sentido horário, fechado (o último ponto liga no primeiro).
+list POLI_J = [
+    [0.4279, 0.5556],
+    [0.5272, 0.5556],
+    [0.5201, 0.8558],
+    [0.4894, 0.9078],
+    [0.4492, 0.9362],
+    [0.3972, 0.9504],
+    [0.2908, 0.9409],
+    [0.2577, 0.9220],
+    [0.2246, 0.8771],
+    [0.2199, 0.7920],
+    [0.3168, 0.7754],
+    [0.3168, 0.8345],
+    [0.3333, 0.8629],
+    [0.3783, 0.8723],
+    [0.4113, 0.8558],
+    [0.4279, 0.7872],
 ]
-# a sombra é o mesmo J, deslocado
-list DESLOCA_SOMBRA = [20.0, 10.0]
-list COR_J = [91, 23, 230]          # roxo
-list COR_SOMBRA = [255, 90, 90]     # coral
-list COR_FUNDO = [255, 255, 255]    # o branco da imagem, só na vitrine da extensão
-int PASSOS_CURVA = 32               # retas por curva no rasterizador
+list POLI_G = [
+    [0.7778, 0.5485],
+    [0.8463, 0.5556],
+    [0.8913, 0.5745],
+    [0.9243, 0.6028],
+    [0.9504, 0.6501],
+    [0.8558, 0.6856],
+    [0.8440, 0.6548],
+    [0.8156, 0.6336],
+    [0.7612, 0.6288],
+    [0.7281, 0.6430],
+    [0.7069, 0.6667],
+    [0.6903, 0.7163],
+    [0.6998, 0.8227],
+    [0.7234, 0.8558],
+    [0.7494, 0.8700],
+    [0.8227, 0.8700],
+    [0.8605, 0.8392],
+    [0.8652, 0.8014],
+    [0.7754, 0.8014],
+    [0.7754, 0.7352],
+    [0.9504, 0.7352],
+    [0.9504, 0.9456],
+    [0.8818, 0.9456],
+    [0.8794, 0.8983],
+    [0.8463, 0.9314],
+    [0.8132, 0.9456],
+    [0.7116, 0.9456],
+    [0.6525, 0.9173],
+    [0.6028, 0.8511],
+    [0.5863, 0.7849],
+    [0.5863, 0.7163],
+    [0.6076, 0.6430],
+    [0.6690, 0.5768],
+    [0.7116, 0.5579],
+]
+list COR_AZUL = [0, 74, 173]        # #004AAD
+list COR_LARANJA = [255, 117, 31]   # #FF751F
+flo RAIO_CANTO = 18.0 / 423.0       # o raio do quadrado azul, na mesma escala
 
-# O contorno vira polígono: cada cúbica em PASSOS_CURVA retas.
-list funct achata(list contorno, list desloca) {
-    list pts = []
-    list atual = [0.0, 0.0]
-    for each peca in contorno {
-        str tipo = peca[0]
-        if tipo == "C" {
-            list p1 = peca[1]
-            list p2 = peca[2]
-            list p3 = peca[3]
-            int k = 1
-            while (k <= PASSOS_CURVA) {
-                flo t = k / PASSOS_CURVA
-                flo u = 1.0 - t
-                flo x = u * u * u * atual[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0]
-                flo y = u * u * u * atual[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1]
-                pts.append([x + desloca[0], y + desloca[1]])
-                k++
-            }
-            atual = p3
-        }
-        else {
-            list p = peca[1]
-            pts.append([p[0] + desloca[0], p[1] + desloca[1]])
-            atual = p
-        }
-    }
-    return pts
-}
-
-list J = achata(CONTORNO, [0.0, 0.0])
-list SOMBRA = achata(CONTORNO, DESLOCA_SOMBRA)
-
-# A caixa que o desenho ocupa, com a sombra (pra centralizar e escalar).
-list funct caixa(list a, list b) {
-    flo xmin = a[0][0]
-    flo xmax = a[0][0]
-    flo ymin = a[0][1]
-    flo ymax = a[0][1]
-    for each p in a + b {
-        xmin = min(xmin, p[0])
-        xmax = max(xmax, p[0])
-        ymin = min(ymin, p[1])
-        ymax = max(ymax, p[1])
-    }
-    return [xmin, ymin, xmax, ymax]
-}
-list CAIXA = caixa(J, SOMBRA)
+# A caixa comum: o quadrado azul ocupa [0,1] nos dois eixos.
+list CAIXA = [0.0, 0.0, 1.0, 1.0]
 
 # ── SVG ──────────────────────────────────────────────────────────────────────
 str funct num(flo v) {
-    return str(round(v * 10) / 10)
+    return str(round(v * 1000) / 1000)
 }
 str funct par(list p) {
     return num(p[0]) + "," + num(p[1])
@@ -101,37 +94,26 @@ str funct par(list p) {
 str funct hexcor(list c) {
     return "#" + hex(c[0])[2:].rjust(2, "0") + hex(c[1])[2:].rjust(2, "0") + hex(c[2])[2:].rjust(2, "0")
 }
-str funct caminho_svg() {
+str funct caminho_svg(list poli) {
     list partes = []
-    for each peca in CONTORNO {
-        str tipo = peca[0]
-        if tipo == "C" {
-            partes.append("C" + par(peca[1]) + " " + par(peca[2]) + " " + par(peca[3]))
-        }
-        else {
-            partes.append(tipo + par(peca[1]))
-        }
+    int i = 0
+    while (i < len(poli)) {
+        partes.append(("M" if i == 0 else "L") + par(poli[i]))
+        i++
     }
     return " ".join(partes) + " Z"
 }
 str funct svg() {
-    # um quadrado em volta do desenho, com folga de 5% de cada lado
-    flo lw = CAIXA[2] - CAIXA[0]
-    flo lh = CAIXA[3] - CAIXA[1]
-    flo lado = max(lw, lh) / 0.9
-    flo x0 = CAIXA[0] + lw / 2 - lado / 2
-    flo y0 = CAIXA[1] + lh / 2 - lado / 2
-    str d = caminho_svg()
-    return ("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\""
-        + num(x0) + " " + num(y0) + " " + num(lado) + " " + num(lado) + "\">\n"
+    return ("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 1 1\">\n"
         + "  <!--\n"
-        + "    A logo da Jinga: o J roxo com a sombra coral. GERADO por\n"
+        + "    A logo da Jinga: o quadrado azul com o JG laranja. GERADO por\n"
         + "    scripts/gera_logo.pr, do mesmo contorno que faz os PNG dos\n"
         + "    editores; não edite à mão, mude o script.\n"
         + "  -->\n"
-        + "  <path d=\"" + d + "\" fill=\"" + hexcor(COR_SOMBRA) + "\" transform=\"translate("
-        + num(DESLOCA_SOMBRA[0]) + " " + num(DESLOCA_SOMBRA[1]) + ")\"/>\n"
-        + "  <path d=\"" + d + "\" fill=\"" + hexcor(COR_J) + "\"/>\n"
+        + "  <rect x=\"0\" y=\"0\" width=\"1\" height=\"1\" rx=\"" + num(RAIO_CANTO)
+        + "\" fill=\"" + hexcor(COR_AZUL) + "\"/>\n"
+        + "  <path d=\"" + caminho_svg(POLI_J) + "\" fill=\"" + hexcor(COR_LARANJA) + "\"/>\n"
+        + "  <path d=\"" + caminho_svg(POLI_G) + "\" fill=\"" + hexcor(COR_LARANJA) + "\"/>\n"
         + "</svg>\n")
 }
 
@@ -285,36 +267,33 @@ list funct por_cima(list baixo, list cor, flo a) {
     return r
 }
 
-byte funct rasteriza(int tam, flo fracao, bool com_fundo, int raio_canto) {
-    # o desenho ocupa `fracao` do lado, centralizado
-    flo lw = CAIXA[2] - CAIXA[0]
-    flo lh = CAIXA[3] - CAIXA[1]
-    flo escala = max(lw, lh) / (tam * fracao)     # unidades da imagem por pixel
-    flo ox = CAIXA[0] + lw / 2 - (tam / 2) * escala
-    flo oy = CAIXA[1] + lh / 2 - (tam / 2) * escala
-    list cj = coberturas(J, tam, ox, oy, escala)
-    list cs = coberturas(SOMBRA, tam, ox, oy, escala)
+# Cobertura (0..1) do quadrado azul de cantos redondos, num ponto (x, y) em
+# unidades normalizadas (0..1). Distância até a borda do retângulo arredondado.
+flo funct cobertura_quadrado(flo x, flo y, flo r) {
+    flo cx = min(max(x, r), 1.0 - r)
+    flo cy = min(max(y, r), 1.0 - r)
+    flo dx = x - cx
+    flo dy = y - cy
+    flo dist = (dx * dx + dy * dy) ** 0.5
+    return min(1.0, max(0.0, r - dist + 0.5 / 64.0))
+}
+
+byte funct rasteriza(int tam) {
+    # o quadrado azul ocupa o PNG inteiro; o JG laranja vai por cima
+    flo escala = 1.0 / tam
+    list cj = coberturas(POLI_J, tam, 0.0, 0.0, escala)
+    list cg = coberturas(POLI_G, tam, 0.0, 0.0, escala)
     list pixels = []
     int py = 0
     while (py < tam) {
         int px = 0
         while (px < tam) {
-            list cor = [0.0, 0.0, 0.0, 0.0]
-            if com_fundo {
-                # fundo branco de cantos redondos; o J vai por cima
-                flo fx = min(px + 0.5, tam - px - 0.5)
-                flo fy = min(py + 0.5, tam - py - 0.5)
-                flo fa = 1.0
-                if fx < raio_canto and fy < raio_canto {
-                    flo dx = raio_canto - fx
-                    flo dy = raio_canto - fy
-                    flo dist = (dx * dx + dy * dy) ** 0.5
-                    fa = min(1.0, max(0.0, raio_canto - dist + 0.5))
-                }
-                cor = [COR_FUNDO[0] * 1.0, COR_FUNDO[1] * 1.0, COR_FUNDO[2] * 1.0, fa]
-            }
-            cor = por_cima(cor, COR_SOMBRA, cs[py * tam + px] / 16.0)
-            cor = por_cima(cor, COR_J, cj[py * tam + px] / 16.0)
+            flo fx = (px + 0.5) / tam
+            flo fy = (py + 0.5) / tam
+            flo aq = cobertura_quadrado(fx, fy, RAIO_CANTO)
+            list cor = por_cima([0.0, 0.0, 0.0, 0.0], COR_AZUL, aq)
+            cor = por_cima(cor, COR_LARANJA, cj[py * tam + px] / 16.0)
+            cor = por_cima(cor, COR_LARANJA, cg[py * tam + px] / 16.0)
             pixels.append(int(round(cor[0])))
             pixels.append(int(round(cor[1])))
             pixels.append(int(round(cor[2])))
@@ -330,16 +309,16 @@ monta_crc()
 if __name__ == "main" {
     if len(sys.argv) > 1 {
         str pasta = sys.argv[1]
-        os.writeFile(pasta + "/previa.png", rasteriza(512, 0.8, True, 96))
+        os.writeFile(pasta + "/previa.png", rasteriza(512))
         os.writeFile(pasta + "/previa.svg", svg())
         post("prévia em " + pasta)
     }
     else {
         os.writeFile("dados/icones/text-jinga.svg", svg())
-        os.writeFile("editor/vscode/images/icon.png", rasteriza(256, 0.8, True, 48))
-        os.writeFile("editor/vscode/images/arquivo.png", rasteriza(128, 0.92, False, 0))
-        os.writeFile("editor/intellij/plugin/resources/icons/jinga_pr.png", rasteriza(16, 0.96, False, 0))
-        os.writeFile("editor/intellij/plugin/resources/icons/jinga_pr@2x.png", rasteriza(32, 0.96, False, 0))
+        os.writeFile("editor/vscode/images/icon.png", rasteriza(256))
+        os.writeFile("editor/vscode/images/arquivo.png", rasteriza(128))
+        os.writeFile("editor/intellij/plugin/resources/icons/jinga_pr.png", rasteriza(16))
+        os.writeFile("editor/intellij/plugin/resources/icons/jinga_pr@2x.png", rasteriza(32))
         post("logo gerada: svg + 4 png")
     }
 }
