@@ -244,6 +244,13 @@ function ligacoesDoImport(no) {
   const pontos = no.i2 > 0 ? no.i2 : 0;
   if (no.texto3 === '*') return { estrela: { mod, aspas, pontos, linha: (no.l || 1) - 1 } };
   const nomes = [];
+  /* `from mod import * as NS`: o parser tira o `*` e põe o alias em
+   * `texto2` (sem `lista2`); o motor liga o MÓDULO ao nome, como
+   * `import mod as NS` (ver `ps_compiler.c`, o ramo de D7). */
+  if (no.texto === 'from' && no.texto2 && !(no.lista2 || []).length) {
+    nomes.push({ nome: no.texto2, imp: { mod, membro: null, de_from: false, aspas, pontos }, no });
+    return { nomes };
+  }
   /* `from mod import a, b` NÃO liga o módulo: liga cada nome pedido. */
   if (no.texto === 'from' || (no.lista2 || []).length) {
     const pedidos = no.lista2 || [];
