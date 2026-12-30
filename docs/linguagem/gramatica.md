@@ -92,7 +92,7 @@ COLOR := <([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|red|green|blue|yellow|cyan|magenta|whit
 KW := if|else|elif|while|for|each|in|is|and|or|not|Not|funct|return|continue|break|pass|model|enum|async|await|try|catch|as|of|using|import|from|PUSH|GET|str|int|long|flo|bool|post|input|addEnd|char|list|Class|class|type|Entity|self|private|public|match|case|yield|raise|finally|to|count|global|POST|PUT|DELETE|JSON|json|dict|tup|Object
 
 # os operadores, do mais longo pro mais curto (a ordem decide `<=` contra `<`)
-OP := ===|!==|==|!=|<=|>=|&&|\|\||<<|>>|\*\*|//|\+=|-=|\*=|/=|%=|\+\+|--|[-+*/%=<>!|^&~]
+OP := ===|!==|==|!=|<=|>=|&&|\|\||<<|>>|\*\*|//|\+=|-=|\*=|/=|%=|\+\+|--|[-+*/%=<>!|^&~?]
 ```
 
 A pontuação é um token por caractere: `(` `)` `[` `]` `{` `}` `:` `;` `,` `.`
@@ -396,9 +396,9 @@ argumento_de_decorador: ('**' | '*') expressao | nome_livre '=' expressao | expr
 
 # os imports
 importacao:
-    | 'import' ~ modulo ('as' nome_livre !'GET' !'*' | !'GET' ['*' !'as' !','])
-    | 'from' ~ (TEXTO_DE_MODULO | '.'+ &'import' | '.'* caminho_de_modulo) !'GET' 'import' ('*' !'as' !',' | ','.nome_importado+)
-    | 'PUSH' ~ modulo ('as' nome_livre !'import' ['GET' ','.nome_importado+] | !'import' ['GET' ('*' !'as' !',' | ','.nome_importado+)])
+    | 'import' ~ modulo ('as' nome_livre !'GET' !'*' | !'GET' ['*' !',' ['as' nome_livre]])
+    | 'from' ~ (TEXTO_DE_MODULO | '.'+ &'import' | '.'* caminho_de_modulo) !'GET' 'import' ('*' !',' ['as' nome_livre] | ','.nome_importado+)
+    | 'PUSH' ~ modulo ('as' nome_livre !'import' ['GET' ','.nome_importado+] | !'import' ['GET' ('*' !',' ['as' nome_livre] | ','.nome_importado+)])
 modulo: TEXTO_DE_MODULO | !'.' caminho_de_modulo
 caminho_de_modulo: nome_livre ('.' nome_livre)*
 nome_importado: !'*' nome_livre ['as' nome_livre]
