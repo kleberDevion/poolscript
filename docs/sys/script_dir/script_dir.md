@@ -20,8 +20,8 @@ sys.script_dir -> str
 ```ps
 import sys
 # rodando `/proj/app/main.pr`, sys.script_dir é "/proj/app"
-base = sys.script_dir
-dados = base + "/dados.json"
+base_dir = sys.script_dir
+dados = base_dir + "/dados.json"
 ```
 
 Vale também o `__file__` (o caminho absoluto do arquivo que está rodando),
