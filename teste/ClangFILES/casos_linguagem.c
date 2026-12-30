@@ -7199,10 +7199,10 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
 
 /* ── import dentro de funct: dinâmico, em tempo de chamada (D7) ─────────── */
 { "import dentro de funct roda em tempo de chamada",
-  "from os import writeFile\nwriteFile(\"imp_lazy.pr\", \"post(\\\"mod carregou\\\")\\nfunct ola() { return \\\"oi\\\" }\\n\")\nfunct carrega() {\n    import imp_lazy\n    return imp_lazy.ola()\n}\npost(\"antes\")\npost(carrega())\npost(\"depois\")\n",
-  "antes\nmod carregou\noi\ndepois\n", NULL, 0 },
+  "import os\nimport sys\nos.writeFile(\"imp_lazy.pr\", \"post(\\\"mod carregou\\\")\\nfunct ola() { return \\\"oi\\\" }\\n\")\nos.writeFile(\"imp_main.pr\", \"funct carrega() {\\n    import imp_lazy\\n    return imp_lazy.ola()\\n}\\npost(\\\"antes\\\")\\npost(carrega())\\npost(\\\"depois\\\")\\n\")\npost(os.run([sys.executable, \"imp_main.pr\"], capture=True).strip())\n",
+  "antes\nmod carregou\noi\ndepois", NULL, 0 },
 { "from m import * as NS dentro de funct",
-  "from os import writeFile\nwriteFile(\"imp_ns.pr\", \"funct ola() { return \\\"oi\\\" }\\n\")\nfunct f() {\n    from imp_ns import * as M\n    return M.ola()\n}\npost(f())\n",
+  "import os\nimport sys\nos.writeFile(\"imp_ns.pr\", \"funct ola() { return \\\"oi\\\" }\\n\")\nos.writeFile(\"imp_main2.pr\", \"funct f() {\\n    from imp_ns import * as M\\n    return M.ola()\\n}\\npost(f())\\n\")\npost(os.run([sys.executable, \"imp_main2.pr\"], capture=True).strip())\n",
   "oi", NULL, 0 },
 
 /* ── CLI ── */
