@@ -501,6 +501,11 @@ check: $(BIN)/pool testar
 	# 232 — o contador de casos mentindo sobre o alcance da suite.
 	@$(BIN)/pool teste/jingaFILES/confere_duplicados.pr
 	@echo
+	# BUMP DE VERSAO: commit que mexe no motor tem que subir `vm/ps_versao.h`.
+	# Sem isto, cinco commits de 29-30/12 entraram com a versao parada na 20.1.1
+	# e dois builds diferentes responderam a mesma versao.
+	@$(BIN)/pool scripts/confere_bump.pr
+	@echo
 	@$(BIN)/pool scripts/audita_doc.pr
 	@echo
 	# COBERTURA da doc, com catraca. O `audita_doc` acima confere a página que

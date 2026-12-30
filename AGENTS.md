@@ -25,6 +25,18 @@ O estado corrente do repo é `git log --oneline -5` — não confie em suposiç�
   não repetir literal mágico já definido no repo, não copiar/presum pra
   caminho que não existe. Antes de entregar, releia o próprio diff.
 
+## Versionamento e bump (obrigatório)
+- **Todo update tem bump de versão.** Commit que toca `vm/`, `libs/` ou
+  `editor/vscode/` sobe `vm/ps_versao.h` com `scripts/bump.pr` (o mesmo
+  commit ou um commit de bump logo depois; um bump pode cobrir um lote de
+  commits, mas não pode faltar num em que o motor mudou). Nunca editar
+  `PS_VERSAO` à mão: `bump.pr` atualiza `md/jinga.md`, `docs/Jinga.md` e o
+  `md/JINGA-TUDO.md` marcado junto. Depois do bump, `make pool` pra o
+  binário responder a versão nova.
+- O portão `scripts/confere_bump.pr` (no `make check`) reprova commit novo
+  que mexe no motor sem subir `vm/ps_versao.h`.
+- A versão da linguagem é base 100: `20.1.1` -> `30.3.10` é um salto
+  deliberado (não semver), não se “corrige” de volta.
 ## Regras da modularização da VM (`vm/jinga_vm.c`)
 
 - **Movimento, não reescrita (D2).** Cada fase move um bloco para um TU novo
