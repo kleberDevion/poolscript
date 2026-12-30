@@ -18,6 +18,7 @@ import sys
 | `sys.argv` | argumentos da linha de comando | [argv/argv.md](argv/argv.md) |
 | `sys.stdin` | ler da entrada padrão (`read()`, `read(n)`, `readline()`); modo cru `raw()` pra tecla na hora, sem travar | [stdin/stdin.md](stdin/stdin.md) |
 | `sys.executable` | o caminho do binário `jinga` que está rodando | — |
+| `sys.script_dir` | o diretório absoluto do arquivo `.pr` que está rodando (o `__file__` do script) | [script_dir/script_dir.md](script_dir/script_dir.md) |
 
 ---
 

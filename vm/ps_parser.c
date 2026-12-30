@@ -392,6 +392,29 @@ static const char *tipo_retorno_dup(P *p, PSToken *t)
     return c ? dup_str(p, c) : dup_tok(p, t);
 }
 
+/* O tipo `T?` — o `?` colado depois do tipo é açúcar de `T|Null`: o valor
+ * pode ser T ou Null. É o tipo união que o checador já conhece (tp_aceita,
+ * jinker_cunha uniao), que recusa `str | int` na declaração mas aceita
+ * qualquer `a|b` escrito em tipo. O `?` só existe depois de um tipo, e
+ * consome o token; sem `?` o tipo é o de sempre.
+ *
+ * `p` no token seguinte ao tipo (o tipo já foi lido e consumido). */
+static const char *tipo_com_quest(P *p, const char *base)
+{
+    if (!base || !checa_sim(p, PS_SYM_QUEST)) return base;
+    p->pos++;
+    size_t n = strlen(base);
+    char buf[256];
+    if (n + 5 >= sizeof buf) return base;
+    memcpy(buf, base, n);
+    memcpy(buf + n, "|Null", 6);
+    return dup_str(p, buf);
+}
+
+/* Lê o tipo em `t` (já no cursor) consumindo `t` e o `?` opcional.
+ * Devolve o tipo pronto (`T` ou `T|Null`) e avança o cursor. */
+/* (o `?` é lido por `tipo_com_quest`, nos chamadores) */
+
 #define MSG_TIPO_RETORNO \
     "antes de 'funct' vem o TIPO de retorno — um tipo da linguagem ou o nome " \
     "de uma classe"
@@ -413,7 +436,9 @@ static int eh_mod_de_cabeca(PSToken *t)
 static int cabeca_de_funct(P *p, int off)
 {
     int j = off;
-    while (eh_mod_de_cabeca(espia(p, j)) || eh_tipo_de_retorno(espia(p, j))) j++;
+    while (eh_mod_de_cabeca(espia(p, j)) || eh_tipo_de_retorno(espia(p, j))
+           || (espia(p, j)->sym == PS_SYM_QUEST && j > off
+               && eh_tipo_de_retorno(espia(p, j - 1)))) j++;   /* `str? funct` */
     return eh_kw_funct(espia(p, j)) ? j : -1;
 }
 
@@ -506,6 +531,16 @@ static int le_cabeca(P *p, Cabeca *cb)
             if (tipo) { recusa_dois_tipos(p, tipo, cur); return -1; }
             tipo = cur;
             cb->tipo = tipo_retorno_dup(p, cur);
+            /* `str? funct f()`: o `?` colado depois do tipo é o tipo
+             * opcional (`str|Null`); consume o `?` aqui, no lugar do tipo. */
+            if (espia(p, 1)->sym == PS_SYM_QUEST) {
+                p->pos++;
+                cb->tipo = tipo_com_quest(p, cb->tipo);
+                /* `tipo_com_quest` já deixou o cursor no `funct` (o `?`
+                 * consumido e o tipo antes dele): não passa pelo `p->pos++`
+                 * do fim do laço. */
+                continue;
+            }
         } else {
             return 0;
         }
@@ -1110,13 +1145,16 @@ static int parse_parametros(P *p, PSNode *n, int lambda, PSToken *abre)
                 estrela = est;
             }
         }
-        if (eh_tipo_de_retorno(tt) && eh_nome_de_declaracao(p, 1, 1)) {
+        if (eh_tipo_de_retorno(tt)
+                && (eh_nome_de_declaracao(p, 1, 1)
+                    || (checa_sim_em(p, 1, PS_SYM_QUEST) && eh_nome_de_declaracao(p, 2, 1)))) {
             /* O tipo que a estrela já garante é LIDO e vai na árvore: a forma
              * explícita (`*tup args`) vale igual à implícita. */
             if (estrela && recusa_tipo_em_estrela(p, tt, estrela, espia(p, 1)->texto) != 0) return -1;
             ptipo = tipo_retorno_dup(p, tt);
-            tem_tipo = 1;
             p->pos++;
+            ptipo = tipo_com_quest(p, ptipo);
+            tem_tipo = 1;
         }
         /* A ÁRVORE guarda o tipo IMPLÍCITO do variádico (`tup` / `dict`): quem
          * consome (o compilador, o `--metadata`, o editor) vê o MESMO tipo com
@@ -3262,17 +3300,28 @@ static int lista_com_alias(P *p, PSNodeVec *nomes, PSNodeVec *aliases)
 }
 
 /* `import m *`, `from m import *`, `PUSH m GET *`: consome o `*` e marca o nó
- * (`texto3 = "*"`). Devolve 0 também quando não há estrela; -1 em erro. */
+ * (`texto3 = "*"`). Devolve 0 também quando não há estrela; -1 em erro.
+ *
+ * `* as NS` (decisão D7, 2026-12-30): o módulo vira um OBJETO namespace
+ * (`NS.nome`), exatamente como `import m as NS` — no Python é a forma de
+ * importar tudo de um pacote sem poluir o escopo. O nó perde o `*` e ganha
+ * `texto2 = NS`: o compilador já sabe ligar um módulo a um nome. */
 static int import_estrela(P *p, PSNode *n)
 {
     if (!checa_sim(p, PS_SYM_STAR)) return 0;
     PSToken *t = atual(p);
     p->pos++;
-    n->texto3 = dup_str(p, "*");
-    if (checa_sim(p, PS_SYM_AS)) {
-        perro(p, "`*` nao aceita `as`: ele liga cada nome com o proprio nome", atual(p));
-        return -1;
+    if (aceita_sim(p, PS_SYM_AS)) {
+        if (n->texto2) {
+            perro(p, "`as` repetido no import", t);
+            return -1;
+        }
+        n->texto2 = nome_livre(p, "esperado nome apos 'as'");
+        if (FALHOU(p)) return -1;
+        n->texto3 = NULL;
+        return 0;
     }
+    n->texto3 = dup_str(p, "*");
     if (checa(p, T_COMMA)) {
         perro(p, "`*` traz todos os nomes e nao se mistura com uma lista: "
                  "escreva so `*` ou so os nomes (a, b)", t);
@@ -4309,6 +4358,7 @@ static PSNode *statement_no(P *p)
                 if (!f) return NULL;
                 f->texto = nome;
                 f->texto2 = tipo_retorno_dup(p, tt);
+                if (checa_sim(p, PS_SYM_QUEST)) f->texto2 = tipo_com_quest(p, f->texto2);
                 if (checa_sim(p, PS_SYM_EQ)) {
                     p->pos++;
                     f->a = expressao(p);
@@ -4345,6 +4395,7 @@ static PSNode *statement_no(P *p)
                     if (checa_sim_em(p, 1, PS_SYM_PIPE)) { recusa_uniao(p, 0); goto membro_falhou; }
                     p->pos++;
                     f->texto2 = tipo_retorno_dup(p, tt);
+                    if (checa_sim(p, PS_SYM_QUEST)) f->texto2 = tipo_com_quest(p, f->texto2);
                     if (checa_sim(p, PS_SYM_EQ)) {
                         p->pos++;
                         f->a = expressao(p);
@@ -4475,7 +4526,7 @@ static PSNode *statement_no(P *p)
                 perro(p, "esperado 'import' apos o modulo", atual(p)); return NULL;
             }
             if (import_estrela(p, n) != 0) return NULL;
-            if (!n->texto3 && lista_com_alias(p, &n->lista2, &n->lista2_alias) != 0) return NULL;
+            if (!n->texto3 && !n->texto2 && lista_com_alias(p, &n->lista2, &n->lista2_alias) != 0) return NULL;
             return n;
         }
         p->pos++;                                  /* PUSH */
@@ -4496,7 +4547,7 @@ static PSNode *statement_no(P *p)
                 return NULL;
             }
             if (import_estrela(p, n) != 0) return NULL;
-            if (!n->texto3 && lista_com_alias(p, &n->lista2, &n->lista2_alias) != 0) return NULL;
+            if (!n->texto3 && !n->texto2 && lista_com_alias(p, &n->lista2, &n->lista2_alias) != 0) return NULL;
         }
         return n;
     }
@@ -5179,6 +5230,28 @@ static PSNode *statement_no(P *p)
         return n;
     }
 
+    /* `int? x = Null`, `Conta? c = Null`: o `?` depois do tipo é a marca
+     * do opcional (tipo `T|Null`). Entra pelo mesmo caminho da declaração
+     * tipada, com o cursor sobre o tipo e o `?` lido em `tipo_com_quest`. */
+    if (eh_tipo_escrito(t) && checa_sim_em(p, 1, PS_SYM_QUEST)
+            && (eh_nome_de_declaracao(p, 2, 0)
+                || (espia(p, 2)->type == T_LBRACK && espia(p, 3)->type == T_RBRACK))) {
+        const char *tipo = tipo_retorno_dup(p, t);
+        p->pos++;
+        tipo = tipo_com_quest(p, tipo);
+        PSToken *nt = atual(p);
+        const char *nome = exige_nome(p, "variavel");
+        if (FALHOU(p)) return NULL;
+        if (!checa_sim(p, PS_SYM_EQ)) { perro(p, "declaracao de variavel exige '='", onde_falta(p, nt)); return NULL; }
+        p->pos++;
+        PSNode *n = ps_node_novo(p->arena, N_VAR_DECL, nt->line, nt->col);
+        if (!n) return NULL;
+        n->texto = nome; n->texto2 = tipo;
+        n->a = expressao(p);
+        if (FALHOU(p)) return NULL;
+        return n;
+    }
+
     /* tipo de retorno antes de funct: `int funct f()`; ou declaracao tipada
      * `int x = 1`. So entra aqui se o que vem depois do tipo e uma FUNCT ou
      * um NOME — `list(x)`, `json.parse(s)`, `str(n)` como statement continuam
@@ -5233,6 +5306,7 @@ static PSNode *statement_no(P *p)
         /* declaração tipada: `int x = 1` — a árvore guarda o tipo canônico */
         const char *tipo = tipo_retorno_dup(p, t);
         p->pos++;
+        tipo = tipo_com_quest(p, tipo);
         PSToken *nt = atual(p);
         const char *nome = exige_nome(p, "variavel");
         if (FALHOU(p)) return NULL;

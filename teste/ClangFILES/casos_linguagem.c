@@ -5320,9 +5320,9 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
 { "import *: * seguido de lista e recusado",
   "from json import *, parse\n",
   "", "SyntaxError: `*` traz todos os nomes e nao se mistura com uma lista: escreva so `*` ou so os nomes (a, b)", 2 },
-{ "import *: * com as e recusado",
-  "from json import * as t\n",
-  "", "SyntaxError: `*` nao aceita `as`: ele liga cada nome com o proprio nome", 2 },
+{ "import *: * as NS liga o modulo como objeto namespace (D7)",
+  "from json import * as t\npost(t.stringify([1]))\n",
+  "[1]", NULL, 0 },
 /* `bytes` exporta `hex`: depois do `*` o nome é o do módulo, como seria com
  * `from bytes import hex` — a linha de cima ainda usa o embutido */
 { "import *: membro do modulo sombreia o builtin de mesmo nome a partir do import",
@@ -7172,6 +7172,38 @@ tomar a funct em silêncio (que era o defeito original do `@static`). */
 { "'**=' nao existe: a frase diz a forma certa (lote 7c)",
   "int x = 2\nx **= 3\n",
   "", "SyntaxError: '**=' nao existe: escreva x = x ** valor (atribuicao com operador so com +=, -=, *=, /= e %=)", 2 },
+
+/* ── `T?`: o tipo opcional (T ou Null) — decisão do usuário, 2026-12-30 ────
+ * `str? x = Null` vira o tipo união `str|Null` (o mesmo que o checador já
+ * compara em tp_aceita). Aceita Null e str; recusa int. Vale em variável,
+ * campo de Entity, parâmetro e retorno. */
+{ "T? na variavel aceita Null e str",
+  "str? x = Null\npost(x)\nx = \"oi\"\npost(x)\n", "Null\noi", NULL, 0 },
+{ "T? na variavel recusa o tipo errado",
+  "str? x = Null\nx = 5\n", "", "AttributedValueError", 2 },
+{ "T? no campo de Entity aceita Null e str",
+  "Entity U {\n    nome: str\n    apelido: str? = Null\n}\nu = U(\"ana\")\npost(u.apelido)\nu.apelido = \"x\"\npost(u.apelido)\n", "Null\nx", NULL, 0 },
+{ "T? no parametro aceita Null e str e recusa int",
+  "funct f(str? a = Null) { return a }\npost(f(), f(\"x\"))\n", "Null x", NULL, 0 },
+{ "T? no parametro recusa o tipo errado",
+  "funct f(str? a = Null) { return a }\npost(f(5))\n", "", "AttributedValueError", 2 },
+{ "T? no retorno devolve Null e str",
+  "str? funct f() { return Null }\npost(f())\n", "Null", NULL, 0 },
+{ "o | digitado na declaracao continua recusado",
+  "str|int x = 1\n", "", "SyntaxError: tipo uniao ('str|int') nao vale na declaracao: declare um tipo so", 2 },
+
+/* ── `__file__` e `sys.script_dir` (decisão D7, 2026-12-30) ─────────────── */
+{ "__file__ e sys.script_dir: caminho absoluto do arquivo que roda",
+  "import sys\npost(__file__.startswith(\"/\") and __file__.endswith(\".pr\") and __file__.startswith(sys.script_dir))\n",
+  "True", NULL, 0 },
+
+/* ── import dentro de funct: dinâmico, em tempo de chamada (D7) ─────────── */
+{ "import dentro de funct roda em tempo de chamada",
+  "from os import writeFile\nwriteFile(\"imp_lazy.pr\", \"post(\\\"mod carregou\\\")\\nfunct ola() { return \\\"oi\\\" }\\n\")\nfunct carrega() {\n    import imp_lazy\n    return imp_lazy.ola()\n}\npost(\"antes\")\npost(carrega())\npost(\"depois\")\n",
+  "antes\nmod carregou\noi\ndepois\n", NULL, 0 },
+{ "from m import * as NS dentro de funct",
+  "from os import writeFile\nwriteFile(\"imp_ns.pr\", \"funct ola() { return \\\"oi\\\" }\\n\")\nfunct f() {\n    from imp_ns import * as M\n    return M.ola()\n}\npost(f())\n",
+  "oi", NULL, 0 },
 
 /* ── CLI ── */
 { "--check não executa o script",

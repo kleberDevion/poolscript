@@ -9560,9 +9560,14 @@ static __attribute__((noinline)) int casa_enum_vivo(VM *vm, const Value *v, cons
  * cadeia de Entity — subclasse serve onde a mãe é pedida — e o enum: `Cor`
  * aceita os valores dos membros dele (o enum vivo daquele nome).
  * Só responde SIM ou NÃO: nada aqui converte valor nenhum. */
+static int valor_casa_spec(VM *vm, const Value *v, const char *spec, size_t n, int declarado);
 static int param_casa_tipo(VM *vm, const Value *v, const char *tipo)
 {
     if (!tipo || !*tipo) return 1;              /* parâmetro sem tipo */
+    /* `A|B` (o tipo união que `T?` cunha como `T|Null`): qualquer lado
+     * serve. O cheque de valor de spec já faz isso; o parâmetro, o campo
+     * de instância e o static chegam por aqui. */
+    if (strchr(tipo, '|')) return valor_casa_spec(vm, v, tipo, strlen(tipo), 1);
     int64_t idx = tipo_indice(tipo);
     if (idx >= 0) return valor_eh_tipo(v, idx);
     if (strcmp(ps_vm_nome_do_tipo_valor(*v), tipo) == 0) return 1;
@@ -11825,6 +11830,18 @@ static int mod_sys_executable(VM *vm, Value *args, int n, Value *out)
     return ps_vm_devolve_texto(vm, out, "jinga", 5);
 }
 
+/* `sys.script_dir`: o diretório do arquivo que está rodando (o mesmo de
+ * `vm.dir_script`, que o import relativo usa). Vazio quando não há arquivo
+ * (`pool -e`, stdin). Responde a `os.pathFolder` também, que é o que o
+ * Flast já usava; isto é a porta curta que o usuário pediu (decisão D7). */
+static int mod_sys_script_dir(VM *vm, Value *args, int n, Value *out)
+{
+    (void)args;
+    EXIGE_ARGS(vm, "script_dir", 0);
+    const char *d = vm->dir_script[0] ? vm->dir_script : "";
+    return ps_vm_devolve_texto(vm, out, d, (int)strlen(d));
+}
+
 static int mod_sys_platform(VM *vm, Value *args, int n, Value *out)
 {
     (void)args;
@@ -12194,6 +12211,7 @@ static const MembroMod MOD_SYS[] = {
     { "exit", mod_sys_exit, 0, "code=Null" },
     { "platform", mod_sys_platform, 0, NULL },
     { "executable", mod_sys_executable, 1, NULL },
+    { "script_dir", mod_sys_script_dir, 1, NULL },
     { "RelativePath", mod_sys_relativepath, 0, "name" },
     { "stdout", mod_sys_stdout, 1, NULL },
     { "stderr", mod_sys_stderr, 1, NULL },
@@ -23259,10 +23277,11 @@ const char *ps_sugere_nome(const char *alvo, const char **nomes, int n)
 const char *ps_sugere_pre_ligado(const char *nome)
 {
     if (!nome) return NULL;
-    const char *cands[NBUILTINS + 6];
+    const char *cands[NBUILTINS + 7];
     int n = 0;
     for (int b = 0; b < NBUILTINS; b++) cands[n++] = BUILTINS[b].nome;
     cands[n++] = "__name__";
+    cands[n++] = "__file__";
     cands[n++] = "PoolFile";
     cands[n++] = "byte";
     cands[n++] = "True";
@@ -23276,7 +23295,7 @@ int ps_nome_pre_ligado(const char *nome)
     if (!nome) return 0;
     for (int b = 0; b < NBUILTINS; b++)
         if (strcmp(BUILTINS[b].nome, nome) == 0) return 1;
-    if (!strcmp(nome, "__name__") || !strcmp(nome, "PoolFile") || !strcmp(nome, "byte")) return 1;
+    if (!strcmp(nome, "__name__") || !strcmp(nome, "__file__") || !strcmp(nome, "PoolFile") || !strcmp(nome, "byte")) return 1;
     return excecao_indice(nome) >= 0;
 }
 
@@ -24030,6 +24049,23 @@ int ps_roda_fonte(const char *fonte, size_t len, const char *caminho, PSErroExec
          * True no guard (reconhecido pela forma) e False escrita solta. O
          * caminho continua em `sys.argv[0]`. Num módulo importado, `__name__`
          * é o nome do módulo (carrega_modulo_ps). */
+        if (!ligou && strcmp(prog->globais[i], "__file__") == 0) {
+            /* o caminho ABSOLUTO do arquivo que esta rodando (como
+             * `sys.script_dir`, que usa realpath); vazio no `-e`/stdin. */
+            const char *arq = (caminho && caminho[0] && strcmp(caminho, "__main__") != 0)
+                                ? caminho : "";
+            char absf[PS_CAMINHO_MAX] = "";
+            if (arq[0]) {
+                char *rp = realpath(arq, NULL);
+                if (rp) { snprintf(absf, sizeof(absf), "%s", rp); free(rp); }
+                else snprintf(absf, sizeof(absf), "%s", arq);
+            }
+            PSString *af = ps_vm_nova_string(&vm, absf, (int)strlen(absf));
+            if (!af) { libera_vm(&vm); ps_compila_free(prog);
+                       e->tipo = PS_ERRO_MEMORIA; return -1; }
+            vm.globals[i] = MK_OBJ(af);
+            ligou = 1;
+        }
         if (!ligou && strcmp(prog->globais[i], "__name__") == 0) {
             PSString *nm = ps_vm_nova_string(&vm, "main", 4);
             if (!nm) { libera_vm(&vm); ps_compila_free(prog);

@@ -1,0 +1,7 @@
+
+
+
+funct main(age = str | int ){
+    return age;
+};
+post(main(17))

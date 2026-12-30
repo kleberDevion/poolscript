@@ -232,6 +232,7 @@ corpo_de_comando:
     | funcao
     | com_visibilidade
     | campo_depois_do_tipo
+    | declaracao_tipada_opt
     | declaracao_tipada
     | declaracao_de_objeto
     | desempacotamento
@@ -259,8 +260,12 @@ alvos:
 alvo_simples: '(' alvos ')' | alvo_com_sufixos
 alvo_com_sufixos: nome ('.' nome_livre | '[' expressao ']')*      # alvo_com_sufixos
 
-# as declarações com tipo
-declaracao_tipada: tipo_declaravel &nome_de_declaracao ~ nome '=' expressao
+# as declarações com tipo (o `?` depois do tipo é o opcional: `str? x = Null`
+# é `x` do tipo `str|Null` — declaracao_tipada_opcional / tipo_opcional)
+tipo_opcional: (tipo_declaravel | IDENT | IDENT_UPPER) '?'
+declaracao_tipada: (tipo_declaravel | tipo_opcional) &nome_de_declaracao ~ nome '=' expressao
+# `T? nome`: o `?` no meio, antes do nome (declaracao tipada opcional)
+declaracao_tipada_opt: tipo_opcional &nome_de_declaracao ~ nome '=' expressao
 declaracao_de_objeto: (IDENT | IDENT_UPPER) &(nome_de_declaracao '=') ~ nome '=' expressao
 nome_de_declaracao: IDENT | IDENT_UPPER | !'funct' KW &'='       # eh_nome_de_declaracao
 
@@ -329,7 +334,7 @@ soma_de_cabeca: MODO_CABECA soma
 funcao: &cabeca_de_funcao ~ !CABECA_REPETIDA (modificador_de_cabeca | tipo_de_retorno)* 'funct' nome '(' parametros ')' NEWLINE* bloco
 cabeca_de_funcao: (modificador_de_cabeca | tipo_de_retorno)* 'funct'
 modificador_de_cabeca: 'async' | 'public' | 'private' | 'static' | 'nonnull' | 'NonNull'
-tipo_de_retorno: !('static' | 'nonnull' | 'NonNull') (IDENT | IDENT_UPPER | tipo_declaravel_reservado)
+tipo_de_retorno: !('static' | 'nonnull' | 'NonNull') (IDENT | IDENT_UPPER | tipo_declaravel_reservado) ['?']
 
 # os parâmetros: comuns, depois `*args`, depois `**kwarg` (parse_parametros).
 # O tipo garantido vale nas duas posições (`*tup args` e `tup *args`);
@@ -342,7 +347,7 @@ lista_de_parametros:
 parametro: [tipo_de_parametro &nome] (nome | 'self') !':' ['=' expressao]
 parametro_variadico: ('*' ['tup'] | 'tup' '*') nome | '*' 'self'
 parametro_nomeado_variadico: ('**' ['dict'] | 'dict' '**') nome | '**' 'self'
-tipo_de_parametro: !NULL tipo_de_retorno
+tipo_de_parametro: !NULL tipo_de_retorno ['?']
 
 # a classe (Entity, class e Class são a mesma)
 classe: [visibilidade &palavra_de_classe] palavra_de_classe ~ nome ['(' (IDENT | IDENT_UPPER) (',' (IDENT | IDENT_UPPER))* [','] ')'] separador* '{' separador_largo* (membro separador_largo*)* '}'
@@ -367,7 +372,7 @@ corpo_de_campo_com_visibilidade: 'pass' | tipo_de_campo &nome_ou_visibilidade [v
 corpo_de_campo_livre: 'pass' | tipo_de_campo &nome_ou_visibilidade [visibilidade ['static' !'('] | 'static' !'(' [visibilidade]] nome ['=' expressao] | campo_com_nome
 nome_ou_visibilidade: nome_de_declaracao | visibilidade
 tipo_de_campo: !visibilidade !('static' !'(') (IDENT | IDENT_UPPER | KW)
-campo_com_nome: (IDENT | IDENT_UPPER) (':' !NULL (IDENT | IDENT_UPPER | KW) !'|' ['=' expressao] | '=' expressao)
+campo_com_nome: (IDENT | IDENT_UPPER) (':' !NULL (IDENT | IDENT_UPPER | KW) !'|' ['?'] ['=' expressao] | '=' expressao)
 
 # model: um campo por linha, `nome: tipo(parametros)`
 modelo: 'model' ~ nome '(' ')' separador* '{' separador_largo* (campo_de_modelo separador_largo*)* '}'

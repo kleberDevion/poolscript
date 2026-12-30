@@ -256,6 +256,29 @@ Já foi diferente: `int x = "7"` virava `7` e `flo f = 5` virava `5.0`
 escreveu é conversão que ninguém vê — e a regra da linguagem é uma só:
 converter é `tipo(valor)`, explícito.
 
+### 2.6.0. O tipo opcional `T?` — aceita `T` ou `Null`
+
+O `?` colado depois de um tipo marca que o valor também pode ser `Null`:
+`str?` é o tipo `str|Null`. Serve em variável, campo de `Entity`, parâmetro e
+retorno:
+
+```ps
+str?  apelido = Null      # Null ou texto
+apelido = "ana"           # ok; apelido = 42  ->  AttributedValueError
+
+Entity Usuario {
+    nome: str
+    apelido: str? = Null
+}
+
+str? funct busca() { return Null }
+```
+
+Sem o `?`, o tipo continua **sem `Null`** (`str x = Null` é
+`AttributedValueError`, como antes). O `?` é só a forma de escrever; o
+motor já comparava tipo união (`a|b`) por dentro. Escrever `str|int` à mão na
+declaração continua recusado — o `?` é a forma de dizer "T ou Null".
+
 ### 2.6.1. Tipos de largura fixa (8 a 256 bits)
 
 Doze tipos com a **largura no nome**, e o valor continua sendo `int`/`flo` — a

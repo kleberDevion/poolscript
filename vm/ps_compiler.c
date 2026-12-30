@@ -3605,6 +3605,17 @@ static const char *tp_item_de(const char *t)
 static int tp_tipo_existe(C *c, Unidade *u, const char *t)
 {
     if (!t) return 1;
+    /* `A|B`: cada lado tem que existir — é o tipo união que o checador já
+     * compara (tp_aceita) e o jinker cunha (`int|Null`). */
+    const char *bar = strchr(t, '|');
+    if (bar) {
+        size_t la = (size_t)(bar - t);
+        char a[128];
+        if (la >= sizeof a) return 1;
+        memcpy(a, t, la); a[la] = '\0';
+        if (!tp_tipo_existe(c, u, a)) return 0;
+        return tp_tipo_existe(c, u, bar + 1);
+    }
     /* `T[]` é a lista da linguagem com o item tipado: existe se `T` existe.
      * O valor é `list`; a conferência por item é feita na escrita. */
     size_t n = strlen(t);
@@ -4728,7 +4739,8 @@ static const char *tp_de(C *c, Unidade *u, PSNode *n)
                 SimInfo *s = tp_sim_de(c, u, n->texto);
                 return s->estado ? s->tipo : NULL;
             }
-            if (n->texto && strcmp(n->texto, "__name__") == 0) return "str";
+            if (n->texto && (strcmp(n->texto, "__name__") == 0
+                             || strcmp(n->texto, "__file__") == 0)) return "str";
             /* O `request` da jinker dentro do handler: o tipo é o que o
              * `--metadata` publica, e é o que faz o checador conferir os
              * membros (motor-7). Sem isto o nome existia e o tipo não, e
@@ -9062,6 +9074,16 @@ static void stmt_no_corpo(C *c, Unidade *u, PSNode *n)
                 emite_import(c, u, n, OP_IMPORT_MOD, mod, NULL);
                 tp_grava_import(c, n, mod, NULL);
                 guarda_nome(c, u, n->texto2 ? n->texto2 : ultimo);
+                return;
+            }
+            /* `from mod import * as NS` (D7): o `* as NS` ligou o módulo como
+             * OBJETO namespace (`NS.nome`) — o mesmo que `import mod as NS`.
+             * O parser já tirou o `*` e pôs o alias em `texto2`; aqui só
+             * emite o módulo ligado ao nome, como o `import ... as`. */
+            if (strcmp(n->texto, "from") == 0 && n->texto2 && n->lista2.n == 0) {
+                emite_import(c, u, n, OP_IMPORT_MOD, mod, NULL);
+                tp_grava_import(c, n, mod, NULL);
+                guarda_nome(c, u, n->texto2);
                 return;
             }
             /* `from mod import a, b as c` — um GET_MEMBER por nome pedido */

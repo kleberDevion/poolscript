@@ -132,6 +132,14 @@ import json *          # igual a `from json import *`
 PUSH json GET *        # igual a `from json import *`
 ```
 
+```ps
+from json import * as t   # o modulo como OBJETO namespace: t.parse("[2]"), t.stringify([1])
+```
+
+O `* as t` **não** traz os nomes soltos: liga o módulo inteiro num nome, como
+`import json as t` — é a forma de usar `t.parse(...)` sem poluir o escopo.
+(`import json * as t` tambem vale, igual a `import json as t`.)
+
 O `*` liga, sem prefixo, **cada nome que o módulo exporta** (a lista acima), do
 mesmo jeito que `from m import a, b, c` escrito à mão ligaria. **Não** liga o
 nome do módulo: depois de `import json *`, `json` sozinho é `NameError`. De
@@ -195,8 +203,7 @@ SyntaxError: `import m as x *` mistura as duas formas: `import m as x` liga o mo
 from json import parse, *
 SyntaxError: `*` traz todos os nomes e nao se mistura com uma lista: escreva so `*` ou so os nomes (a, b)
 
-from json import * as t
-SyntaxError: `*` nao aceita `as`: ele liga cada nome com o proprio nome
+from json import * as t    # o modulo como objeto namespace: t.parse(...), t.stringify(...)
 ```
 
 ---
