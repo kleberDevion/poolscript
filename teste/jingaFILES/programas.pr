@@ -393,8 +393,24 @@ list funct comando(dict g, dict e, int d) {
         # aceita Null, e o uso depois comparando com Null
         str t = escolhe(g, ["int", "str", "bool", "list"])
         str n = novo(g, "v")
+        # O nome fica FORA do escopo tipado enquanto vale `Null`: o gerador
+        # tem que emitir programa que roda, e usar `v` como `t` antes de
+        # atribuir um `t` de verdade quebra (`v ^ 17` com Null, `v.len()`).
         declara(e, n, t)
-        return [t + "? " + n + " = Null", "if " + n + " == Null { post(\"nulo\") }"]
+        if t == "int" {
+            return [t + "? " + n + " = Null", "if " + n + " == Null { post(\"nulo\") }",
+                    n + " = 1", "post(" + n + " + 1)"]
+        }
+        if t == "str" {
+            return [t + "? " + n + " = Null", "if " + n + " == Null { post(\"nulo\") }",
+                    n + " = \"a\"", "post(" + n + ".len())"]
+        }
+        if t == "list" {
+            return [t + "? " + n + " = Null", "if " + n + " == Null { post(\"nulo\") }",
+                    n + " = [1]", "post(" + n + ".len())"]
+        }
+        return [t + "? " + n + " = Null", "if " + n + " == Null { post(\"nulo\") }",
+                n + " = True", "post(" + n + ")"]
     }
     list ns = nomes_de(e, "dict", True)
     if ns.len() > 0 {
