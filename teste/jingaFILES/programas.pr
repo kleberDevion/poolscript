@@ -290,7 +290,7 @@ list funct corpo(dict g, dict e, int d, int n) {
 
 # Um comando, como linhas (o recuo de dentro já posto).
 list funct comando(dict g, dict e, int d) {
-    int op = sorteia(g, 14 if d > 0 else 6)
+    int op = sorteia(g, 15 if d > 0 else 6)
     if op == 0 or op == 1 {
         str t = escolhe(g, TIPOS)
         str n = novo(g, "v")
@@ -387,6 +387,14 @@ list funct comando(dict g, dict e, int d) {
                     "post(" + l + ")"]
         }
         return ["post(" + expr(g, e, "list", 1) + ")"]
+    }
+    if op == 13 {
+        # declaracao tipada OPCIONAL (`int? v = Null`): o `?` e o tipo que
+        # aceita Null, e o uso depois comparando com Null
+        str t = escolhe(g, ["int", "str", "bool", "list"])
+        str n = novo(g, "v")
+        declara(e, n, t)
+        return [t + "? " + n + " = Null", "if " + n + " == Null { post(\"nulo\") }"]
     }
     list ns = nomes_de(e, "dict", True)
     if ns.len() > 0 {
