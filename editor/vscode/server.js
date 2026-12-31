@@ -2351,6 +2351,8 @@ function completa(doc, p) {
   for (const [lit, det] of LITERAIS) poe(lit, CompletionItemKind.Constant, det, '3');
   poe('__name__', CompletionItemKind.Constant,
       'no arquivo principal vale "main"; num módulo importado, o nome do módulo', '3');
+  poe('__file__', CompletionItemKind.Constant,
+      'o caminho absoluto do arquivo .pr que está rodando', '3');
   /* `static` e `nonnull` NÃO são palavra reservada de propósito (valem por
    * posição, só colados na cabeça da funct), então não vêm em META.keywords —
    * e sem isto o editor jamais os ofereceria. */
@@ -3154,6 +3156,10 @@ function hoverDaLinguagem(doc, nome, receptorDeModulo) {
   if (nome === '__name__' && !receptorDeModulo) {
     return md('```ps\nstr __name__\n```\n\n`__name__` é `"__main__"` quando o arquivo roda direto '
               + 'e o nome do módulo quando ele é importado');
+  }
+  if (nome === '__file__' && !receptorDeModulo) {
+    return md('```ps\nstr __file__\n```\n\n`__file__` é o caminho absoluto do arquivo `.pr` '
+              + 'que está rodando (a mesma origem do `sys.script_dir`)');
   }
   if (receptorDeModulo) {
     return md('```ps\nimport ' + nome + '\n```\n\nmódulo `' + nome + '` — falta `import ' + nome

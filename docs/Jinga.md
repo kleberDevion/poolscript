@@ -1,4 +1,4 @@
-# Jinga v30.3.15
+# Jinga v30.3.16
 
 ---
 
@@ -6,7 +6,7 @@ Versão:
 
 ```bash
 jinga --version
-# Jinga 30.3.15 [PSVM] (2026-11-29) Runtime standalone
+# Jinga 30.3.16 [PSVM] (2026-11-29) Runtime standalone
 #                       ^ a data da compilação DESTE binário: duas
 #                         cópias da mesma versão se distinguem por ela
 ```
